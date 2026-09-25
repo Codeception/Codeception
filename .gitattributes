@@ -46,3 +46,4 @@
 /nitpick.json    export-ignore
 /ruleset.xml     export-ignore
 /phar            export-ignore
+/structarmed.php export-ignore
