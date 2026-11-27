@@ -90,7 +90,7 @@
 		   background: #e74c3c
 		 }
 
-		 table.scenarioFailed tr:last-child { font-weight: bold; }
+		 table.scenarioFailed tr:last-child, table.scenarioError tr:last-child { font-weight: bold; }
 
 		 td.scenarioSuccess { color: green }
 		 td.scenarioFailed { color: red }
@@ -232,13 +232,14 @@
         <td width="250" class="scenarioSuccess">Successful scenarios:</td>
         <td class="scenarioSuccessValue"><strong>{successfulScenarios}</strong></td>
        </tr>
+       <tr>
         <td class="scenarioFailed">Failed scenarios:</td>
         <td class="scenarioFailedValue"><strong>{failedScenarios}</strong></td>
        </tr>
        <tr>
-        <td class="scenarioError">Errors:</td>
+        <td class="scenarioError">Errored scenarios:</td>
         <td class="scenarioErrorValue"><strong>{errorScenarios}</strong></td>
-       <tr>
+       </tr>
        <tr>
         <td class="scenarioSkipped">Skipped scenarios:</td>
         <td class="scenarioSkippedValue"><strong>{skippedScenarios}</strong></td>
