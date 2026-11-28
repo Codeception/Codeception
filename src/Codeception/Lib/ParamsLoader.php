@@ -23,6 +23,20 @@ use function simplexml_load_file;
 class ParamsLoader
 {
     /**
+     * original values of environment variables which were replaced by .env files
+     *
+     * @var array<string, mixed>
+     */
+    private static array $replacedEnvVars = [];
+
+    /**
+     * environment variables which were added by .env files
+     *
+     * @var array<string, mixed>
+     */
+    private static array $addedEnvVars = [];
+
+    /**
      * @throws ConfigurationException
      */
     public static function load(array|string $paramStorage): array
@@ -32,7 +46,7 @@ class ParamsLoader
         }
 
         if (in_array($paramStorage, ['env', 'environment'])) {
-            return $_SERVER;
+            return self::$replacedEnvVars + $_SERVER;
         }
 
         $paramsFile = codecept_absolute_path($paramStorage);
@@ -139,6 +153,19 @@ class ParamsLoader
      * @throws ConfigurationException
      */
     private static function loadDotEnvFile(string $file): array
+    {
+        // phpdotenv replaces existing environment variables, remember their values for `env` params
+        $before = $_SERVER;
+        $params = self::readDotEnvFile($file);
+        self::$replacedEnvVars += array_diff_key(array_intersect_key($before, $params), self::$addedEnvVars);
+        self::$addedEnvVars += array_diff_key($params, $before);
+        return $params;
+    }
+
+    /**
+     * @throws ConfigurationException
+     */
+    private static function readDotEnvFile(string $file): array
     {
         if (
             class_exists(PhpDotenv::class) &&
