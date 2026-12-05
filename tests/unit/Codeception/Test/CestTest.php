@@ -85,6 +85,9 @@ final class CestTest extends Unit
     }
 }
 
+/**
+ * @coversNothing PHPUnit 9 does not support the attribute
+ */
 #[CoversNothing]
 final class CoversNothingCest
 {
@@ -96,6 +99,9 @@ final class CoversNothingCest
 
 final class MethodCoversNothingCest
 {
+    /**
+     * @coversNothing PHPUnit 9 does not support the attribute
+     */
     #[CoversNothing]
     public function withoutCoverage(): int
     {
