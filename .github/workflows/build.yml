@@ -157,6 +157,8 @@ jobs:
           php codecept run cli,unit,coverage --env COVERAGE=1
 
       - name: Run module-asserts tests
+        # module-asserts 3.2 tests assertions that PHPUnit 9.6 deprecates
+        if: matrix.phpunit != '^9.5.20'
         run: php codecept run -c vendor/codeception/module-asserts/
 
       - name: Run module-filesystem tests
