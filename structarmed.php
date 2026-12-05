@@ -77,7 +77,7 @@ return Architecture::define()
         'TestInterfaces'     => ['Test'],
         'TestFeature'        => ['Coverage', 'Event', 'Lib', '+TestInterfaces'],
         'TestLoader'         => ['Command', 'Exception', 'Generator', 'Lib', 'Test', 'Util'],
-        'Test'               => ['Actor', 'Exception', 'Generator', 'PHPUnit', '+TestFeature', '+Util'],
+        'Test'               => ['Actor', 'Attribute', 'Exception', 'Generator', 'PHPUnit','+TestFeature', '+Util'],
         'Suite'              => ['Command', 'Event', 'Exception', 'Lib', '+TestInterfaces', 'TestLoader'],
         'Extension'          => ['Console', 'Event', 'Exception', 'Lib'],
         'Subscriber'         => ['+Event', 'Exception', 'Generator', '+TestInterfaces', '+Util'],
