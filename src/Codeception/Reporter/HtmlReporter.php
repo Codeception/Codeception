@@ -86,7 +86,7 @@ class HtmlReporter implements EventSubscriberInterface
 
     public function testError(FailEvent $event): void
     {
-        $this->printTestEvent($event, 'scenarioFailed');
+        $this->printTestEvent($event, 'scenarioError');
     }
 
     public function testFailure(FailEvent $event): void
@@ -299,6 +299,7 @@ class HtmlReporter implements EventSubscriberInterface
             'scenarios'           => $this->scenarios,
             'successfulScenarios' => $result->successfulCount(),
             'failedScenarios'     => $result->failureCount(),
+            'errorScenarios'      => $result->errorCount(),
             'skippedScenarios'    => $result->skippedCount(),
             'incompleteScenarios' => $result->incompleteCount(),
             'uselessScenarios'    => $result->uselessCount(),
