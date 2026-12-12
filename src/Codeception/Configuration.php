@@ -96,6 +96,7 @@ class Configuration
             'report_useless_tests'                    => false,
             'be_strict_about_changes_to_global_state' => false,
             'shuffle'                                 => false,
+            'verify_mocks'                            => false,
         ],
         'coverage'          => [],
         'params'            => [],
