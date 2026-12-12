@@ -53,6 +53,7 @@ class Cept extends Test implements Interfaces\Plain, Interfaces\ScenarioDriven, 
         } catch (ParseError $error) {
             throw new TestParseException($this->getFileName(), $error->getMessage(), $error->getLine());
         }
+        $this->verifyCollectedMocks();
     }
 
     public function getSignature(): string

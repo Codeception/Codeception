@@ -125,6 +125,7 @@ class Cest extends Test implements
             $this->executeHook($I, 'before');
             $this->executeBeforeMethods($this->testMethod, $I);
             $this->executeTestMethod($I);
+            $this->verifyCollectedMocks();
             $this->executeAfterMethods($this->testMethod, $I);
             $this->executeHook($I, 'passed');
         } catch (IncompleteTestError | SkippedTest | UselessTestException $exception) {

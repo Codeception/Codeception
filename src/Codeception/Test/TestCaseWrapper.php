@@ -14,6 +14,7 @@ use Codeception\TestInterface;
 use Codeception\Util\Annotation;
 use Codeception\Util\ReflectionHelper;
 use PHPUnit\Framework\Assert;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Metadata\Api\CodeCoverage;
 use PHPUnit\Runner\Version as PHPUnitVersion;
@@ -165,6 +166,19 @@ class TestCaseWrapper extends Test implements Reported, Dependent, StrictCoverag
                     $assertions
                 )
             );
+        }
+    }
+
+    /**
+     * Let PHPUnit verify the mock like its own mocks: after the test method, before `tearDown()`
+     * and only if the test method didn't throw.
+     */
+    protected function collectMock(MockObject $mock): void
+    {
+        if (version_compare(PHPUnitVersion::series(), '12.5', '>=')) {
+            $this->testCase->registerMockObject($mock::class, $mock);
+        } else {
+            $this->testCase->registerMockObject($mock);
         }
     }
 

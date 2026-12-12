@@ -74,6 +74,7 @@ class Gherkin extends Test implements ScenarioDriven, Reported
             $this->scenario->runStep(new Comment($line));
         }
         $this->processSteps([$this, 'runStep']);
+        $this->verifyCollectedMocks();
     }
 
     private function processSteps(callable $callback): void

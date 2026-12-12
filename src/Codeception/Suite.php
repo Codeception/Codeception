@@ -37,6 +37,7 @@ class Suite
     private bool $beStrictAboutChangesToGlobalState = false;
     private bool $disallowTestOutput = false;
     private bool $collectCodeCoverage = false;
+    private bool $verifyMocks = false;
 
     /**
      * @var Test[]
@@ -75,6 +76,11 @@ class Suite
     public function collectCodeCoverage(bool $enabled): void
     {
         $this->collectCodeCoverage = $enabled;
+    }
+
+    public function verifyMocks(bool $enabled): void
+    {
+        $this->verifyMocks = $enabled;
     }
 
     public function run(ResultAggregator $result): void
@@ -129,6 +135,7 @@ class Suite
             $test->setEventDispatcher($this->dispatcher);
             $test->reportUselessTests($this->reportUselessTests);
             $test->collectCodeCoverage($this->collectCodeCoverage);
+            $test->verifyMocks($this->verifyMocks);
             $test->realRun($result);
         }
     }
