@@ -36,7 +36,7 @@ class Codecept
     /**
      * @var string
      */
-    public const VERSION = '5.3.7';
+    public const VERSION = '5.4.0';
 
     protected ResultAggregator $resultAggregator;
 
