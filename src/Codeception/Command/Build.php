@@ -31,6 +31,9 @@ class Build extends Command
     use Shared\ConfigTrait;
     use Shared\FileSystemTrait;
 
+    /**
+     * @deprecated This property is unused and will be removed in Codeception 6.0.
+     */
     protected string $inheritedMethodTemplate = ' * @method void %s(%s)';
 
     protected ?SymfonyOutputInterface $output = null;
