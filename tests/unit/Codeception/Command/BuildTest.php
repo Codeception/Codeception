@@ -21,9 +21,8 @@ class BuildTest extends BaseCommandRunner
     {
         $this->execute();
         $this->assertStringContainsString('class HobbitGuy extends \Codeception\Actor', $this->content);
-        // inherited methods from Actor
-        $this->assertStringContainsString('@method void wantTo($text)', $this->content);
-        $this->assertStringContainsString('@method void expectTo($prediction)', $this->content);
+        // inherited methods are not annotated, their native types and docblocks apply
+        $this->assertStringNotContainsString('@method', $this->content);
 
         $this->content = $this->log[0]['content'];
         // methods from Filesystem module
