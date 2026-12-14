@@ -16,7 +16,7 @@ class Api extends InitTemplate
     protected string $configTemplate = <<<EOF
 # suite config
 suites:
-    'Api:
+    Api:
         actor: ApiTester
         path: .
         modules:
