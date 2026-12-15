@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Codeception\Scenario;
+use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Runner\Version as PHPUnitVersion;
 use Tests\Support\CliTester;
 
@@ -161,6 +163,20 @@ final class OrderCest
             ? 'BIB([ib<sTt>a])'
             : 'BIB([ibsTta])';
         $I->seeFileContentsEqual($expected);
+    }
+
+    public function checkUnitSetUpTearDownWithPriority(CliTester $I, Scenario $scenario): void
+    {
+        if (!method_exists(Before::class, '__construct')) {
+            $scenario->skip('PHPUnit Before/After attributes do not support priority in this version');
+        }
+
+        $I->amInPath('tests/data/sandbox');
+        $I->executeCommand('run order SetUpTearDownWithPriorityTest.php');
+        $I->seeFileFound('order.txt', 'tests/_output');
+
+        // Markers inside BIB([...]): i=_inject, b=_before, <=#[Before(100)], s=setUp, T=test, t=tearDown, >=#[After(-100)], a=_after
+        $I->seeFileContentsEqual('BIB([ib<sTt>a])');
     }
 
     public function checkUnitSetUpTearDownWithParent(CliTester $I): void

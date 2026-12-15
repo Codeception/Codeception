@@ -11,7 +11,7 @@ use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\Before;
 
 /**
- * Fixture for OrderCest to verify Unit hooks and #[Before] / #[After] priorities
+ * Fixture for OrderCest to verify Unit hooks and #[Before] / #[After]
  * still run when setUp() and tearDown() omit parent::setUp() and parent::tearDown().
  */
 final class SetUpTearDownWithoutParentTest extends Unit
@@ -31,8 +31,8 @@ final class SetUpTearDownWithoutParentTest extends Unit
         OrderHelper::appendToFile('b');
     }
 
-    #[Before(100)]
-    public function beforeHigh(): void
+    #[Before]
+    public function beforeHook(): void
     {
         $this->tester->writeToFile('<');
     }
@@ -55,8 +55,8 @@ final class SetUpTearDownWithoutParentTest extends Unit
         OrderHelper::appendToFile('t');
     }
 
-    #[After(-100)]
-    public function afterLow(): void
+    #[After]
+    public function afterHook(): void
     {
         OrderHelper::appendToFile('>');
     }
