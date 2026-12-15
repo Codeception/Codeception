@@ -21,6 +21,29 @@ class ModuleTest extends \Codeception\PHPUnit\TestCase
 
         $this->fail('no exception thrown');
     }
+
+    public function testDebugSectionDoesNotEscapeUnicode()
+    {
+        $module = new DebugModuleStub(Stub::make(\Codeception\Lib\ModuleContainer::class));
+        $module->printSection('Parameters', ['username' => 'Юзер кирилицей', 'path' => 'a/b']);
+
+        $this->assertSame('[Parameters] {"username":"Юзер кирилицей","path":"a/b"}', $module->lastMessage);
+    }
+}
+
+class DebugModuleStub extends \Codeception\Module
+{
+    public mixed $lastMessage = null;
+
+    public function printSection(string $title, mixed $msg): void
+    {
+        $this->debugSection($title, $msg);
+    }
+
+    protected function debug(mixed $message): void
+    {
+        $this->lastMessage = $message;
+    }
 }
 
 class ModuleStub extends \Codeception\Module implements \Codeception\Lib\Interfaces\RequiresPackage

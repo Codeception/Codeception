@@ -243,7 +243,7 @@ abstract class Module
     protected function debugSection(string $title, mixed $msg): void
     {
         if (is_array($msg) || is_object($msg)) {
-            $msg = json_encode($msg, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES);
+            $msg = json_encode($msg, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         }
         $this->debug("[{$title}] {$msg}");
     }
