@@ -7,9 +7,11 @@ namespace Codeception\PHPUnit\Wrapper;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\Before;
 
+// PHPUnit 10 Before/After attributes have no constructor, so priority arguments cannot be passed;
+// PHPUnit still runs parent-class Before hooks ahead of setUp() and After hooks after tearDown().
 trait TestCaseHooks
 {
-    #[Before(PHP_INT_MAX)]
+    #[Before]
     public function _codeceptSetUp(): void
     {
         if (method_exists($this, '_setUp')) {
@@ -17,7 +19,7 @@ trait TestCaseHooks
         }
     }
 
-    #[After(PHP_INT_MIN)]
+    #[After]
     public function _codeceptTearDown(): void
     {
         if (method_exists($this, '_tearDown')) {
