@@ -92,6 +92,14 @@ final class OrderCest
         $I->seeFileContentsEqual("BIB([a%F])");
     }
 
+    public function checkErroringCestOrder(CliTester $I)
+    {
+        $I->amInPath('tests/data/sandbox');
+        $I->executeCommand('run tests/order/ErrorCest.php --no-exit -vvv');
+        $I->seeFileFound('order.txt', 'tests/_output');
+        $I->seeFileContentsEqual("BIB([a%F])");
+    }
+
     public function checkCodeceptionTest(CliTester $I)
     {
         $I->amInPath('tests/data/sandbox');

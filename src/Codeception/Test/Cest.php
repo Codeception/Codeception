@@ -23,6 +23,7 @@ use PHPUnit\Runner\Version as PHPUnitVersion;
 use PHPUnit\Util\Test as TestUtil;
 use ReflectionMethod;
 use SebastianBergmann\CodeCoverage\Version as CodeCoverageVersion;
+use Throwable;
 
 use function array_slice;
 use function file;
@@ -130,7 +131,7 @@ class Cest extends Test implements
         } catch (IncompleteTestError | SkippedTest | UselessTestException $exception) {
             // don't call failed hook
             throw $exception;
-        } catch (Exception $exception) {
+        } catch (Throwable $exception) {
             $this->executeHook($I, 'failed');
             throw $exception;
         } finally {
