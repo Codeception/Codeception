@@ -29,9 +29,6 @@ declare(strict_types=1);
 {{hasNamespace}}
 
 /**
- * Inherited Methods
-{{inheritedMethods}}
- *
  * @SuppressWarnings(PHPMD)
 */
 class {{actor}} extends \Codeception\Actor
@@ -45,6 +42,9 @@ class {{actor}} extends \Codeception\Actor
 
 EOF;
 
+    /**
+     * @deprecated This property is unused and will be removed in Codeception 6.0.
+     */
     protected string $inheritedMethodTemplate = ' * @method {{return}} {{method}}({{params}})';
 
     protected array $modules = [];
@@ -72,10 +72,13 @@ EOF;
         return (new Template($this->template))
             ->place('hasNamespace', $namespace !== '' ? "\nnamespace {$namespace};" : '')
             ->place('actor', $this->settings['actor'])
-            ->place('inheritedMethods', $this->prependAbstractActorDocBlocks())
+            ->place('inheritedMethods', '')
             ->produce();
     }
 
+    /**
+     * @deprecated This method is unused and will be removed in Codeception 6.0.
+     */
     protected function prependAbstractActorDocBlocks(): string
     {
         $inherited = [];
@@ -105,6 +108,9 @@ EOF;
         return implode("\n", $inherited);
     }
 
+    /**
+     * @deprecated This method is unused and will be removed in Codeception 6.0.
+     */
     protected function getParamsString(ReflectionMethod $refMethod): string
     {
         $params = [];
