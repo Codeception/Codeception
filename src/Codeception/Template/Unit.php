@@ -50,9 +50,9 @@ EOF;
         }
 
         $this->say();
-        $this->say('Codeception provides additional features for integration tests');
-        $this->say('Like accessing frameworks, ORM, Database.');
-        $haveTester = $this->ask('Do you wish to enable them?', false);
+        $this->say('A UnitTester actor lets unit tests use Codeception modules');
+        $this->say('such as Db or framework modules for integration tests.');
+        $haveTester = $this->ask('Do you wish to create a UnitTester actor?', false);
         $this->createSuiteDirs($dir);
         $this->sayInfo("Created test directory at {$dir}");
 
@@ -76,7 +76,7 @@ EOF;
         $this->say('Unit tests run in random order; use @depends to control.');
 
         if ($haveTester) {
-            $this->say('To access DI, ORM, Database enable corresponding modules in codeception.yml');
+            $this->say('To use Db or a framework module, add it to <bold>suites.Unit.modules.enabled</bold> in codeception.yml');
             $this->say('Use <bold>$this->tester</bold> object inside Codeception\Test\Unit to call their methods');
             $this->say("For example: \$this->tester->seeInDatabase('users', ['name' => 'davert'])");
         }
