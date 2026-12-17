@@ -104,7 +104,9 @@ class ParamsLoader
                 $type = isset($param['type']) ? (string)$param['type'] : 'string';
                 $value = (string)$param;
                 $a[$key] = match ($type) {
-                    'bool', 'boolean', 'int', 'integer', 'float', 'double' => settype($value, $type),
+                    'bool', 'boolean' => filter_var($value, FILTER_VALIDATE_BOOLEAN),
+                    'int', 'integer' => (int)$value,
+                    'float', 'double' => (float)$value,
                     'constant' => constant($value),
                     'collection' => $paramsToArray($param),
                     default => (string)$param,
