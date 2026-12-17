@@ -34,7 +34,7 @@ final class BuildCest
         $I->seeThisFileMatches("!^<\?php .*\n// phpcs:ignoreFile!");
         $I->seeInThisFile('seeFileFound(');
         // native mixed and void return type was added in codeception/lib-asserts:3
-        $I->seeThisFileMatches('!public function assertSame\((mixed )?\$expected, (mixed )?\$actual, string \$message = ""\)(: void)? \{!');
+        $I->seeThisFileMatches('!public function assertSame\((mixed )?\$expected, (mixed )?\$actual, string \$message = \'\'\)(: void)? \{!');
     }
 
     public function usesLiteralTypes(CliTester $I, Scenario $scenario)
@@ -253,8 +253,8 @@ final class BuildCest
         $I->seeInThisFile('class CliTester extends \Codeception\Actor');
         $I->seeInThisFile('use _generated\CliTesterActions');
         $I->seeFileFound('CliTesterActions.php', 'tests/Support/_generated');
-        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples(\"magic\")]\n    public function seeDirFound(\$dir) {");
-        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples(\"magic\")]\n    public function canSeeDirFound(\$dir) {");
+        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples('magic')]\n    public function seeDirFound(\$dir) {");
+        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples('magic')]\n    public function canSeeDirFound(\$dir) {");
     }
 
     public function generateAttributeForMethodAttributeWithMultipleParameters(CliTester $I, Scenario $scenario)
@@ -271,8 +271,8 @@ final class BuildCest
         $I->seeInThisFile('class CliTester extends \Codeception\Actor');
         $I->seeInThisFile('use _generated\CliTesterActions');
         $I->seeFileFound('CliTesterActions.php', 'tests/Support/_generated');
-        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples(\"magic\", \"dark\")]\n    public function seeDirFound(\$dir) {");
-        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples(\"magic\", \"dark\")]\n    public function canSeeDirFound(\$dir) {");
+        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples('magic', 'dark')]\n    public function seeDirFound(\$dir) {");
+        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples('magic', 'dark')]\n    public function canSeeDirFound(\$dir) {");
     }
 
     public function generateAttributeForMethodAttributeWithMultipleParametersOverMultipleLines(CliTester $I, Scenario $scenario)
@@ -289,8 +289,8 @@ final class BuildCest
         $I->seeInThisFile('class CliTester extends \Codeception\Actor');
         $I->seeInThisFile('use _generated\CliTesterActions');
         $I->seeFileFound('CliTesterActions.php', 'tests/Support/_generated');
-        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples(\"magic\", \"dark\")]\n    public function seeDirFound(\$dir) {");
-        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples(\"magic\", \"dark\")]\n    public function canSeeDirFound(\$dir) {");
+        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples('magic', 'dark')]\n    public function seeDirFound(\$dir) {");
+        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples('magic', 'dark')]\n    public function canSeeDirFound(\$dir) {");
     }
 
     public function generateAttributesForMultipleMethodAttributeDeclarations(CliTester $I, Scenario $scenario)
@@ -307,8 +307,8 @@ final class BuildCest
         $I->seeInThisFile('class CliTester extends \Codeception\Actor');
         $I->seeInThisFile('use _generated\CliTesterActions');
         $I->seeFileFound('CliTesterActions.php', 'tests/Support/_generated');
-        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples()]\n    #[\Codeception\Attribute\Before(\"doX\")]\n    public function seeDirFound(\$dir) {");
-        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples()]\n    #[\Codeception\Attribute\Before(\"doX\")]\n    public function canSeeDirFound(\$dir) {");
+        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples()]\n    #[\Codeception\Attribute\Before('doX')]\n    public function seeDirFound(\$dir) {");
+        $I->seeInThisFile("*/\n    #[\Codeception\Attribute\Examples()]\n    #[\Codeception\Attribute\Before('doX')]\n    public function canSeeDirFound(\$dir) {");
     }
 
     public function generateAttributeForParameterAttributeWithNoParametersAndNoBrackets(CliTester $I, Scenario $scenario)
@@ -329,6 +329,22 @@ final class BuildCest
         $I->seeInThisFile("*/\n    public function canSeeDirFound(#[\JetBrains\PhpStorm\Deprecated()] \$dir) {");
     }
 
+    public function generateStringDefaultValuesAsSingleQuotedLiterals(CliTester $I)
+    {
+        $I->wantToTest('string default values are not interpolated or escaped as JSON');
+
+        $cliHelperContents = file_get_contents(codecept_root_dir('tests/Support/Helper/CliHelper.php'));
+        $cliHelperContents = str_replace('public function seeDirFound($dir)', 'public function seeDirFound($dir, $message = \'a $tring {$x} http://x/y über\')', $cliHelperContents);
+        file_put_contents(codecept_root_dir('tests/Support/Helper/CliHelper.php'), $cliHelperContents);
+
+        $I->runShellCommand('php codecept build');
+        $I->seeInShellOutput('generated successfully');
+        $I->seeFileFound('CliTesterActions.php', 'tests/Support/_generated');
+        $I->seeInThisFile('public function seeDirFound($dir, $message = \'a $tring {$x} http://x/y über\') {');
+        $I->runShellCommand('php -l tests/Support/_generated/CliTesterActions.php');
+        $I->seeInShellOutput('No syntax errors detected');
+    }
+
     public function generateAttributeForParameterAttributeWithMultipleParameters(CliTester $I, Scenario $scenario)
     {
         $I->wantToTest('attribute generation for parameter attribute with multiple parameters');
@@ -343,8 +359,8 @@ final class BuildCest
         $I->seeInThisFile('class CliTester extends \Codeception\Actor');
         $I->seeInThisFile('use _generated\CliTesterActions');
         $I->seeFileFound('CliTesterActions.php', 'tests/Support/_generated');
-        $I->seeInThisFile("*/\n    public function seeDirFound(#[\JetBrains\PhpStorm\Deprecated(\"it's old\", \"see a better method\")] \$dir) {");
-        $I->seeInThisFile("*/\n    public function canSeeDirFound(#[\JetBrains\PhpStorm\Deprecated(\"it's old\", \"see a better method\")] \$dir) {");
+        $I->seeInThisFile("*/\n    public function seeDirFound(#[\JetBrains\PhpStorm\Deprecated('it\\'s old', 'see a better method')] \$dir) {");
+        $I->seeInThisFile("*/\n    public function canSeeDirFound(#[\JetBrains\PhpStorm\Deprecated('it\\'s old', 'see a better method')] \$dir) {");
     }
 
     public function generateAttributesForParameterAttributesWithMultipleAttributeDeclarations(CliTester $I, Scenario $scenario)
@@ -361,8 +377,8 @@ final class BuildCest
         $I->seeInThisFile('class CliTester extends \Codeception\Actor');
         $I->seeInThisFile('use _generated\CliTesterActions');
         $I->seeFileFound('CliTesterActions.php', 'tests/Support/_generated');
-        $I->seeInThisFile("*/\n    public function seeDirFound(#[\JetBrains\PhpStorm\Deprecated(\"it's old\")]#[\JetBrains\PhpStorm\ExpectedValues([1, 2])] \$dir) {");
-        $I->seeInThisFile("*/\n    public function canSeeDirFound(#[\JetBrains\PhpStorm\Deprecated(\"it's old\")]#[\JetBrains\PhpStorm\ExpectedValues([1, 2])] \$dir) {");
+        $I->seeInThisFile("*/\n    public function seeDirFound(#[\JetBrains\PhpStorm\Deprecated('it\\'s old')]#[\JetBrains\PhpStorm\ExpectedValues([1, 2])] \$dir) {");
+        $I->seeInThisFile("*/\n    public function canSeeDirFound(#[\JetBrains\PhpStorm\Deprecated('it\\'s old')]#[\JetBrains\PhpStorm\ExpectedValues([1, 2])] \$dir) {");
     }
 
     public function generateAttributesForParameterAttributesWithMultipleAttributesInASingleDeclaration(CliTester $I, Scenario $scenario)
@@ -379,7 +395,7 @@ final class BuildCest
         $I->seeInThisFile('class CliTester extends \Codeception\Actor');
         $I->seeInThisFile('use _generated\CliTesterActions');
         $I->seeFileFound('CliTesterActions.php', 'tests/Support/_generated');
-        $I->seeInThisFile("*/\n    public function seeDirFound(#[\JetBrains\PhpStorm\Deprecated(\"it's old\")]#[\JetBrains\PhpStorm\ExpectedValues([1, 2])] \$dir) {");
-        $I->seeInThisFile("*/\n    public function canSeeDirFound(#[\JetBrains\PhpStorm\Deprecated(\"it's old\")]#[\JetBrains\PhpStorm\ExpectedValues([1, 2])] \$dir) {");
+        $I->seeInThisFile("*/\n    public function seeDirFound(#[\JetBrains\PhpStorm\Deprecated('it\\'s old')]#[\JetBrains\PhpStorm\ExpectedValues([1, 2])] \$dir) {");
+        $I->seeInThisFile("*/\n    public function canSeeDirFound(#[\JetBrains\PhpStorm\Deprecated('it\\'s old')]#[\JetBrains\PhpStorm\ExpectedValues([1, 2])] \$dir) {");
     }
 }

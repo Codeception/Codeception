@@ -58,6 +58,11 @@ class ReflectionTestClass
         self::$flavorOfTheWeek = $flavor;
     }
 
+    public function setMessage(string $message = 'a $tring {$x} http://x/y über')
+    {
+        $this->value = $message;
+    }
+
     public function setFlavorImportedDefault(string $flavor = Codecept::VERSION)
     {
         self::$flavorOfTheWeek = $flavor;

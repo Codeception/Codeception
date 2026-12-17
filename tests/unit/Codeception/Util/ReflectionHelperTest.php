@@ -134,6 +134,11 @@ class ReflectionHelperTest extends \Codeception\PHPUnit\TestCase
             'null',
             ReflectionHelper::getDefaultValue(new ReflectionParameter($object->setMixed(...), 0))
         );
+
+        $this->assertSame(
+            "'a \$tring {\$x} http://x/y über'",
+            ReflectionHelper::getDefaultValue(new ReflectionParameter($object->setMessage(...), 0))
+        );
     }
 
     public function testPhpEncodeValue()
@@ -149,17 +154,27 @@ class ReflectionHelperTest extends \Codeception\PHPUnit\TestCase
         );
 
         $this->assertSame(
-            '"\\u00fcber"',
+            "'über'",
             ReflectionHelper::phpEncodeValue('über')
         );
 
         $this->assertSame(
-            '["foo" => "bar"]',
+            "'a \$tring {\$x} http://x/y'",
+            ReflectionHelper::phpEncodeValue('a $tring {$x} http://x/y')
+        );
+
+        $this->assertSame(
+            "'it\\'s'",
+            ReflectionHelper::phpEncodeValue("it's")
+        );
+
+        $this->assertSame(
+            "['foo' => 'bar']",
             ReflectionHelper::phpEncodeValue(['foo' => 'bar'])
         );
 
         $this->assertSame(
-            '["foo" => "bar", "baz" => ["cat", "dog"]]',
+            "['foo' => 'bar', 'baz' => ['cat', 'dog']]",
             ReflectionHelper::phpEncodeValue(['foo' => 'bar', 'baz' => ['cat', 'dog']])
         );
     }
@@ -167,12 +182,12 @@ class ReflectionHelperTest extends \Codeception\PHPUnit\TestCase
     public function testPhpEncodeArray()
     {
         $this->assertSame(
-            '["foo" => "bar"]',
+            "['foo' => 'bar']",
             ReflectionHelper::phpEncodeArray(['foo' => 'bar'])
         );
 
         $this->assertSame(
-            '["foo" => "bar", "baz" => ["cat", "dog"]]',
+            "['foo' => 'bar', 'baz' => ['cat', 'dog']]",
             ReflectionHelper::phpEncodeArray(['foo' => 'bar', 'baz' => ['cat', 'dog']])
         );
     }
