@@ -32,9 +32,11 @@ use function codecept_output_dir;
 use function codecept_relative_path;
 use function dirname;
 use function file_put_contents;
+use function htmlspecialchars;
 use function in_array;
 use function is_array;
 use function is_dir;
+use function md5;
 use function mkdir;
 use function preg_match;
 use function preg_replace;
@@ -339,7 +341,7 @@ EOF;
                 codecept_output_dir()
             )
         );
-        $this->writeln("Directory Format: <debug>record_{$this->seed}_{filename}_{testname}</debug> ----");
+        $this->writeln("Directory Format: <debug>record_{$this->seed}_{filename}_{testname}[_{example}]</debug> ----");
     }
 
     public function afterSuite(): void
@@ -356,7 +358,7 @@ EOF;
                     $links .= "<li>{$fileName}</li><ul>";
 
                     foreach ($tests as $test) {
-                        $links .= in_array($test['path'], $this->skipRecording, true)
+                        $links .= in_array($test['record'], $this->skipRecording, true)
                             ? "<li class=\"text{$this->config['error_color']}\">{$test['name']}</li>\n"
                             : '<li class="text-' . $this->config[$test['status'] . '_color']
                             . "\"><a href='{$test['index']}'>{$test['name']}</a></li>\n";
@@ -398,13 +400,14 @@ EOF;
         $this->slides = [];
         $this->timeStamps = [];
 
-        $this->dir = codecept_output_dir() . "record_{$this->seed}_{$this->getTestName($event)}";
+        $recordName = $this->getTestName($event);
+        $this->dir = codecept_output_dir() . "record_{$this->seed}_{$recordName}";
         $testPath = codecept_relative_path(Descriptor::getTestFullName($event->getTest()));
 
         try {
             !is_dir($this->dir) && !mkdir($this->dir) && !is_dir($this->dir);
         } catch (Exception $exception) {
-            $this->skipRecording[] = $testPath;
+            $this->skipRecording[] = $recordName;
             $this->appendErrorMessage(
                 $testPath,
                 "⏺ An exception occurred while creating directory: <info>{$this->dir}</info>"
@@ -454,9 +457,9 @@ EOF;
         }
         $indicatorHtml = '';
         $slideHtml = '';
-        $testName = $this->getTestName($event);
+        $recordName = $this->getTestName($event);
         $testPath = codecept_relative_path(Descriptor::getTestFullName($event->getTest()));
-        $dir = codecept_output_dir() . "record_{$this->seed}_$testName";
+        $dir = codecept_output_dir() . "record_{$this->seed}_$recordName";
         $status = 'success';
 
         if (strcasecmp($this->dir ?? '', $dir) !== 0) {
@@ -466,7 +469,7 @@ EOF;
                 !is_dir($dir) && !mkdir($dir) && !is_dir($dir);
                 $this->dir = $dir;
             } catch (Exception) {
-                $this->skipRecording[] = $testPath;
+                $this->skipRecording[] = $recordName;
                 $this->appendErrorMessage(
                     $testPath,
                     "⏺ An exception occurred while creating directory: <info>{$dir}</info>"
@@ -493,7 +496,7 @@ EOF;
             }
         }
 
-        if (!in_array($testPath, $this->skipRecording, true)) {
+        if (!in_array($recordName, $this->skipRecording, true)) {
             foreach ($this->slides as $i => $step) {
                 /** @var Step $step */
                 if ($step->hasFailed()) {
@@ -530,7 +533,7 @@ EOF;
             try {
                 file_put_contents($indexFile, $html);
             } catch (Exception $exception) {
-                $this->skipRecording[] = $testPath;
+                $this->skipRecording[] = $recordName;
                 $this->appendErrorMessage(
                     $testPath,
                     "⏺ An exception occurred while saving index.html for <info>{$testPath}: "
@@ -539,8 +542,9 @@ EOF;
             }
 
             $this->recordedTests["{$suite} ({$environment})"][$testName][] = [
-                'name' => $event->getTest()->getMetadata()->getName(),
+                'name' => $this->getTestLabel($event),
                 'path' => $testPath,
+                'record' => $recordName,
                 'status' => $status,
                 'index' => substr($indexFile, strlen(codecept_output_dir())),
             ];
@@ -619,7 +623,31 @@ EOF;
      */
     private function getTestName(Event $event): string
     {
-        return basename($event->getTest()->getMetadata()->getFilename()) . '_' . preg_replace('/[^A-Za-z0-9\-\_]/', '_', $event->getTest()->getMetadata()->getName());
+        $metadata = $event->getTest()->getMetadata();
+        $name = preg_replace('/[^A-Za-z0-9\-\_]/', '_', $metadata->getName());
+        // tests generated from examples or data providers share a name, the index tells them apart
+        if ($metadata->getIndex() !== null) {
+            $index = (string) $metadata->getIndex();
+            $safeIndex = preg_replace('/[^A-Za-z0-9\-\_]/', '_', $index);
+            // named data sets may differ only in replaced characters, the hash keeps them apart
+            if ($safeIndex !== $index) {
+                $safeIndex .= '_' . substr(md5($index), 0, 8);
+            }
+            $name .= '_' . $safeIndex;
+        }
+
+        return basename($metadata->getFilename()) . '_' . $name;
+    }
+
+    private function getTestLabel(TestEvent $event): string
+    {
+        $metadata = $event->getTest()->getMetadata();
+        $label = $metadata->getName();
+        if ($example = $metadata->getCurrent('example')) {
+            $label .= ' | ' . (new CommentStep('', $example))->getArgumentsAsString(100);
+        }
+
+        return htmlspecialchars($label, ENT_QUOTES);
     }
 
     protected function writeln(iterable|string $messages): void
