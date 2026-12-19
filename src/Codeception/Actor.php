@@ -47,6 +47,8 @@ abstract class Actor
 
     /**
      * Lazy-execution given anonymous function
+     *
+     * @return static
      */
     public function execute(Closure $callable): self
     {
