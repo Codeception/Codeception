@@ -2,6 +2,6 @@
     <parameter key="KEY1" type="string">val1</parameter>
     <parameter key="KEY2">val2</parameter>
     <parameter key="KEY3" type="int">8080</parameter>
-    <parameter key="KEY5" type="float">1.5</parameter>
-    <parameter key="KEY6" type="bool">false</parameter>
+    <parameter key="KEY4" type="float">1.5</parameter>
+    <parameter key="KEY5" type="bool">false</parameter>
 </parameters>
