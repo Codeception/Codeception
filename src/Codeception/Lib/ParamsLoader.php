@@ -104,7 +104,9 @@ class ParamsLoader
                 $type = isset($param['type']) ? (string)$param['type'] : 'string';
                 $value = (string)$param;
                 $a[$key] = match ($type) {
-                    'bool', 'boolean', 'int', 'integer', 'float', 'double' => settype($value, $type),
+                    'bool', 'boolean' => self::parseBoolParam($value, $key),
+                    'int', 'integer' => (int)$value,
+                    'float', 'double' => (float)$value,
                     'constant' => constant($value),
                     'collection' => $paramsToArray($param),
                     default => (string)$param,
@@ -119,6 +121,18 @@ class ParamsLoader
         }
         $params = $paramsToArray($simpleXMLElement);
         return self::validateParams($params, $file);
+    }
+
+    /**
+     * @throws ConfigurationException
+     */
+    private static function parseBoolParam(string $value, string $key): bool
+    {
+        $bool = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        if ($bool === null) {
+            throw new ConfigurationException("Invalid boolean value '{$value}' for parameter '{$key}'");
+        }
+        return $bool;
     }
 
     /**
