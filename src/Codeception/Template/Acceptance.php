@@ -127,7 +127,7 @@ EOF;
         $this->say("3. Run tests using: <comment>codecept run</comment>");
         $this->say();
         $this->say("HINT: Add '\\Codeception\\Step\\Retry' trait to AcceptanceTester class to enable auto-retries");
-        $this->say("HINT: See https://codeception.com/docs/03-AcceptanceTests#retry");
+        $this->say("HINT: See https://codeception.com/docs/AcceptanceTests#Retry");
         $this->say('<bold>Happy testing!</bold>');
     }
 }
