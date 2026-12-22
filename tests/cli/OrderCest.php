@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Codeception\Attribute\Examples;
+use Codeception\Example;
 use Tests\Support\CliTester;
 
 final class OrderCest
@@ -137,6 +139,19 @@ final class OrderCest
         $I->executeCommand('run order BeforeAfterClassWithDataProviderTest.php');
         $I->seeFileFound('order.txt', 'tests/_output');
         $I->seeInThisFile('BIB({[A][B][C]})');
+    }
+
+    #[Examples('BeforeAfterClassTest.php:testTwo', 'BIB({[2]})')]
+    #[Examples('BeforeAfterClassTest.php --filter testTwo', 'BIB({[2]})')]
+    #[Examples('BeforeAfterClassTest.php --shard 2/2', 'BIB({[2]})')]
+    #[Examples('BeforeAfterClassWithDataProviderTest.php:testAbc#1', 'BIB({[B]})')]
+    #[Examples('BeforeAfterClassWithDataProviderTest.php:testAbc#1-2', 'BIB({[B][C]})')]
+    public function checkAfterBeforeClassWhenFirstTestIsFilteredOut(CliTester $I, Example $example)
+    {
+        $I->amInPath('tests/data/sandbox');
+        $I->executeCommand('run order ' . $example[0]);
+        $I->seeFileFound('order.txt', 'tests/_output');
+        $I->seeFileContentsEqual($example[1]);
     }
 
     public function checkBootstrapIsLoadedBeforeTests(CliTester $I)
