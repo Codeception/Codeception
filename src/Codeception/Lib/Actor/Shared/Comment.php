@@ -10,35 +10,29 @@ trait Comment
 {
     abstract protected function getScenario(): Scenario;
 
-    public function expectTo(string $prediction): self
-    {
-        return $this->comment('I expect to ' . $prediction);
-    }
-
-    public function expect(string $prediction): self
-    {
-        return $this->comment('I expect ' . $prediction);
-    }
-
-    public function amGoingTo(string $argumentation): self
-    {
-        return $this->comment('I am going to ' . $argumentation);
-    }
-
     public function am(string $role): self
     {
-        $role = trim($role);
-
-        if (stripos('aeiou', $role[0]) !== false) {
-            return $this->comment('As an ' . $role);
-        }
-
-        return $this->comment('As a ' . $role);
+        return $this->comment((preg_match('~^[aeiou]~i', $role) ? 'As an ' : 'As a ') . $role);
     }
 
     public function lookForwardTo(string $achieveValue): self
     {
-        return $this->comment('So that I ' . $achieveValue);
+        return $this->comment("So that I $achieveValue");
+    }
+
+    public function amGoingTo(string $argumentation): self
+    {
+        return $this->comment("I am going to $argumentation");
+    }
+
+    public function expect(string $prediction): self
+    {
+        return $this->comment("I expect $prediction");
+    }
+
+    public function expectTo(string $prediction): self
+    {
+        return $this->comment("I expect to $prediction");
     }
 
     public function comment(string $description): self

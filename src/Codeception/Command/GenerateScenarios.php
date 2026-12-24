@@ -6,23 +6,13 @@ namespace Codeception\Command;
 
 use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
-use Codeception\SuiteManager;
-use Codeception\Test\Cest;
-use Codeception\Test\Interfaces\Descriptive;
+use Codeception\Internal\Command;
+use Codeception\Test\Descriptor;
 use Codeception\Test\Interfaces\ScenarioDriven;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputArgument;
+use Codeception\Test\Loader;
+use Codeception\TestInterface;
 use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
-use Symfony\Component\EventDispatcher\EventDispatcher;
-
-use function basename;
-use function file_exists;
-use function is_writable;
-use function mkdir;
-use function preg_replace;
 
 /**
  * Generates user-friendly text scenarios from scenario-driven tests (Cest).
@@ -31,113 +21,60 @@ use function preg_replace;
  * * `codecept g:scenarios Acceptance --format html` - in html format
  * * `codecept g:scenarios Acceptance --path doc` - generate scenarios to `doc` dir
  */
-#[AsCommand(
-    name: 'generate:scenarios',
-    description: 'Generates text representation for all scenarios'
-)]
 class GenerateScenarios extends Command
 {
-    use Shared\FileSystemTrait;
-    use Shared\ConfigTrait;
+    protected const array ARGUMENTS = ['suite' => self::REQUIRED];
 
-    protected function configure(): void
-    {
-        $this
-            ->addArgument('suite', InputArgument::REQUIRED, 'suite from which texts should be generated')
-            ->addOption('path', 'p', InputOption::VALUE_REQUIRED, 'Use specified path as destination instead of default')
-            ->addOption('single-file', '', InputOption::VALUE_NONE, 'Render all scenarios to only one file')
-            ->addOption('format', 'f', InputOption::VALUE_REQUIRED, 'Specify output format: html or text (default)', 'text');
-    }
+    protected const array OPTIONS = [
+        'override' => ['o', self::VALUES, 'Override config values'],
+        'path' => ['p', self::VALUE, 'Directory to write to'],
+        'single-file' => ['', self::FLAG, 'Write all scenarios to the same file'],
+        'format' => ['f', self::VALUE, 'Format: html or text (default)'],
+    ];
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
+        $this->loadConfig($input);
         $suite = $input->getArgument('suite');
-
-        $suiteConf = $this->getSuiteConfig($suite);
-
-        $path = $input->getOption('path') ?: Configuration::dataDir() . 'scenarios';
-
-        $format = $input->getOption('format');
-
-        @mkdir($path, 0777, true);
-
-        if (!is_writable($path)) {
-            throw new ConfigurationException(
-                "Path {$path} is not writable. Please, set valid permissions for folder to store scenarios."
-            );
-        }
-
-        $path .= DIRECTORY_SEPARATOR . $suite;
-        if (!$input->getOption('single-file')) {
-            @mkdir($path);
-        }
-
-        $suiteManager = new SuiteManager(new EventDispatcher(), $suite, $suiteConf, []);
-
-        if ($suiteConf['bootstrap'] && file_exists($suiteConf['path'] . $suiteConf['bootstrap'])) {
-            require_once $suiteConf['path'] . $suiteConf['bootstrap'];
-        }
-
-        $tests = $this->getTests($suiteManager);
-        $scenarios = '';
-
-        $output->writeln('<comment>This command is deprecated and will be removed in the next major version of Codeception.</comment>');
-
-        foreach ($tests as $test) {
-            if (!$test instanceof ScenarioDriven || !$test instanceof Descriptive) {
+        $settings = $this->getSuiteConfig($suite);
+        [$extension, $header, $footer] = match ($format = $input->getOption('format') ?? 'text') {
+            'text' => ['txt', '', ''],
+            'html' => ['html', '<html><body>', '</body></html>'],
+            default => throw new ConfigurationException("Unknown format: $format, use text or html"),
+        };
+        $path = rtrim($input->getOption('path') ?? Configuration::dataDir() . 'scenarios', '/\\');
+        $bootstrap = (string) ($settings['bootstrap'] ?? '');
+        $file = codecept_is_path_absolute($bootstrap) ? $bootstrap : $settings['path'] . $bootstrap;
+        is_file($file) && (static fn() => require_once $file)();
+        $loader = new Loader($settings);
+        $loader->loadTests();
+        $all = '';
+        foreach ($loader->getTests() as $test) {
+            if (!$test instanceof ScenarioDriven || !method_exists($test, 'getScenarioText')) {
                 continue;
             }
-            $feature = $test->getScenarioText($format);
-
-            $name = $this->underscore(basename($test->getFileName(), '.php'));
-
-            // create separate file for each test in Cest
-            if ($test instanceof Cest && !$input->getOption('single-file')) {
-                $name .= '.' . $this->underscore($test->getTestMethod());
-            }
-
+            $text = $test->getScenarioText($format);
+            $name = self::nameOf($test);
             if ($input->getOption('single-file')) {
-                $scenarios .= $feature;
-                $output->writeln("* {$name} rendered");
-            } else {
-                $feature = $this->decorate($feature, $format);
-                $this->createFile($path . DIRECTORY_SEPARATOR . $name . $this->formatExtension($format), $feature, true);
-                $output->writeln("* {$name} generated");
+                $all .= $text;
+                $output->writeln("* $name rendered");
+                continue;
             }
+            $this->save("$path/$suite/$name.$extension", $header . $text . $footer);
+            $output->writeln("* $name generated");
         }
-
-        if ($input->getOption('single-file')) {
-            $this->createFile($path . $this->formatExtension($format), $this->decorate($scenarios, $format), true);
-        }
-
-        return Command::SUCCESS;
+        $input->getOption('single-file') && $this->save("$path/$suite.$extension", $header . $all . $footer);
+        return self::SUCCESS;
     }
 
-    protected function decorate(string $text, string $format): string
+    private function save(string $file, string $content): void
     {
-        if ($format === 'html') {
-            return "<html><body>{$text}</body></html>";
-        }
-        return $text;
+        @$this->createFile($file, $content, true) || throw new ConfigurationException("$file can't be written");
     }
 
-    protected function getTests($suiteManager)
+    private static function nameOf(TestInterface $test): string
     {
-        $suiteManager->loadTests();
-        return $suiteManager->getSuite()->getTests();
-    }
-
-    protected function formatExtension(string $format): string
-    {
-        return '.' . ($format === 'html' ? 'html' : 'txt');
-    }
-
-    private function underscore(string $name): string
-    {
-        $name = preg_replace('#([A-Z]+)([A-Z][a-z])#', '\\1_\\2', $name);
-        $name = preg_replace('#([a-z\d])([A-Z])#', '\\1_\\2', $name);
-        $name = str_replace(['/', '\\'], ['.', '.'], $name);
-        $name = preg_replace('#_Cept$#', '', $name);
-        return preg_replace('#_Cest$#', '', $name);
+        $name = preg_replace(['~(?:Cept|Cest)(?=:|$)~', '~(?<=[a-z\d])(?=[A-Z])~'], ['', '_'], preg_replace('~^.*\\\\(?=\w+(?:$|:))~', '', Descriptor::getTestSignature($test)));
+        return trim(preg_replace('~[^\w.-]+~u', '.', $name), '.');
     }
 }

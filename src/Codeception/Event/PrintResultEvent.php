@@ -5,11 +5,10 @@ declare(strict_types=1);
 namespace Codeception\Event;
 
 use Codeception\ResultAggregator;
-use Symfony\Contracts\EventDispatcher\Event;
 
-class PrintResultEvent extends Event
+class PrintResultEvent extends \Symfony\Contracts\EventDispatcher\Event
 {
-    public function __construct(protected ResultAggregator $result)
+    public function __construct(private readonly ResultAggregator $result)
     {
     }
 

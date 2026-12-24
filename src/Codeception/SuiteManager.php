@@ -4,144 +4,57 @@ declare(strict_types=1);
 
 namespace Codeception;
 
-use Codeception\Command\Shared\ActorTrait;
+use Codeception\Event\FailEvent;
+use Codeception\Event\SuiteEvent;
+use Codeception\Exception\ConfigurationException;
+use Codeception\Internal\ActorGenerator;
+use Codeception\Internal\ClassFixtures;
+use Codeception\Internal\Coverage;
+use Codeception\Internal\ModuleHooks;
+use Codeception\Internal\Options;
+use Codeception\Internal\Outcome;
+use Codeception\Internal\RemoteCoverage;
+use Codeception\Internal\TestOrder;
+use Codeception\Internal\Terminated;
+use Codeception\Internal\TestRunner;
 use Codeception\Lib\Di;
 use Codeception\Lib\GroupManager;
 use Codeception\Lib\ModuleContainer;
 use Codeception\Lib\Notification;
-use Codeception\Test\Descriptor;
-use Codeception\Test\Filter;
-use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\Test\Loader;
-use Codeception\Test\Test;
-use Codeception\Test\TestCaseWrapper;
-use Codeception\Test\Unit;
-use PHPUnit\Runner\Version as PHPUnitVersion;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
 class SuiteManager
 {
-    use ActorTrait;
+    public readonly Di $di;
 
-    protected ?Suite $suite = null;
-    protected GroupManager $groupManager;
-    protected ModuleContainer $moduleContainer;
-    protected Di $di;
-    protected string $env = '';
-    protected array $settings = [];
-    private Filter $testFilter;
+    public readonly ModuleContainer $moduleContainer;
 
-    public function __construct(protected ?EventDispatcher $dispatcher, string $name, array $settings, array $options)
+    public readonly ModuleHooks $hooks;
+
+    private readonly Suite $suite;
+
+    private readonly array $settings;
+
+    private readonly Options $options;
+
+    private readonly ?string $actor;
+
+    private bool $isBootstrapped = false;
+
+    public function __construct(private readonly EventDispatcher $dispatcher, string $name, array $settings, Options|array $options = [])
     {
-        $this->settings       = $settings;
-        $this->di             = new Di();
-        $this->groupManager   = new GroupManager($settings['groups']);
-        $this->moduleContainer = new ModuleContainer($this->di, $settings);
-
-        foreach (Configuration::modules($this->settings) as $moduleName) {
-            $this->moduleContainer->create($moduleName);
-        }
-        $this->moduleContainer->validateConflicts();
-        $this->env = $settings['current_environment'] ?? '';
-
-        $this->testFilter = new Filter(
-            $options['groups'] ?? null,
-            $options['excludeGroups'] ?? null,
-            $options['filter'] ?? null,
-        );
-
-        $this->suite = $this->createSuite($name);
-    }
-
-    public function initialize(): void
-    {
-        $this->dispatch(Events::MODULE_INIT);
-        foreach ($this->moduleContainer->all() as $module) {
-            $module->_initialize();
-        }
-
-        if ($this->settings['actor'] && !file_exists(Configuration::supportDir() . $this->settings['actor'] . '.php')) {
-            throw new Exception\ConfigurationException(
-                $this->settings['actor']
-                . " class doesn't exist in suite folder.\nRun the 'build' command to generate it"
-            );
-        }
-
-        $this->dispatch(Events::SUITE_INIT);
-        ini_set('xdebug.show_exception_trace', '0'); // See https://github.com/symfony/symfony/issues/7646
-    }
-
-    public function loadTests(?string $path = null): void
-    {
-        $loader = new Loader($this->settings);
-        $loader->loadTests($path);
-
-        $tests = $loader->getTests();
-        if ($this->settings['shuffle']) {
-            shuffle($tests);
-        }
-
-        foreach ($tests as $test) {
-            $this->addToSuite($test);
-        }
-        $this->suite->reorderDependencies();
-    }
-
-    protected function addToSuite(Test $test): void
-    {
-        if (!$this->testFilter->isNameAccepted($test)) {
-            return;
-        }
-
-        $this->configureTest($test);
-        $this->checkEnvironmentExists($test);
-
-        if (!$this->isExecutedInCurrentEnvironment($test)) {
-            return;
-        }
-
-        $groups = $this->groupManager->groupsForTest($test);
-        if (!$this->testFilter->isGroupAccepted($test, $groups)) {
-            return;
-        }
-
-        $this->suite->addTest($test);
-        if ($groups !== []) {
-            $test->getMetadata()->setGroups($groups);
-        }
-    }
-
-    protected function createSuite(string $name): Suite
-    {
-        if ($this->settings['namespace']) {
-            $name = $this->settings['namespace'] . '.' . $name;
-        }
-
-        $suite = new Suite($this->dispatcher, $name);
-        $suite->setBaseName(preg_replace('#\s.+$#', '', $name));
-        $suite->setModules($this->moduleContainer->all());
-
-        $suite->reportUselessTests(!empty($this->settings['report_useless_tests']));
-        $suite->backupGlobals(!empty($this->settings['backup_globals']));
-        $suite->beStrictAboutChangesToGlobalState(!empty($this->settings['be_strict_about_changes_to_global_state']));
-        $suite->disallowTestOutput(!empty($this->settings['disallow_test_output']));
-
-        if (PHPUnitVersion::series() >= 10) {
-            $suite->initPHPUnitConfiguration();
-        }
-
-        return $suite;
-    }
-
-    public function run(ResultAggregator $resultAggregator): void
-    {
-        $this->dispatch(Events::SUITE_BEFORE);
-        try {
-            unset($GLOBALS['app']);
-            $this->suite->run($resultAggregator);
-        } finally {
-            $this->dispatch(Events::SUITE_AFTER);
-        }
+        $this->options = $options instanceof Options ? $options : new Options();
+        $this->settings = $settings + ['name' => $name, 'namespace' => '', 'current_environment' => null] + Configuration::$defaultSuiteSettings;
+        $this->actor = ActorGenerator::actorClass($this->settings);
+        $this->di = new Di();
+        $this->moduleContainer = new ModuleContainer($this->di, $this->settings);
+        $this->hooks = new ModuleHooks($this->moduleContainer);
+        $this->suite = new Suite($dispatcher);
+        $this->suite->setBaseName($name);
+        $this->suite->backupGlobals((bool) $this->settings['backup_globals']);
+        $environment = $this->settings['current_environment'];
+        $this->suite->setName(ltrim("{$this->settings['namespace']}.$name", '.') . ($environment ? " ($environment)" : ''));
     }
 
     public function getSuite(): Suite
@@ -154,68 +67,172 @@ class SuiteManager
         return $this->moduleContainer;
     }
 
-    protected function checkEnvironmentExists(TestInterface $test): void
+    public function createModules(): void
     {
-        $envs = $test->getMetadata()->getEnv();
-        if ($envs === [] || !isset($this->settings['env'])) {
+        foreach (Configuration::modules($this->settings) as $name) {
+            $this->moduleContainer->create($name);
+        }
+        $this->moduleContainer->validateConflicts();
+        $this->suite->setModules($this->moduleContainer->all());
+    }
+
+    public function initialize(): void
+    {
+        $this->createModules();
+        $this->dispatcher->addSubscriber($this->hooks);
+        $this->dispatcher->dispatch(new SuiteEvent($this->suite, $this->settings), Events::MODULE_INIT);
+        foreach ($this->moduleContainer->all() as $module) {
+            $module->_initialize();
+        }
+        $this->suite->setModules($this->moduleContainer->all());
+        $this->loadBootstrap();
+        if ($this->actor && !$this->options->noRebuild) {
+            new ActorGenerator($this->settings, $this->moduleContainer)->build();
+        }
+        $this->dispatcher->dispatch(new SuiteEvent($this->suite, $this->settings), Events::SUITE_INIT);
+    }
+
+    public function loadBootstrap(): void
+    {
+        if ($this->isBootstrapped) {
             return;
         }
-        $missing = array_diff($envs, array_keys($this->settings['env']));
-        foreach ($missing as $env) {
-            Notification::warning("Environment {$env} was not configured but used in test", Descriptor::getTestFullName($test));
+        $this->isBootstrapped = true;
+        if ($bootstrap = $this->settings['bootstrap']) {
+            $file = codecept_is_path_absolute($bootstrap) ? $bootstrap : $this->settings['path'] . $bootstrap;
+            if (!is_file($file) && $bootstrap === Configuration::config()['settings']['bootstrap']) {
+                Notification::warning("Bootstrap file $file of `settings: bootstrap:` doesn't exist", '');
+                return;
+            }
+            is_file($file) || throw new ConfigurationException("Bootstrap file $file can't be loaded");
+            require_once $file;
         }
     }
 
-    protected function isExecutedInCurrentEnvironment(TestInterface $test): bool
+    public function loadTests(?string $path = null): void
     {
-        $envs = $test->getMetadata()->getEnv();
-        if ($envs === []) {
+        $this->loadBootstrap();
+        $loader = new Loader($this->settings);
+        mt_srand($this->options->seed);
+        $loader->loadTests($path);
+        mt_srand();
+        $groups = new GroupManager($this->settings['groups'] + Configuration::config()['groups']);
+        $environment = $this->settings['current_environment'];
+        $current = [
+            'actor' => $this->actor,
+            'suite' => $this->settings['name'],
+            'suite_namespace' => $this->settings['suite_namespace'] ?? '',
+            'env' => (string) $environment,
+            'modules' => $this->moduleContainer->all(),
+        ];
+        $tests = $this->suite->getTests();
+        foreach ($loader->getTests() as $test) {
+            $metadata = $test->getMetadata();
+            if ($this->options->filter?->accepts($test) === false || !$this->matchesEnvironment($test, $environment)) {
+                continue;
+            }
+            $metadata->setGroups($groups->groupsForTest($test));
+            if (!$this->matchesGroups($metadata->getGroups())) {
+                continue;
+            }
+            $metadata->setCurrent($current);
+            $metadata->setServices(['di' => clone $this->di, 'dispatcher' => $this->dispatcher, 'modules' => $this->moduleContainer]);
+            if (!in_array($test::class, [Test\Cest::class, Test\Cept::class, Test\Gherkin::class], true) && method_exists($test, 'preload')) {
+                $test->preload();
+            }
+            $tests[] = $test;
+        }
+        $tests = TestOrder::resolveDependencies($tests);
+        if ($this->options->shard) {
+            $tests = TestOrder::shard($tests, ...$this->options->shard);
+        }
+        if ($this->isShuffled()) {
+            $tests = TestOrder::resolveDependencies(TestOrder::shuffle($tests, $this->options->seed));
+        }
+        $this->suite->setTests($tests);
+    }
+
+    public function isShuffled(): bool
+    {
+        return (bool) $this->settings['shuffle'];
+    }
+
+    /** @param string[] $groups */
+    private function matchesGroups(array $groups): bool
+    {
+        return (!$this->options->groups || array_intersect($this->options->groups, $groups)) && !array_intersect($this->options->skipGroups, $groups);
+    }
+
+    private function matchesEnvironment(TestInterface $test, ?string $current): bool
+    {
+        $required = array_map(
+            static fn(string $environments) => implode(',', array_filter(array_map(trim(...), explode(',', $environments)), strlen(...))),
+            $test->getMetadata()->getEnv(),
+        );
+        if (in_array('', $required, true)) {
             return true;
         }
-
-        $current = array_filter(array_map('trim', explode(',', $this->env)));
-        foreach ($envs as $envList) {
-            $envList = array_filter(array_map('trim', explode(',', $envList)));
-            if ($envList === [] || array_diff($envList, $current) === []) {
-                return true;
+        foreach ($required as $environments) {
+            foreach (array_diff_key(array_flip(explode(',', $environments)), $this->settings['env'] ?? []) as $unknown => $_) {
+                Notification::warning("Environment $unknown was not configured but used in test", Test\Descriptor::getTestFullName($test));
             }
         }
-
-        return false;
+        return !$required || $current !== null && array_any($required, static fn(string $environments) => !array_diff(explode(',', $environments), explode(',', $current)));
     }
 
-    protected function configureTest(TestInterface $test): void
+    /** @param (callable(Outcome): void)|null $report */
+    public function run(ResultAggregator $result, ?callable $report = null, ?Coverage $coverage = null): void
     {
-        $di = clone $this->di;
+        $errorHandler = new Subscriber\ErrorHandler();
+        $errorHandler->handle($event = new SuiteEvent($this->suite, $this->settings));
+        $this->hooks->setCoverage(RemoteCoverage::create($this->moduleContainer, $this->settings, $coverage));
+        $failure = null;
+        try {
+            $this->dispatcher->dispatch($event, Events::SUITE_BEFORE);
+            $this->runTests($result, $report, $coverage);
+        } catch (\Throwable $e) {
+            $failure = $e;
+        }
+        try {
+            $this->dispatcher->dispatch(new SuiteEvent($this->suite, $this->settings, $result), Events::SUITE_AFTER);
+        } catch (\Throwable $e) {
+            $failure ??= $e;
+            $this->hooks->afterSuite();
+        }
+        $failure ??= $this->hooks->takeProblems()[0] ?? null;
+        $errorHandler->onFinish($event);
+        $failure && throw $failure;
+    }
 
-        $test->getMetadata()->setServices([
-            'di' => $di,
-            'dispatcher' => $this->dispatcher,
-            'modules' => $this->moduleContainer,
-        ]);
-
-        $test->getMetadata()->setCurrent([
-            'actor' => $this->getActorClassName(),
-            'env' => $this->env,
-            'modules' => $this->moduleContainer->all(),
-        ]);
-
-        if ($test instanceof TestCaseWrapper) {
-            $di->set(new Scenario($test));
-
-            $testCase = $test->getTestCase();
-            if ($testCase instanceof Unit) {
-                $testCase->setMetadata($test->getMetadata());
+    private function runTests(ResultAggregator $result, ?callable $report, ?Coverage $coverage): void
+    {
+        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, (bool) $this->settings['report_useless_tests']);
+        $tests = $this->suite->getTests();
+        $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
+        $fixtures = new ClassFixtures($tests);
+        try {
+            foreach ($tests as $test) {
+                if ($result->shouldStop()) {
+                    break;
+                }
+                if ($this->suite->backupsGlobals() && $test instanceof Test\TestCaseWrapper) {
+                    $test->getTestCase()->setBackupGlobals(true);
+                }
+                $outcome = $runner->run($test, $fixtures->before($test), $coverage);
+                $problem = $fixtures->after($test);
+                $isTerminated = $problem instanceof Terminated;
+                if ($problem && !$isTerminated) {
+                    $outcome = $outcome->withError($problem);
+                }
+                $result->add($outcome);
+                $report && $report($outcome);
+                $outcome->problemOfListener && throw $outcome->problemOfListener;
+                $isTerminated && throw $problem;
+                $problem && $this->dispatcher->dispatch(new FailEvent($test, $problem, $outcome->time), Events::TEST_ERROR);
             }
+        } finally {
+            $failure = $fixtures->finish();
         }
-
-        if ($test instanceof ScenarioDriven) {
-            $test->preload();
-        }
-    }
-
-    private function dispatch(string $event): void
-    {
-        $this->dispatcher->dispatch(new Event\SuiteEvent($this->suite, $this->settings), $event);
+        $failure && throw $failure;
     }
 }

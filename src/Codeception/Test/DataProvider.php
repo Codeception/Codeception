@@ -5,124 +5,65 @@ declare(strict_types=1);
 namespace Codeception\Test;
 
 use Codeception\Actor;
-use Codeception\Attribute\ExampleRow;
 use Codeception\Exception\InvalidTestException;
-use Codeception\Exception\TestParseException;
-use Codeception\Util\Annotation;
-use Codeception\Util\ReflectionHelper;
-use ReflectionClass;
-use ReflectionException;
-use ReflectionMethod;
-
-use function sprintf;
+use Codeception\Internal\Attributes;
+use Codeception\Lib\Di;
+use Codeception\Lib\Notification;
 
 class DataProvider
 {
-    public static function getDataForMethod(ReflectionMethod $method, ?ReflectionClass $class = null, ?Actor $I = null): ?iterable
+    /** @return array<int|string, mixed>|null */
+    public static function getDataForMethod(\ReflectionMethod $method, ?\ReflectionClass $class = null, ?Actor $I = null): ?array
     {
-        $testClass     = self::getTestClass($method, $class);
-        $testClassName = $testClass->getName();
-        $methodName    = $method->getName();
-        $annotation    = Annotation::forMethod($testClassName, $methodName);
-
-        $data        = [];
-        $rawExamples = $annotation->fetchAll('example');
-        if ($rawExamples !== []) {
-            $convert = is_string(reset($rawExamples));
-            foreach ($rawExamples as $example) {
-                $data[] = $convert ? Annotation::arrayValue($example) : $example;
+        $class ??= $method->getDeclaringClass();
+        $params = Attributes::ofMethod($method->class, $method->name);
+        $providers = $params['dataprovider'] ?? [];
+        $data = $params['example'] ?? null;
+        foreach ($providers as $annotation) {
+            [$providerClass, $name] = self::parseDataProviderAnnotation($annotation, $class->name, $method->name);
+            $provider = class_exists($providerClass) ? new \ReflectionClass($providerClass) : null;
+            if (!$provider?->hasMethod($name)) {
+                throw new InvalidTestException("DataProvider '$annotation' for {$class->name}::{$method->name} is invalid or not callable");
+            }
+            $data ??= [];
+            $sets = self::call($provider->getMethod($name), $providerClass, $I);
+            is_iterable($sets) || throw new InvalidTestException("DataProvider '$annotation' for {$class->name}::{$method->name} must return iterable data, got " . gettype($sets));
+            foreach ($sets as $key => $value) {
+                is_string($key) && !array_key_exists($key, $data) ? $data[$key] = $value : $data[] = $value;
             }
         }
-
-        foreach ($method->getAttributes(ExampleRow::class) as $exampleRow) {
-            $data[] = $exampleRow->getArguments();
-        }
-
-        $providers = array_merge(
-            $annotation->fetchAll('dataProvider'),
-            $annotation->fetchAll('dataprovider')
-        );
-
-        if ($data === [] && $providers === []) {
-            return null;
-        }
-
-        foreach ($providers as $provider) {
-            [$providerClass, $providerMethod] = self::parseDataProviderAnnotation(
-                $provider,
-                $testClassName,
-                $methodName
-            );
-
-            try {
-                $refMethod = new ReflectionMethod($providerClass, $providerMethod);
-
-                if ($refMethod->isStatic()) {
-                    $result = $providerClass::$providerMethod($I);
-                } else {
-                    $instance = new $providerClass($providerMethod);
-                    $result   = $refMethod->isPublic()
-                        ? $instance->$providerMethod($I)
-                        : ReflectionHelper::invokePrivateMethod($instance, $providerMethod, [$I]);
-                }
-
-                if (!is_iterable($result)) {
-                    throw new InvalidTestException(
-                        "DataProvider '{$provider}' for {$testClassName}::{$methodName} " .
-                        'must return iterable data, got ' . gettype($result)
-                    );
-                }
-
-                foreach ($result as $key => $value) {
-                    is_int($key) ? $data[] = $value : $data[$key] = $value;
-                }
-            } catch (ReflectionException $e) {
-                throw new InvalidTestException(sprintf(
-                    "DataProvider '%s' for %s::%s is invalid or not callable",
-                    $provider,
-                    $testClassName,
-                    $methodName
-                ), 0, $e);
-            }
-        }
-
+        $data === [] && Notification::warning('Data providers returned nothing', "$class->name::$method->name");
         return $data;
     }
 
-    /**
-     * @return string[]
-     * @throws TestParseException
-     */
-    public static function parseDataProviderAnnotation(
-        string $annotation,
-        string $testClassName,
-        string $testMethodName,
-    ): array {
-        $parts = explode('::', $annotation);
-
-        if (count($parts) === 2 && $parts[0] !== '') {
-            return $parts;
+    private static function call(\ReflectionMethod $provider, string $class, ?Actor $I): mixed
+    {
+        $reflection = new \ReflectionClass($class);
+        $object = match (true) {
+            $provider->isStatic() => null,
+            $reflection->isSubclassOf(\PHPUnit\Framework\TestCase::class) => $reflection->newInstance($provider->name),
+            (bool) $reflection->getConstructor()?->getNumberOfRequiredParameters() => $reflection->newInstanceWithoutConstructor(),
+            default => $reflection->newInstance(),
+        };
+        $di = new Di();
+        $defaults = [];
+        foreach ($provider->getParameters() as $i => $parameter) {
+            $type = $parameter->getType();
+            if (!$type && !$parameter->isDefaultValueAvailable() || $type instanceof \ReflectionNamedType && $I instanceof ($type->getName())) {
+                $defaults[$i] = $I;
+            }
         }
-        if (count($parts) === 1 || $parts[0] === '') {
-            return [$testClassName, ltrim($parts[1] ?? $parts[0], ':')];
-        }
-
-        throw new InvalidTestException(sprintf(
-            'Data provider "%s" specified for %s::%s is invalid',
-            $annotation,
-            $testClassName,
-            $testMethodName
-        ));
+        return $provider->invokeArgs($object, $di->resolve($provider, $defaults));
     }
 
-    private static function getTestClass(ReflectionMethod $method, ?ReflectionClass $class): ReflectionClass
+    /** @return array{string, string} */
+    public static function parseDataProviderAnnotation(string $annotation, string $class, string $method): array
     {
-        $declaringClass = $method->getDeclaringClass();
-
-        return $declaringClass->isAbstract()
-        && $class instanceof ReflectionClass
-        && $declaringClass->getName() !== $class->getName()
-            ? $class
-            : $declaringClass;
+        $parts = explode('::', $annotation);
+        return match (count($parts)) {
+            1 => [$class, $annotation],
+            2 => [ltrim($parts[0], '\\'), $parts[1]],
+            default => throw new InvalidTestException("Data provider \"$annotation\" specified for $class::$method is invalid"),
+        };
     }
 }

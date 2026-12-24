@@ -4,26 +4,11 @@ declare(strict_types=1);
 
 namespace Codeception\Exception;
 
-use Exception;
-
-use function is_object;
-use function ltrim;
-use function str_replace;
-
-class ModuleConfigException extends Exception
+class ModuleConfigException extends \Exception
 {
-    /**
-     * ModuleConfigException constructor.
-     *
-     * @param object|string $module
-     */
-    public function __construct($module, string $message, ?Exception $previous = null)
+    public function __construct(object|string $module, string $message, ?\Throwable $previous = null)
     {
-        if (is_object($module)) {
-            $module = $module::class;
-        }
-        $module = str_replace('Codeception\Module\\', '', ltrim($module, '\\'));
-        parent::__construct($message, 0, $previous);
-        $this->message = $module . " module is not configured!\n \n" . $this->message;
+        $name = preg_replace('~^\\\\?Codeception\\\\Module\\\\~', '', is_object($module) ? $module::class : $module);
+        parent::__construct("$name module is not configured!\n \n$message", 0, $previous);
     }
 }

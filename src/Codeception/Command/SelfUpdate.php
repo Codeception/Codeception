@@ -5,16 +5,10 @@ declare(strict_types=1);
 namespace Codeception\Command;
 
 use Codeception\Codecept;
+use Codeception\Internal\Command;
 use Codeception\Lib\SelfUpdate\GithubReleaseStrategy;
-use Exception;
-use Humbug\SelfUpdate\Updater;
-use Phar;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
-
-use function sprintf;
 
 /**
  * Updates the phar archive to the latest release of the same major version from GitHub:
@@ -24,61 +18,69 @@ use function sprintf;
  *
  * @author Franck Cassedanne <franck@cassedanne.com>
  */
-#[AsCommand(
-    name: 'self-update',
-    aliases: ['selfupdate']
-)]
 class SelfUpdate extends Command
 {
-    /**
-     * @var string
-     */
-    public const NAME = 'Codeception';
+    private const string PACKAGE = 'codeception/codeception';
 
-    /**
-     * @var string
-     */
-    public const GITHUB_REPO = 'Codeception/Codeception';
+    private const string METADATA = 'https://repo.packagist.org/p2/' . self::PACKAGE . '.json';
 
-    /**
-     * Holds the current script filename.
-     */
-    protected string $filename;
+    private const string DOWNLOAD = 'https://github.com/Codeception/Codeception/releases/download/%s/codecept.phar';
 
-    protected function configure(): void
-    {
-        $this->filename = $_SERVER['argv'][0] ?? Phar::running(false);
-        $this->setDescription(sprintf('Upgrade <comment>%s</comment> to the latest version', $this->filename));
-    }
-
-    protected function getCurrentVersion(): string
-    {
-        return Codecept::VERSION;
-    }
+    protected const string DESCRIPTION = 'Updates the phar archive to the latest release; tells about it if Composer installed the framework';
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $output->writeln(
-            sprintf('<info>%s</info> version <comment>%s</comment>', self::NAME, $this->getCurrentVersion())
-        );
-
-        $updater = new Updater(null, false);
-        $updater->setStrategyObject(new GithubReleaseStrategy($this->getCurrentVersion()));
-
-        try {
-            if ($updater->hasUpdate()) {
-                $output->writeln("\n<info>Updating...</info>");
-                $updater->update();
-
-                $output->writeln("\n<comment>{$this->filename}</comment> has been updated.\n");
-            } else {
-                $output->writeln('You are already using the latest version.');
-            }
-        } catch (Exception $exception) {
-            $output->writeln("<error>\n{$exception->getMessage()}\n</error>");
-            return Command::FAILURE;
+        $releases = json_decode($this->download(self::METADATA), true, flags: JSON_THROW_ON_ERROR)['packages'][self::PACKAGE] ?? [];
+        $versions = GithubReleaseStrategy::findUpdates(GithubReleaseStrategy::expandMinified($releases), Codecept::VERSION);
+        $archive = $this->archive();
+        if (!$versions) {
+            $output->writeln('Version ' . Codecept::VERSION . ' is up to date');
+        } elseif ($archive === '') {
+            $output->writeln("Version $versions[0] is available, you have " . Codecept::VERSION . '. Install it with: composer update ' . self::PACKAGE);
+        } else {
+            $version = $this->update($archive, $versions);
+            $output->writeln("<info>$archive has been updated to version $version</info>");
         }
+        return self::SUCCESS;
+    }
 
-        return Command::SUCCESS;
+    /** @param string[] $versions */
+    private function update(string $archive, array $versions): string
+    {
+        $problem = null;
+        foreach ($versions as $version) {
+            $url = sprintf(self::DOWNLOAD, $version);
+            try {
+                $checksum = $this->download("$url.sha256");
+            } catch (\RuntimeException $e) { // the archive of a release is built some time after it
+                $problem ??= $e;
+                continue;
+            }
+            $this->replace($archive, $url, (string) strtok($checksum, " \n"));
+            return $version;
+        }
+        throw $problem;
+    }
+
+    private function replace(string $archive, string $url, string $checksum): void
+    {
+        $content = $this->download($url);
+        if (hash('sha256', $content) !== $checksum) {
+            throw new \RuntimeException("The checksum of $url doesn't match, nothing was changed");
+        }
+        $isWritten = is_writable($archive) && @file_put_contents("$archive.new", $content) !== false
+            && chmod("$archive.new", fileperms($archive) & 0777) && rename("$archive.new", $archive);
+        $isWritten || throw new \RuntimeException("$archive can't be written");
+    }
+
+    protected function archive(): string
+    {
+        return \Phar::running(false);
+    }
+
+    protected function download(string $url): string
+    {
+        $content = @file_get_contents($url);
+        return $content !== false ? $content : throw new \RuntimeException("Can't download $url");
     }
 }

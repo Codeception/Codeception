@@ -6,209 +6,73 @@ namespace Codeception\Subscriber;
 
 use Codeception\Event\SuiteEvent;
 use Codeception\Events;
-use Codeception\Exception\Deprecation;
-use Codeception\Exception\Error;
-use Codeception\Exception\Notice;
-use Codeception\Exception\Warning;
+use Codeception\Exception;
 use Codeception\Lib\Notification;
-use PHPUnit\Runner\Version as PHPUnitVersion;
-use Symfony\Bridge\PhpUnit\DeprecationErrorHandler as SymfonyDeprecationErrorHandler;
+use Symfony\Bridge\PhpUnit\DeprecationErrorHandler;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
-
-use function call_user_func;
-use function class_exists;
-use function error_get_last;
-use function error_reporting;
-use function getenv;
-use function in_array;
-use function is_array;
-use function register_shutdown_function;
-use function restore_error_handler;
-use function set_error_handler;
-use function sprintf;
-
-use const PHP_VERSION_ID;
 
 class ErrorHandler implements EventSubscriberInterface
 {
-    use Shared\StaticEventsTrait;
+    private bool $throwDeprecations = false;
 
-    /**
-     * @var array<string, string>
-     */
-    protected static array $events = [
-        Events::SUITE_BEFORE => 'handle',
-        Events::SUITE_AFTER  => 'onFinish'
-    ];
+    private int $level = E_ALL;
 
-    /**
-     * @var bool $stopped to keep shutdownHandler from possible looping.
-     */
-    private bool $stopped = false;
+    private ?int $previousLevel = null;
 
-    /**
-     * @var bool $initialized to avoid double error handler substitution
-     */
-    private bool $initialized = false;
+    private ?\Closure $bridge = null;
 
-    private bool $deprecationsInstalled = false;
-
-    /**
-     * @var callable|null
-     */
-    private $oldHandler;
-
-    private bool $suiteFinished = false;
-
-    /**
-     * @var int Stores bitmask for errors
-     */
-    private int $errorLevel;
-
-    private bool $convertDeprecationsToExceptions = false;
-
-    public function __construct()
+    public static function getSubscribedEvents(): array
     {
-        // E_STRICT is deprecated in PHP 8.4
-        $this->errorLevel = PHP_VERSION_ID < 80400 ? E_ALL & ~E_STRICT & ~E_DEPRECATED : E_ALL & ~E_DEPRECATED;
-    }
-
-    public function onFinish(SuiteEvent $event): void
-    {
-        $this->suiteFinished = true;
+        return [Events::SUITE_BEFORE => 'handle', Events::SUITE_AFTER => 'onFinish'];
     }
 
     public function handle(SuiteEvent $event): void
     {
-        $settings = $event->getSettings();
-        if ($settings['error_level']) {
-            $this->errorLevel = eval("return {$settings['error_level']};");
-        }
-        error_reporting($this->errorLevel);
-
-        if ($settings['convert_deprecations_to_exceptions']) {
-            $this->convertDeprecationsToExceptions = true;
-        }
-
-        if ($this->initialized) {
-            return;
-        }
-        // We must register shutdown function before deprecation error handler to restore previous error handler
-        // and silence DeprecationErrorHandler yelling about 'THE ERROR HANDLER HAS CHANGED!'
-        register_shutdown_function([$this, 'shutdownHandler']);
-        $this->registerDeprecationErrorHandler();
-        $this->oldHandler = set_error_handler($this->errorHandler(...));
-        $this->initialized = true;
+        $this->level = self::errorLevel(($event->getSettings()['error_level'] ?? null) ?: E_ALL & ~E_DEPRECATED);
+        $this->previousLevel = error_reporting($this->level);
+        $this->throwDeprecations = (bool) ($event->getSettings()['convert_deprecations_to_exceptions'] ?? false);
+        $mode = getenv('SYMFONY_DEPRECATIONS_HELPER');
+        $isBridged = $mode !== 'disabled' && class_exists(DeprecationErrorHandler::class);
+        $isBridged && DeprecationErrorHandler::register($mode);
+        $previous = set_error_handler($this->errorHandler(...));
+        $this->bridge = $isBridged && $previous ? $previous(...) : null;
     }
 
-    public function errorHandler(int $errNum, string $errMsg, string $errFile, int $errLine, array $context = []): bool
+    public function onFinish(SuiteEvent $event): void
     {
-        if ((E_USER_DEPRECATED === $errNum || E_DEPRECATED === $errNum) && !$this->convertDeprecationsToExceptions) {
-            $this->handleDeprecationError($errNum, $errMsg, $errFile, $errLine, $context);
+        restore_error_handler();
+        error_reporting($this->previousLevel);
+    }
+
+    public function errorHandler(int $level, string $message, string $file, int $line): bool
+    {
+        $isDeprecation = (bool) ($level & (E_DEPRECATED | E_USER_DEPRECATED));
+        if (!(($isDeprecation ? $this->level : $this->level & error_reporting()) & $level)) {
+            return false;
+        }
+        if ($isDeprecation && !($this->throwDeprecations && error_reporting() & $level)) {
+            $this->bridge ? ($this->bridge)($level, $message, $file, $line) : Notification::deprecate($message, "$file:$line");
             return true;
         }
-
-        if ((error_reporting() & $errNum) === 0) {
-            // This error code is not included in error_reporting
+        if (str_contains($message, 'Cannot modify header information')) {
             return false;
         }
-
-        if (str_contains($errMsg, 'Cannot modify header information')) {
-            return false;
-        }
-
-        if (version_compare(PHPUnitVersion::series(), '10.0', '<')) {
-            $map = [
-                E_DEPRECATED        => 'PHPUnit\Framework\Error\Deprecated',
-                E_USER_DEPRECATED   => 'PHPUnit\Framework\Error\Deprecated',
-                E_NOTICE            => 'PHPUnit\Framework\Error\Notice',
-                E_USER_NOTICE       => 'PHPUnit\Framework\Error\Notice',
-                E_WARNING           => 'PHPUnit\Framework\Error\Warning',
-                E_USER_WARNING      => 'PHPUnit\Framework\Error\Warning',
-            ];
-            $className = $map[$errNum] ?? 'PHPUnit\Framework\Error\Error';
-
-            if (class_exists($className)) {
-                throw new $className($errMsg, $errNum, $errFile, $errLine);
-            }
-        }
-
-        $errMsgWithLocation = $errMsg . ' at ' . $errFile . ':' . $errLine;
-        throw match ($errNum) {
-            E_DEPRECATED, E_USER_DEPRECATED  => new Deprecation($errMsgWithLocation, $errNum, $errFile, $errLine),
-            E_NOTICE,     E_USER_NOTICE      => new Notice($errMsgWithLocation, $errNum, $errFile, $errLine),
-            E_WARNING,    E_USER_WARNING     => new Warning($errMsgWithLocation, $errNum, $errFile, $errLine),
-            default                          => new Error($errMsgWithLocation, $errNum, $errFile, $errLine),
+        $class = match (true) {
+            $isDeprecation => Exception\Deprecation::class,
+            (bool) ($level & (E_NOTICE | E_USER_NOTICE)) => Exception\Notice::class,
+            (bool) ($level & (E_WARNING | E_USER_WARNING)) => Exception\Warning::class,
+            default => Exception\Error::class,
         };
+        throw new $class($message, $level, $file, $line);
     }
 
-    public function shutdownHandler(): void
+    private static function errorLevel(string|int $setting): int
     {
-        if ($this->deprecationsInstalled) {
-            restore_error_handler();
+        if (is_int($setting) || preg_match('~^-?\d+$~', $setting)) {
+            return (int) $setting;
         }
-
-        if ($this->stopped) {
-            return;
-        }
-        $this->stopped = true;
-        $error = error_get_last();
-
-        if (
-            !$this->suiteFinished && (
-                $error === null || !in_array($error['type'], [E_ERROR, E_COMPILE_ERROR, E_CORE_ERROR])
-            )
-        ) {
-            echo "\n\n\nCOMMAND DID NOT FINISH PROPERLY.\n";
-            exit(125);
-        }
-        if (!is_array($error)) {
-            return;
-        }
-        if (error_reporting() === 0) {
-            return;
-        }
-        // not fatal
-        if (!in_array($error['type'], [E_ERROR, E_COMPILE_ERROR, E_CORE_ERROR])) {
-            return;
-        }
-
-        echo "\n\n\nFATAL ERROR. TESTS NOT FINISHED.\n";
-        echo sprintf("%s \nin %s:%d\n", $error['message'], $error['file'], $error['line']);
-    }
-
-    private function registerDeprecationErrorHandler(): void
-    {
-        if (class_exists('\Symfony\Bridge\PhpUnit\DeprecationErrorHandler') && 'disabled' !== getenv('SYMFONY_DEPRECATIONS_HELPER')) {
-            // DeprecationErrorHandler only will be installed if array('PHPUnit\Util\ErrorHandler', 'handleError')
-            // is installed or no other error handlers are installed.
-            // So we will remove Symfony\Component\ErrorHandler\ErrorHandler if it's installed.
-            $old = set_error_handler('var_dump');
-            restore_error_handler();
-
-            if (
-                $old
-                && is_array($old)
-                && $old !== []
-                && $old[0] instanceof \Symfony\Component\ErrorHandler\ErrorHandler
-            ) {
-                restore_error_handler();
-            }
-
-            $this->deprecationsInstalled = true;
-            SymfonyDeprecationErrorHandler::register(getenv('SYMFONY_DEPRECATIONS_HELPER'));
-        }
-    }
-
-    private function handleDeprecationError(int $type, string $message, string $file, int $line, array $context): void
-    {
-        if (($this->errorLevel & $type) === 0) {
-            return;
-        }
-        if ($this->deprecationsInstalled && $this->oldHandler) {
-            call_user_func($this->oldHandler, $type, $message, $file, $line, $context);
-            return;
-        }
-        Notification::deprecate("{$message}", "{$file}:{$line}");
+        $setting = preg_replace('~\bE_STRICT\b~', '0', $setting);
+        preg_match('~^[\w\s|&^\~()]+$~', $setting) || throw new Exception\ConfigurationException("Invalid error_level: $setting");
+        return (int) eval("return $setting;");
     }
 }

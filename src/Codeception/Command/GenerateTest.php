@@ -4,12 +4,8 @@ declare(strict_types=1);
 
 namespace Codeception\Command;
 
-use Codeception\Lib\Generator\Test as TestGenerator;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputArgument;
-use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Output\OutputInterface;
+use Codeception\Internal\ActorGenerator;
+use Codeception\Internal\Generator;
 
 /**
  * Generates skeleton for Unit Test that extends `Codeception\Test\Unit`.
@@ -17,41 +13,34 @@ use Symfony\Component\Console\Output\OutputInterface;
  * * `codecept g:test Unit User`
  * * `codecept g:test Unit "App\User"`
  */
-#[AsCommand(
-    name: 'generate:test',
-    description: 'Generates empty unit test file in suite'
-)]
-class GenerateTest extends Command
+class GenerateTest extends Generator
 {
-    use Shared\FileSystemTrait;
-    use Shared\ConfigTrait;
+    protected const array ARGUMENTS = ['suite' => self::REQUIRED, 'class' => self::REQUIRED];
 
-    protected function configure(): void
+    protected function generate(string $suite, string $class): void
     {
-        $this
-            ->addArgument('suite', InputArgument::REQUIRED, 'Suite where tests will be put')
-            ->addArgument('class', InputArgument::REQUIRED, 'Class name');
-    }
-
-    protected function execute(InputInterface $input, OutputInterface $output): int
-    {
-        $suite = $input->getArgument('suite');
-        $class = $input->getArgument('class');
-
         $config = $this->getSuiteConfig($suite);
+        $actor = ActorGenerator::actorClass($config);
+        [$file, $namespace, $class] = $this->target($config['path'], self::testNamespace($config), $class, 'Test');
+        $import = $actor === null ? '' : "\nuse $actor;\n";
+        $property = $actor === null ? '' : "    protected {$this->getShortClassName($actor)} \$tester;\n\n";
+        $this->write($file, <<<PHP
+            <?php
 
-        $className = $this->getShortClassName($class);
-        $path = $this->createDirectoryFor($config['path'], $class);
-        $filename = $path . $this->completeSuffix($className, 'Test');
+            declare(strict_types=1);
+            {$namespace}{$import}
+            class $class extends \\Codeception\\Test\\Unit
+            {
+            $property    protected function _before()
+                {
+                }
 
-        $test = new TestGenerator($config, $class);
+                // tests
+                public function testSomeFeature()
+                {
+                }
+            }
 
-        $res = $this->createFile($filename, $test->produce());
-        if (!$res) {
-            $output->writeln("<error>Test {$filename} already exists</error>");
-            return Command::FAILURE;
-        }
-        $output->writeln("<info>Test was created in {$filename}</info>");
-        return Command::SUCCESS;
+            PHP, 'Test');
     }
 }

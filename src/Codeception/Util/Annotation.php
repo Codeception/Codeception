@@ -4,190 +4,86 @@ declare(strict_types=1);
 
 namespace Codeception\Util;
 
-use ReflectionAttribute;
-use ReflectionClass;
-use ReflectionMethod;
-use Reflector;
+use Codeception\Exception\InvalidTestException;
 
-use function in_array;
-use function is_object;
-use function json_decode;
-use function preg_match;
-use function preg_match_all;
-use function sprintf;
-use function substr;
-use function trim;
-
-/**
- * Simple annotation parser. Take only key-value annotations for methods or class.
- */
 class Annotation
 {
-    /**
-     * @var ReflectionClass[]
-     */
-    protected static array $reflectedClasses = [];
+    private \ReflectionClass|\ReflectionMethod $item;
 
-    protected static string $regex = '/@%s(?:[ \t]*(.*?))?[ \t]*(?:\*\/)?\r?$/m';
-
-    protected ReflectionClass $reflectedClass;
-
-    /**
-     * @var ReflectionClass|ReflectionMethod
-     */
-    protected Reflector $currentReflectedItem;
-
-    /**
-     * Grabs annotation values.
-     *
-     * Usage example:
-     *
-     * ``` php
-     * <?php
-     * Annotation::forClass('MyTestCase')->fetch('guy');
-     * Annotation::forClass('MyTestCase')->method('testData')->fetch('depends');
-     * Annotation::forClass('MyTestCase')->method('testData')->fetchAll('depends');
-     * ```
-     */
-    public static function forClass(object|string $class): self
+    final public function __construct(private readonly \ReflectionClass $class)
     {
-        $className = is_object($class) ? $class::class : $class;
-        static::$reflectedClasses[$className] ??= new ReflectionClass($className);
-        return new self(static::$reflectedClasses[$className]);
+        $this->item = $class;
     }
 
-    public static function forMethod(object|string $class, string $method): self
+    public static function forClass(object|string $class): static
     {
-        return self::forClass($class)->method($method);
+        return new static(new \ReflectionClass($class));
     }
 
-    /**
-     * Parses raw comment for annotations
-     */
-    public static function fetchAnnotationsFromDocblock(string $annotation, string $docblock): array
+    public static function forMethod(object|string $class, string $method): static
     {
-        return preg_match_all(sprintf(self::$regex, $annotation), $docblock, $m) ? $m[1] : [];
+        return static::forClass($class)->method($method);
     }
 
-    /**
-     * Fetches all available annotations
-     */
-    public static function fetchAllAnnotationsFromDocblock(string $docblock): array
+    public function method(string $method): static
     {
-        if (!preg_match_all(sprintf(self::$regex, '(\w+)'), $docblock, $matched)) {
-            return [];
-        }
-
-        $annotations = [];
-        foreach ($matched[1] as $i => $annotation) {
-            $annotations[$annotation][] = $matched[2][$i] ?? '';
-        }
-        return $annotations;
-    }
-
-    public function __construct(ReflectionClass $reflectionClass)
-    {
-        $this->currentReflectedItem = $this->reflectedClass = $reflectionClass;
-    }
-
-    public function method(string $method): self
-    {
-        $this->currentReflectedItem = $this->reflectedClass->getMethod($method);
+        $this->item = $this->class->getMethod($method);
         return $this;
     }
 
     public function fetch(string $annotation): ?string
     {
-        if (($attr = $this->attribute($annotation)) instanceof ReflectionAttribute) {
-            return $attr->getArguments()[0] ?? '';
-        }
-
-        $matches = self::fetchAnnotationsFromDocblock($annotation, (string)$this->currentReflectedItem->getDocComment());
-        return $matches[0] ?? null;
+        $value = $this->fetchAll($annotation)[0] ?? null;
+        return $value === null ? null : (string) $value;
     }
 
+    /** @return array<mixed> */
     public function fetchAll(string $annotation): array
     {
-        if (($attr = $this->attribute($annotation)) instanceof ReflectionAttribute) {
-            if ($annotation === 'example') {
-                $annotation = 'examples';
-            }
-
-            if (!$attr->isRepeated()) {
-                $arguments = $attr->getArguments();
-                if ($annotation !== 'examples' || self::isListOfExamples($arguments)) {
-                    return $arguments;
-                }
-                // A single #[Examples('foo', 7)] attribute describes one example
-                return [$arguments];
-            }
-
-            $attrClass = "Codeception\\Attribute\\" . ucfirst($annotation);
-            $attrs = array_filter($this->attributes(), static fn($a): bool => $a->getName() === $attrClass);
-
-            return $annotation === 'examples'
-                ? array_map(static fn($a) => $a->getArguments(), $attrs)
-                : array_merge(...array_map(static fn($a) => $a->getArguments(), $attrs));
-        }
-
-        return self::fetchAnnotationsFromDocblock($annotation, (string)$this->currentReflectedItem->getDocComment());
+        $name = 'Codeception\Attribute\\' . ($annotation === 'example' ? 'Examples' : ucfirst($annotation));
+        $attributes = array_filter($this->attributes(), static fn(\ReflectionAttribute $attribute) => strcasecmp($attribute->getName(), $name) === 0);
+        return $attributes
+            ? array_merge(...array_map(static fn(\ReflectionAttribute $attribute) => $attribute->getArguments(), array_values($attributes)))
+            : self::fetchAnnotationsFromDocblock($annotation, (string) $this->item->getDocComment());
     }
 
+    /** @return \ReflectionAttribute[] */
     public function attributes(): array
     {
-        return array_filter(
-            $this->currentReflectedItem->getAttributes(),
-            static fn(ReflectionAttribute $a): bool => str_starts_with($a->getName(), 'Codeception\\Attribute\\')
-        );
+        return array_filter($this->item->getAttributes(), static fn(\ReflectionAttribute $attribute) => str_starts_with($attribute->getName(), 'Codeception\Attribute\\'));
     }
 
-    public function attribute(string $name): ?ReflectionAttribute
+    /** @return string[] */
+    public static function fetchAnnotationsFromDocblock(string $annotation, string $docblock): array
     {
-        $search = "Codeception\\Attribute\\" . ucfirst($name === 'example' ? 'examples' : $name);
-        foreach ($this->attributes() as $attr) {
-            if ($attr->getName() === $search) {
-                return $attr;
-            }
+        return self::fetchAllAnnotationsFromDocblock($docblock)[$annotation] ?? [];
+    }
+
+    /** @return array<string, string[]> */
+    public static function fetchAllAnnotationsFromDocblock(string $docblock): array
+    {
+        preg_match_all('~(?:^|\*|//|\#|\h)\h*@(\w+)\b\h*(.*?)\h*(?:\*/)?\h*\r?$~m', $docblock, $matches, PREG_SET_ORDER);
+        $annotations = [];
+        foreach ($matches as [, $name, $value]) {
+            $annotations[$name][] = $value;
         }
-        return null;
+        return $annotations;
     }
 
-    public function raw(): string|false
+    public static function arrayValue(string $annotation): array
     {
-        return $this->currentReflectedItem->getDocComment();
-    }
-
-    /**
-     * Legacy syntax: a single #[Examples([1, 1], [2, 2])] attribute where every argument is one example
-     */
-    private static function isListOfExamples(array $arguments): bool
-    {
-        return array_is_list($arguments)
-            && array_filter($arguments, 'is_array') === $arguments;
-    }
-
-    /**
-     * Returns an associative array value of annotation
-     * Either JSON or Doctrine-annotation style allowed
-     * Returns null if not a valid array data
-     */
-    public static function arrayValue(string $annotation): ?array
-    {
-        $annotation = trim($annotation);
-        $first      = $annotation[0] ?? '';
-
-        if (in_array($first, ['{', '['])) {
-            return json_decode($annotation, true, 512, JSON_THROW_ON_ERROR);
+        if (($data = json_decode($annotation, true)) !== null) {
+            return (array) $data;
         }
-
-        if ($first === '(') {
-            preg_match_all('#(\w+)\s*=\s*"(.*?)"\s*[,)]#', $annotation, $matches, PREG_SET_ORDER);
-            $data = [];
-            foreach ($matches as $item) {
-                $data[$item[1]] = $item[2];
-            }
-            return $data;
+        if (preg_match('~^[\[{]~', $annotation)) {
+            throw new InvalidTestException("Invalid JSON in annotation: $annotation");
         }
-        return null;
+        $data = [];
+        preg_match_all('~(?:(\w+)\s*=\s*)?("(?:[^"\\\\]|\\\\.)*"|[^\s,]+)~', preg_replace('~^\(\s*(.*?)\s*\)$~s', '$1', $annotation), $matches, PREG_SET_ORDER);
+        foreach ($matches as [, $key, $value]) {
+            $value = $value[0] === '"' ? substr($value, 1, -1) : json_decode($value, true) ?? $value;
+            $key === '' ? $data[] = $value : $data[$key] = $value;
+        }
+        return $data;
     }
 }

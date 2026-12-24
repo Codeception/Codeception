@@ -4,51 +4,18 @@ declare(strict_types=1);
 
 namespace Codeception\Extension;
 
+use Codeception\Event\FailEvent;
 use Codeception\Event\StepEvent;
 use Codeception\Event\TestEvent;
 use Codeception\Events;
 use Codeception\Exception\ExtensionException;
 use Codeception\Extension;
+use Codeception\Internal\Files;
 use Codeception\Lib\Interfaces\ScreenshotSaver;
-use Codeception\Module;
-use Codeception\Module\WebDriver;
 use Codeception\Step;
-use Codeception\Step\Comment as CommentStep;
-use Codeception\Test\Descriptor;
+use Codeception\Step\Comment;
+use Codeception\Step\Meta;
 use Codeception\Util\FileSystem;
-use Codeception\Util\Template;
-use DateTime;
-use DirectoryIterator;
-use Exception;
-use Symfony\Contracts\EventDispatcher\Event;
-
-use function array_diff;
-use function array_key_exists;
-use function array_keys;
-use function array_merge;
-use function array_unique;
-use function basename;
-use function codecept_output_dir;
-use function codecept_relative_path;
-use function dirname;
-use function file_put_contents;
-use function htmlspecialchars;
-use function in_array;
-use function is_array;
-use function is_dir;
-use function md5;
-use function mkdir;
-use function preg_match;
-use function preg_replace;
-use function sprintf;
-use function str_pad;
-use function str_replace;
-use function strcasecmp;
-use function strlen;
-use function substr;
-use function trim;
-use function ucfirst;
-use function uniqid;
 
 /**
  * Saves a screenshot of each step in acceptance tests and shows them as a slideshow on one HTML page (here's an [example](https://codeception.com/images/recorder.gif)).
@@ -104,566 +71,236 @@ use function uniqid;
  */
 class Recorder extends Extension
 {
-    protected array $config = [
-        'delete_successful'    => true,
-        'module'               => 'WebDriver',
-        'template'             => null,
-        'animate_slides'       => true,
-        'ignore_steps'         => [],
-        'success_color'        => 'success',
-        'failure_color'        => 'danger',
-        'error_color'          => 'dark',
-        'delete_orphaned'      => false,
-        'include_microseconds' => false,
+    private const array COLORS = [
+        'primary' => '#0d6efd', 'secondary' => '#6c757d', 'success' => '#198754', 'danger' => '#dc3545',
+        'warning' => '#ffc107', 'info' => '#0dcaf0', 'light' => '#adb5bd', 'dark' => '#212529',
     ];
 
-    protected string $template = <<<EOF
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Recorder Result</title>
+    private const string PAGE = <<<'HTML'
+        <!DOCTYPE html>
+        <html lang="en"><head><meta charset="utf-8"><title>%1$s</title><style>
+        body{font:16px/1.5 system-ui,sans-serif;margin:0;color:#222}header{background:%2$s;color:#fff;padding:.7rem 1rem}
+        figure{display:none;margin:0;text-align:center}figure:target,figure.first{display:block}
+        figure:target~figure.first{display:none}img{max-width:100%%;max-height:80vh;border:1px solid #ccc}
+        figcaption{padding:.7rem}nav a{padding:0 1rem}.failed{color:#dc3545;font-weight:600}li{margin:.3rem 0}
+        </style></head><body><header>%1$s</header>
+        %3$s
+        <script>
+        const slides=[...document.querySelectorAll('figure[id]')];
+        addEventListener('keydown',e=>{
+          const step={ArrowRight:1,ArrowLeft:-1}[e.key],at=Math.max(0,slides.findIndex(s=>'#'+s.id===location.hash));
+          if(step&&slides[at+step])location.hash=slides[at+step].id
+        })
+        </script></body></html>
 
-    <!-- Bootstrap Core CSS -->
-    <link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.1.3/css/bootstrap.min.css" rel="stylesheet">
-
-    <style>
-        html,
-        body {
-            height: 100%;
-        }
-        .active {
-            height: 100%;
-        }
-        .carousel-caption {
-            background: rgba(0,0,0,0.8);
-        }
-        .carousel-caption.error {
-            background: #c0392b !important;
-        }
-        .carousel-item {
-            min-height: 100vh;
-        }
-        .fill {
-            width: 100%;
-            height: 100%;
-            text-align: center;
-            overflow-y: scroll;
-            background-position: top;
-            -webkit-background-size: cover;
-            -moz-background-size: cover;
-            background-size: cover;
-            -o-background-size: cover;
-        }
-        .gradient-right {
-             background:
-                linear-gradient(to left, rgba(0,0,0,.4), rgba(0,0,0,.0))
-        }
-        .gradient-left {
-            background:
-                linear-gradient(to right, rgba(0,0,0,.4), rgba(0,0,0,.0))
-        }
-    </style>
-</head>
-<body>
-    <!-- Navigation -->
-        <nav class="navbar navbar-expand-lg navbar-light bg-light">
-        <div class="navbar-header">
-            <a class="navbar-brand" href="../records.html"></span>Recorded Tests</a>
-        </div>
-        <div class="collapse navbar-collapse" id="navbarText">
-            <ul class="navbar-nav mr-auto">
-                <span class="navbar-text">{{feature}}</span>
-            </ul>
-            <span class="navbar-text">{{test}}</span>
-        </div>
-    </nav>
-    <header id="steps" class="carousel slide" data-ride="carousel">
-        <!-- Indicators -->
-        <ol class="carousel-indicators">
-            {{indicators}}
-        </ol>
-
-        <!-- Wrapper for Slides -->
-        <div class="carousel-inner">
-            {{slides}}
-        </div>
-
-        <!-- Controls -->
-        <a class="carousel-control-prev gradient-left" href="#steps" role="button" data-slide="prev">
-            <span class="carousel-control-prev-icon" aria-hidden="false"></span>
-            <span class="sr-only">Previous</span>
-        </a>
-        <a class="carousel-control-next gradient-right" href="#steps" role="button" data-slide="next">
-            <span class="carousel-control-next-icon" aria-hidden="false"></span>
-            <span class="sr-only">Next</span>
-        </a>
-    </header>
-
-    <!-- jQuery -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.3.1/jquery.min.js"></script>
-    <script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.1.3/js/bootstrap.min.js"></script>
-
-    <!-- Script to Activate the Carousel -->
-    <script>
-    $('.carousel').carousel({
-        wrap: true,
-        interval: false
-    })
-
-    $(document).bind('keyup', function(e) {
-      if(e.keyCode==39){
-      jQuery('a.carousel-control.right').trigger('click');
-      }
-
-      else if(e.keyCode==37){
-      jQuery('a.carousel-control.left').trigger('click');
-      }
-
-    });
-
-    </script>
-
-</body>
-
-</html>
-EOF;
-
-    protected string $indicatorTemplate = <<<EOF
-<li data-target="#steps" data-slide-to="{{step}}" class="{{isActive}}"></li>
-EOF;
-
-    protected string $indexTemplate = <<<EOF
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Recorder Results Index</title>
-
-    <link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.1.3/css/bootstrap.min.css" rel="stylesheet">
-</head>
-<body>
-    <!-- Navigation -->
-    <nav class="navbar navbar-expand-lg navbar-light bg-light">
-        <div class="navbar-header">
-            <a class="navbar-brand" href="#">Recorded Tests
-            </a>
-        </div>
-    </nav>
-    <div class="container py-4">
-        <h1>Record #{{seed}}</h1>
-        <ul>
-            {{records}}
-        </ul>
-    </div>
-</body>
-
-</html>
-
-EOF;
-
-    protected string $slidesTemplate = <<<EOF
-<div class="carousel-item {{isActive}}">
-    <img class="mx-auto d-block mh-100" src="{{image}}">
-    <div class="carousel-caption {{isError}}">
-        <h5>{{caption}}</h5>
-        <p>Step finished at <span style="color: #3498db">"{{timeStamp}}"</span></p>
-    </div>
-</div>
-EOF;
+        HTML;
 
     public static array $events = [
         Events::SUITE_BEFORE => 'beforeSuite',
-        Events::SUITE_AFTER  => 'afterSuite',
-        Events::TEST_BEFORE  => 'before',
-        Events::TEST_ERROR   => 'persist',
-        Events::TEST_FAIL    => 'persist',
-        Events::TEST_SUCCESS => 'cleanup',
-        Events::STEP_AFTER   => 'afterStep',
+        Events::SUITE_AFTER => 'afterSuite',
+        Events::TEST_BEFORE => 'before',
+        Events::STEP_AFTER => 'afterStep',
+        Events::TEST_SUCCESS => 'success',
+        Events::TEST_FAIL => 'fail',
+        Events::TEST_ERROR => 'fail',
+        Events::TEST_END => 'finish',
     ];
 
-    protected ?Module $webDriverModule = null;
+    protected array $config = [
+        'delete_successful' => true,
+        'module' => 'WebDriver',
+        'ignore_steps' => [],
+        'success_color' => 'success',
+        'failure_color' => 'danger',
+        'error_color' => 'dark',
+        'delete_orphaned' => false,
+        'include_microseconds' => false,
+    ];
 
-    protected ?string $dir = null;
+    private ?ScreenshotSaver $camera = null;
 
-    protected array $slides = [];
+    private string $seed = '';
 
-    protected int $stepNum = 0;
+    /** @var string[] */
+    private array $seeds = [];
 
-    protected ?string $seed = null;
+    /** @var array<string, array<string, list<array{string, string, string}>>> */
+    private array $recordings = [];
 
-    protected array $seeds = [];
+    private string $directory = '';
 
-    protected array $recordedTests = [];
+    /** @var list<array{file: string, step: string, time: string, failed: bool}> */
+    private array $slides = [];
 
-    protected array $skipRecording = [];
+    private ?string $color = null;
 
-    protected array $errorMessages = [];
+    /** @var string[] */
+    private array $problems = [];
 
-    protected bool $colors = false;
+    /** @var string[] */
+    private array $messages = [];
 
-    protected bool $ansi = false;
+    private bool $hasFailed = false;
 
-    protected array $timeStamps = [];
-
-    private ?string $dateFormat = null;
+    /** @var string[] */
+    private array $ignoredSteps = [];
 
     public function beforeSuite(): void
     {
-        $this->webDriverModule = null;
+        $this->camera = null;
         if (!$this->hasModule($this->config['module'])) {
-            $this->writeln('Recorder is disabled, no available modules');
-
+            $this->writeln("Recorder is disabled, module {$this->config['module']} is not available");
             return;
         }
-
-        $this->seed = uniqid();
-        $this->seeds[] = $this->seed;
-        $this->webDriverModule = $this->getModule($this->config['module']);
-        $this->skipRecording = [];
-        $this->errorMessages = [];
-        $this->dateFormat = $this->config['include_microseconds'] ? 'Y-m-d\TH:i:s.uP' : DATE_ATOM;
-        $this->ansi = !isset($this->options['no-ansi']);
-        $this->colors = !isset($this->options['no-colors']);
-
-        if (!$this->webDriverModule instanceof ScreenshotSaver) {
-            throw new ExtensionException(
-                $this,
-                'You should pass module which implements ' . ScreenshotSaver::class . ' interface'
+        $module = $this->getModule($this->config['module']);
+        $module instanceof ScreenshotSaver || throw new ExtensionException($this, "Module {$this->config['module']} doesn't implement " . ScreenshotSaver::class);
+        $this->camera = $module;
+        $this->seeds[] = $this->seed = uniqid();
+        $this->writeln("Recorder saves screenshots to {$this->getLogDir()}record_{$this->seed}_{filename}_{testname}[_{example}]");
+        if ($this->config['delete_orphaned']) {
+            $orphaned = array_filter(
+                Files::matching($this->getLogDir(), 'record_*'),
+                fn(string $path) => is_dir($path) && preg_match('~^record_([\da-f]{13})_~', basename($path), $match) && !in_array($match[1], $this->seeds, true),
             );
-        }
-
-        $this->writeln(
-            sprintf(
-                '⏺ <bold>Recording</bold> ⏺ step-by-step screenshots will be saved to <info>%s</info>',
-                codecept_output_dir()
-            )
-        );
-        $this->writeln("Directory Format: <debug>record_{$this->seed}_{filename}_{testname}[_{example}]</debug> ----");
-    }
-
-    public function afterSuite(): void
-    {
-        if (!$this->webDriverModule instanceof Module) {
-            return;
-        }
-        $links = '';
-
-        if ($this->slides !== []) {
-            foreach ($this->recordedTests as $suiteName => $suite) {
-                $links .= "<ul><li><b>{$suiteName}</b></li><ul>";
-                foreach ($suite as $fileName => $tests) {
-                    $links .= "<li>{$fileName}</li><ul>";
-
-                    foreach ($tests as $test) {
-                        $links .= in_array($test['record'], $this->skipRecording, true)
-                            ? "<li class=\"text{$this->config['error_color']}\">{$test['name']}</li>\n"
-                            : '<li class="text-' . $this->config[$test['status'] . '_color']
-                            . "\"><a href='{$test['index']}'>{$test['name']}</a></li>\n";
-                    }
-
-                    $links .= '</ul>';
-                }
-                $links .= '</ul></ul>';
-            }
-
-            $indexHTML = (new Template($this->indexTemplate))
-                ->place('seed', $this->seed)
-                ->place('records', $links)
-                ->produce();
-
-            try {
-                file_put_contents(codecept_output_dir() . 'records.html', $indexHTML);
-            } catch (Exception $exception) {
-                $this->writeln(
-                    "⏺ An exception occurred while saving records.html: <info>{$exception->getMessage()}</info>"
-                );
-            }
-
-            $this->writeln('⏺ Records saved into: <info>file://' . codecept_output_dir() . 'records.html</info>');
-        }
-
-        foreach ($this->errorMessages as $message) {
-            $this->writeln($message);
+            array_map(FileSystem::deleteDir(...), $orphaned);
         }
     }
 
     public function before(TestEvent $event): void
     {
-        if (!$this->webDriverModule instanceof Module) {
-            return;
-        }
-        $this->dir = null;
-        $this->stepNum = 0;
-        $this->slides = [];
-        $this->timeStamps = [];
-
-        $recordName = $this->getTestName($event);
-        $this->dir = codecept_output_dir() . "record_{$this->seed}_{$recordName}";
-        $testPath = codecept_relative_path(Descriptor::getTestFullName($event->getTest()));
-
-        try {
-            !is_dir($this->dir) && !mkdir($this->dir) && !is_dir($this->dir);
-        } catch (Exception $exception) {
-            $this->skipRecording[] = $recordName;
-            $this->appendErrorMessage(
-                $testPath,
-                "⏺ An exception occurred while creating directory: <info>{$this->dir}</info>"
-            );
-        }
-    }
-
-    public function cleanup(TestEvent $event): void
-    {
-        if ($this->config['delete_orphaned']) {
-            $recordingDirectories = [];
-            $directories = new DirectoryIterator(codecept_output_dir());
-
-            // getting a list of currently present recording directories
-            foreach ($directories as $directory) {
-                preg_match('/^record_(.*?)_[^\n]+.php_[^\n]+$/', $directory->getFilename(), $match);
-                if (isset($match[1])) {
-                    $recordingDirectories[$match[1]][] = codecept_output_dir() . $directory->getFilename();
-                }
-            }
-
-            // removing orphaned recording directories
-            foreach (array_diff(array_keys($recordingDirectories), $this->seeds) as $orphanedSeed) {
-                foreach ($recordingDirectories[$orphanedSeed] as $orphanedDirectory) {
-                    FileSystem::deleteDir($orphanedDirectory);
-                }
-            }
-        }
-
-        if (!$this->webDriverModule instanceof Module || !$this->dir) {
-            return;
-        }
-        if (!$this->config['delete_successful']) {
-            $this->persist($event);
-
-            return;
-        }
-
-        // deleting successfully executed tests
-        FileSystem::deleteDir($this->dir);
-    }
-
-    public function persist(TestEvent $event): void
-    {
-        if (!$this->webDriverModule instanceof Module) {
-            return;
-        }
-        $indicatorHtml = '';
-        $slideHtml = '';
-        $recordName = $this->getTestName($event);
-        $testPath = codecept_relative_path(Descriptor::getTestFullName($event->getTest()));
-        $dir = codecept_output_dir() . "record_{$this->seed}_$recordName";
-        $status = 'success';
-
-        if (strcasecmp($this->dir ?? '', $dir) !== 0) {
-            $filename = str_pad('0', 3, '0', STR_PAD_LEFT) . '.png';
-
-            try {
-                !is_dir($dir) && !mkdir($dir) && !is_dir($dir);
-                $this->dir = $dir;
-            } catch (Exception) {
-                $this->skipRecording[] = $recordName;
-                $this->appendErrorMessage(
-                    $testPath,
-                    "⏺ An exception occurred while creating directory: <info>{$dir}</info>"
-                );
-            }
-
-            $this->slides = [];
-            $this->timeStamps = [];
-            $this->slides[$filename] = new Step\Action('encountered an unexpected error prior to the test execution');
-            $this->timeStamps[$filename] = (new DateTime())->format($this->dateFormat);
-            $status = 'error';
-
-            try {
-                if ($this->webDriverModule->webDriver === null) {
-                    throw new ExtensionException($this, 'Failed to save screenshot as webDriver is not set');
-                }
-
-                $this->webDriverModule->webDriver->takeScreenshot($this->dir . DIRECTORY_SEPARATOR . $filename);
-            } catch (Exception) {
-                $this->appendErrorMessage(
-                    $testPath,
-                    "⏺ Unable to capture a screenshot for <info>{$testPath}/before</info>"
-                );
-            }
-        }
-
-        if (!in_array($recordName, $this->skipRecording, true)) {
-            foreach ($this->slides as $i => $step) {
-                /** @var Step $step */
-                if ($step->hasFailed()) {
-                    $status = 'failure';
-                }
-
-                $indicatorHtml .= (new Template($this->indicatorTemplate))
-                    ->place('step', (int)$i)
-                    ->place('isActive', (int)$i !== 0 ? '' : 'active')
-                    ->produce();
-
-                $slideHtml .= (new Template($this->slidesTemplate))
-                    ->place('image', $i)
-                    ->place('caption', $step->getHtml('#3498db'))
-                    ->place('isActive', (int)$i !== 0 ? '' : 'active')
-                    ->place('isError', $status === 'success' ? '' : 'error')
-                    ->place('timeStamp', $this->timeStamps[$i])
-                    ->produce();
-            }
-
-            $html = (new Template($this->template))
-                ->place('indicators', $indicatorHtml)
-                ->place('slides', $slideHtml)
-                ->place('feature', ucfirst((string) $event->getTest()->getFeature()))
-                ->place('test', Descriptor::getTestSignature($event->getTest()))
-                ->place('carousel_class', $this->config['animate_slides'] ? ' slide' : '')
-                ->produce();
-
-            $indexFile = $this->dir . DIRECTORY_SEPARATOR . 'index.html';
-            $environment = $event->getTest()->getMetadata()->getCurrent('env') ?: '';
-            $suite = ucfirst(basename(dirname($event->getTest()->getMetadata()->getFilename())));
-            $testName = basename($event->getTest()->getMetadata()->getFilename());
-
-            try {
-                file_put_contents($indexFile, $html);
-            } catch (Exception $exception) {
-                $this->skipRecording[] = $recordName;
-                $this->appendErrorMessage(
-                    $testPath,
-                    "⏺ An exception occurred while saving index.html for <info>{$testPath}: "
-                    . "{$exception->getMessage()}</info>"
-                );
-            }
-
-            $this->recordedTests["{$suite} ({$environment})"][$testName][] = [
-                'name' => $this->getTestLabel($event),
-                'path' => $testPath,
-                'record' => $recordName,
-                'status' => $status,
-                'index' => substr($indexFile, strlen(codecept_output_dir())),
-            ];
-        }
+        $this->slides = $this->problems = [];
+        $this->color = null;
+        $this->hasFailed = false;
+        $this->directory = "record_{$this->seed}_{$this->getTestName($event)}";
+        $masks = [...$this->config['ignore_steps'], ...$event->getTest()->getMetadata()->getParam('skipRecording') ?? []];
+        $this->ignoredSteps = array_map(strtolower(...), $masks);
     }
 
     public function afterStep(StepEvent $event): void
     {
-        if (!$this->webDriverModule instanceof Module || $this->dir === null) {
+        $step = $event->getStep();
+        if ($step instanceof Comment || $step instanceof Meta || !$step->hasFailed() && ($this->isIgnored($step) || $this->isIgnored($step->getMetaStep()))) {
             return;
         }
+        $this->record($step->getSentence(), $step->hasFailed(), $event);
+    }
 
-        if ($event->getStep() instanceof CommentStep) {
+    private function isIgnored(?Step $step): bool
+    {
+        return $step && array_any($this->ignoredSteps, static fn(string $mask) => fnmatch($mask, strtolower($step->getAction())));
+    }
+
+    private function record(string $step, bool $hasFailed, TestEvent|StepEvent $event): void
+    {
+        if (!$this->camera) {
             return;
         }
-
-        // only taking the ignore step into consideration if that step has passed
-        if ($this->isStepIgnored($event) && !$event->getStep()->hasFailed()) {
-            return;
-        }
-
-        $filename = str_pad((string)$this->stepNum, 3, '0', STR_PAD_LEFT) . '.png';
-
+        $path = $this->getLogDir() . $this->directory;
+        is_dir($path) || mkdir($path, 0777, true);
+        $file = sprintf('%03d.png', count($this->slides));
         try {
-            if ($this->webDriverModule->webDriver === null) {
-                throw new ExtensionException($this, 'Failed to save screenshot as webDriver is not set');
-            }
-
-            $this->webDriverModule->webDriver->takeScreenshot($this->dir . DIRECTORY_SEPARATOR . $filename);
-        } catch (Exception) {
-            $testPath = codecept_relative_path(Descriptor::getTestFullName($event->getTest()));
-            $this->appendErrorMessage(
-                $testPath,
-                "⏺ Unable to capture a screenshot for <info>{$testPath}/{$event->getStep()->getAction()}</info>"
-            );
+            $this->camera->_saveScreenshot("$path/$file");
+        } catch (\Throwable) {
         }
-
-        ++$this->stepNum;
-        $this->slides[$filename] = $event->getStep();
-        $this->timeStamps[$filename] = (new DateTime())->format($this->dateFormat);
+        if (!is_file("$path/$file")) {
+            $this->problems[] = "Unable to capture a screenshot for {$event->getTest()->toString()}: $step";
+        }
+        $time = new \DateTimeImmutable()->format($this->config['include_microseconds'] ? 'Y-m-d\TH:i:s.uP' : DATE_ATOM);
+        $this->slides[] = ['file' => $file, 'step' => $step, 'time' => $time, 'failed' => $hasFailed];
     }
 
-    protected function isStepIgnored(StepEvent $event): bool
+    public function success(TestEvent $event): void
     {
-        $configIgnoredSteps = $this->config['ignore_steps'];
-        $annotationIgnoredSteps = $event->getTest()->getMetadata()->getParam('skipRecording');
-
-        /** @var string[] $ignoredSteps */
-        $ignoredSteps = array_unique(
-            array_merge(
-                $configIgnoredSteps,
-                is_array($annotationIgnoredSteps) ? $annotationIgnoredSteps : []
-            )
-        );
-
-        foreach ($ignoredSteps as $stepPattern) {
-            $stepRegexp = '/^' . str_replace('*', '.*?', $stepPattern) . '$/i';
-
-            if (preg_match($stepRegexp, $event->getStep()->getAction())) {
-                return true;
-            }
-
-            if (
-                $event->getStep()->getMetaStep() !== null &&
-                preg_match($stepRegexp, $event->getStep()->getMetaStep()->getAction())
-            ) {
-                return true;
-            }
-        }
-
-        return false;
+        $this->color = $this->config['success_color'];
     }
 
-    /**
-     * @param StepEvent|TestEvent $event
-     */
-    private function getTestName(Event $event): string
+    public function fail(FailEvent $event): void
     {
+        $this->directory === '' && $this->before($event);
+        $this->color = $this->config['failure_color'];
+        $this->hasFailed = true;
+        $this->slides || $this->record('An unexpected error occurred prior to the first step', true, $event);
+    }
+
+    public function finish(TestEvent $event): void
+    {
+        [$directory, $this->directory] = [$this->directory, ''];
+        if (!$this->slides) {
+            return;
+        }
+        $path = $this->getLogDir() . $directory;
+        if ($this->color === null || $this->config['delete_successful'] && !$this->hasFailed) {
+            FileSystem::deleteDir($path);
+            return;
+        }
+        $color = $this->problems ? $this->config['error_color'] : $this->color;
+        $this->messages = [...$this->messages, ...$this->problems];
+        $html = '';
+        $last = count($this->slides);
+        foreach ($this->slides as $i => $slide) {
+            $number = $i + 1;
+            $html .= "<figure id=\"$number\"><figcaption" . ($slide['failed'] ? ' class="failed"' : '') . '>' . $this->escape($slide['step']) . " <small>$slide[time]</small>"
+                . '<nav>' . ($i ? "<a href=\"#$i\">&larr;</a>" : '') . "$number / $last" . ($number < $last ? '<a href="#' . ($number + 1) . '">&rarr;</a>' : '') . "</nav></figcaption>\n"
+                . "<img src=\"$slide[file]\" alt=\"\"></figure>\n";
+        }
+        $html .= str_replace('<figure id="1">', '<figure class="first">', strtok($html, "\n") . "\n" . strtok("\n") . "\n");
+        file_put_contents("$path/index.html", $this->page($this->escape($event->getTest()->toString()), $color, $html));
         $metadata = $event->getTest()->getMetadata();
-        $name = preg_replace('/[^A-Za-z0-9\-\_]/', '_', $metadata->getName());
-        // tests generated from examples or data providers share a name, the index tells them apart
-        if ($metadata->getIndex() !== null) {
-            $index = (string) $metadata->getIndex();
-            $safeIndex = preg_replace('/[^A-Za-z0-9\-\_]/', '_', $index);
-            // named data sets may differ only in replaced characters, the hash keeps them apart
-            if ($safeIndex !== $index) {
-                $safeIndex .= '_' . substr(md5($index), 0, 8);
-            }
-            $name .= '_' . $safeIndex;
-        }
+        $suite = ucfirst((string) $metadata->getCurrent('suite')) . ($metadata->getCurrent('env') ? " ({$metadata->getCurrent('env')})" : '');
+        $this->recordings[$suite][basename($metadata->getFilename())][] = [$this->getTestLabel($event), $color, $directory];
+        $metadata->addReport('recorder', "$path/index.html");
+    }
 
-        return basename($metadata->getFilename()) . '_' . $name;
+    public function afterSuite(): void
+    {
+        if ($this->recordings) {
+            $list = '';
+            foreach ($this->recordings as $suite => $files) {
+                $list .= "<h2>{$this->escape($suite)}</h2>\n";
+                foreach ($files as $file => $tests) {
+                    $links = array_map(fn(array $test) => "<li><a style=\"color:{$this->color($test[1])}\" href=\"$test[2]/index.html\">$test[0]</a></li>\n", $tests);
+                    $list .= "<h3>{$this->escape($file)}</h3>\n<ul>\n" . implode('', $links) . "</ul>\n";
+                }
+            }
+            $file = $this->getLogDir() . 'records.html';
+            file_put_contents($file, $this->page('Recorded tests', 'secondary', $list));
+            $this->writeln("Records saved into: file://$file");
+        }
+        array_map($this->writeln(...), $this->messages);
+        $this->messages = [];
+    }
+
+    private function getTestName(TestEvent $event): string
+    {
+        $safe = static fn(string $name) => preg_replace('~[^\w-]~', '_', $name);
+        $metadata = $event->getTest()->getMetadata();
+        $name = basename($metadata->getFilename()) . '_' . $safe($metadata->getName());
+        $index = (string) $metadata->getIndex();
+        if ($metadata->getIndex() !== null) {
+            $name .= '_' . $safe($index) . ($safe($index) === $index ? '' : '_' . substr(md5($index), 0, 8));
+        }
+        return $name;
     }
 
     private function getTestLabel(TestEvent $event): string
     {
         $metadata = $event->getTest()->getMetadata();
-        $label = $metadata->getName();
-        if ($example = $metadata->getCurrent('example')) {
-            $label .= ' | ' . (new CommentStep('', $example))->getArgumentsAsString(100);
-        }
-
-        return htmlspecialchars($label, ENT_QUOTES);
+        $example = $metadata->getCurrent('example');
+        return $this->escape($metadata->getName() . ($example ? ' | ' . new Comment('', $example)->getArgumentsAsString(100) : ''));
     }
 
-    protected function writeln(iterable|string $messages): void
+    private function page(string $title, string $color, string $body): string
     {
-        parent::writeln(
-            $this->ansi
-            ? $messages
-            : trim(preg_replace('/[ ]{2,}/', ' ', str_replace('⏺', '', $messages)))
-        );
+        return sprintf(self::PAGE, $title, $this->color($color), $body);
     }
 
-    private function appendErrorMessage(string $testPath, string $message): void
+    private function color(string $name): string
     {
-        $this->errorMessages[$testPath] = array_merge(
-            array_key_exists($testPath, $this->errorMessages) ? $this->errorMessages[$testPath] : [],
-            [$message]
-        );
+        return self::COLORS[$name] ?? $this->escape($name);
+    }
+
+    private function escape(string $text): string
+    {
+        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE);
     }
 }

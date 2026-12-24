@@ -4,21 +4,23 @@ declare(strict_types=1);
 
 namespace Codeception\Lib\Actor\Shared;
 
-use Codeception\Lib\Friend as LibFriend;
-use Codeception\Scenario;
+use Codeception\Internal\DryModules;
+use Codeception\Lib\Friend as FriendActor;
 
 trait Friend
 {
+    /** @var array<string, FriendActor> */
     protected array $friends = [];
 
-    abstract protected function getScenario(): Scenario;
-
-    public function haveFriend(string $name, ?string $actorClass = null): LibFriend
+    /** @param class-string|null $actorClass */
+    public function haveFriend(string $name, ?string $actorClass = null): FriendActor
     {
-        if (!isset($this->friends[$name])) {
-            $actor = $actorClass === null ? $this : new $actorClass($this->getScenario());
-            $this->friends[$name] = new LibFriend($name, $actor, $this->getScenario()->current('modules'));
-        }
-        return $this->friends[$name];
+        $modules = $this->scenario->getMetadata()->getService('modules');
+        return $this->friends[$name] ??= new FriendActor(
+            $name,
+            $actorClass ? new $actorClass($this->scenario) : $this,
+            $modules->all(),
+            $modules instanceof DryModules,
+        );
     }
 }

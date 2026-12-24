@@ -4,48 +4,33 @@ declare(strict_types=1);
 
 namespace Codeception\Command;
 
+use Codeception\Exception\ConfigurationException;
 use Codeception\InitTemplate;
-use Exception;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputArgument;
+use Codeception\Internal\Command;
 use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
-use function class_exists;
-use function ucfirst;
-
-#[AsCommand(
-    name: 'init',
-    description: 'Creates test suites by a template'
-)]
 class Init extends Command
 {
-    protected function configure(): void
-    {
-        $this
-            ->addArgument('template', InputArgument::REQUIRED, 'Init template for the setup')
-            ->addOption('path', null, InputOption::VALUE_REQUIRED, 'Change current directory')
-            ->addOption('namespace', null, InputOption::VALUE_OPTIONAL, 'Namespace to add for actor classes and helpers');
-    }
+    protected const string DESCRIPTION = 'Sets up a project from a template: Acceptance, Api, Unit, Bootstrap, or your own';
+
+    protected const array ARGUMENTS = ['template' => self::REQUIRED];
+
+    protected const array OPTIONS = [
+        'path' => ['', self::VALUE, 'Directory to set up'],
+        'namespace' => ['s', self::VALUE, 'Namespace of tests and support classes'],
+    ];
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $template = (string) $input->getArgument('template');
-        $className = class_exists($template) ? $template : 'Codeception\Template\\' . ucfirst($template);
-        if (!class_exists($className)) {
-            throw new Exception("Template from a {$className} can't be loaded; Init can't be executed");
+        $name = $input->getArgument('template');
+        $class = class_exists($name) ? $name : 'Codeception\\Template\\' . ucfirst($name);
+        if (!is_subclass_of($class, InitTemplate::class) || new \ReflectionClass($class)->isAbstract()) {
+            throw new ConfigurationException("Template $name does not exist, there should be a class $class that extends " . InitTemplate::class);
         }
-
-        $initProcess = new $className($input, $output);
-        if (!$initProcess instanceof InitTemplate) {
-            throw new Exception($className . ' is not a valid template');
-        }
-        if ($path = $input->getOption('path')) {
-            $initProcess->initDir($path);
-        }
-        $initProcess->setup();
-        return Command::SUCCESS;
+        $template = new $class($input, $output);
+        $input->getOption('path') === null || $template->initDir($input->getOption('path'));
+        $template->setup();
+        return self::SUCCESS;
     }
 }

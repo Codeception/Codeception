@@ -6,12 +6,14 @@ namespace Codeception\Event;
 
 use Codeception\ResultAggregator;
 use Codeception\Suite;
-use Symfony\Contracts\EventDispatcher\Event;
 
-class SuiteEvent extends Event
+class SuiteEvent extends \Symfony\Contracts\EventDispatcher\Event
 {
-    public function __construct(protected ?Suite $suite = null, protected array $settings = [])
-    {
+    public function __construct(
+        private readonly ?Suite $suite = null,
+        private readonly array $settings = [],
+        private readonly ?ResultAggregator $result = null,
+    ) {
     }
 
     public function getSuite(): ?Suite
@@ -22,5 +24,10 @@ class SuiteEvent extends Event
     public function getSettings(): array
     {
         return $this->settings;
+    }
+
+    public function getResult(): ?ResultAggregator
+    {
+        return $this->result;
     }
 }

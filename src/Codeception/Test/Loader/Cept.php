@@ -4,16 +4,11 @@ declare(strict_types=1);
 
 namespace Codeception\Test\Loader;
 
-use Codeception\Test\Cept as CeptFormat;
-
-use function basename;
+use Codeception\Test\Cept as CeptTest;
 
 class Cept implements LoaderInterface
 {
-    /**
-     * @var CeptFormat[]
-     */
-    protected array $tests = [];
+    private array $tests = [];
 
     public function getPattern(): string
     {
@@ -22,15 +17,11 @@ class Cept implements LoaderInterface
 
     public function loadTests(string $filename): void
     {
-        $name = basename($filename, 'Cept.php');
-
-        $cept = new CeptFormat($name, $filename);
-        $this->tests[] = $cept;
+        $test = new CeptTest(basename($filename, 'Cept.php'), $filename);
+        $test->preload();
+        $this->tests[] = $test;
     }
 
-    /**
-     * @return CeptFormat[]
-     */
     public function getTests(): array
     {
         return $this->tests;

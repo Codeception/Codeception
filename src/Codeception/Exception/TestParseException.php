@@ -4,18 +4,10 @@ declare(strict_types=1);
 
 namespace Codeception\Exception;
 
-use Exception;
-
-class TestParseException extends Exception
+class TestParseException extends \Exception
 {
-    public function __construct(string $fileName, ?string $errors = null, ?int $line = null)
+    public function __construct(string $file, string $reason, int $line = 0)
     {
-        $this->message = "Couldn't parse test '{$fileName}'";
-        if ($line !== null) {
-            $this->message .= " on line {$line}";
-        }
-        if ($errors) {
-            $this->message .= PHP_EOL . $errors;
-        }
+        parent::__construct("Couldn't parse test '$file'" . ($line ? " on line $line" : '') . "\n$reason");
     }
 }

@@ -4,88 +4,48 @@ declare(strict_types=1);
 
 namespace Codeception\Lib\Console;
 
-use Stringable;
-use Symfony\Component\Console\Output\OutputInterface;
-
-class Message implements Stringable
+class Message implements \Stringable
 {
-    public function __construct(protected string $message, protected ?Output $output = null)
+    public function __construct(protected string $message, private readonly ?Output $output = null)
     {
     }
 
-    public function with(...$params): self
+    public function with(mixed ...$arguments): static
     {
-        $this->message = sprintf($this->message, ...$params);
+        $this->message = vsprintf($this->message, $arguments);
         return $this;
     }
 
-    public function style(string $name): self
-    {
-        $this->message = sprintf('<%s>%s</%s>', $name, $this->message, $name);
-        return $this;
-    }
-
-    public function width(int $length, string $char = ' '): self
-    {
-        $messageLength = $this->getLength();
-        if ($messageLength < $length) {
-            $this->message .= str_repeat($char, $length - $messageLength);
-        }
-        return $this;
-    }
-
-    public function cut(int $length): self
+    public function cut(int $length): static
     {
         $this->message = mb_substr($this->message, 0, $length, 'utf-8');
         return $this;
     }
 
-    public function write(int $verbose = OutputInterface::VERBOSITY_NORMAL): void
+    public function width(int $length, string $char = ' '): static
     {
-        if ($verbose <= $this->output->getVerbosity()) {
-            $this->output->write($this->message);
-        }
-    }
-
-    public function writeln(int $verbose = OutputInterface::VERBOSITY_NORMAL): void
-    {
-        if ($verbose <= $this->output->getVerbosity()) {
-            $this->output->writeln($this->message);
-        }
-    }
-
-    public function prepend(Message|string $string): self
-    {
-        $this->message = ($string instanceof Message ? $string->getMessage() : $string) . $this->message;
+        $this->message .= str_repeat($char, max(0, $length - $this->getLength()));
         return $this;
     }
 
-    public function append(Message|string $string): self
+    public function style(string $name): static
     {
-        $this->message .= $string instanceof Message ? $string->getMessage() : $string;
-        return $this;
+        return $this->center("<$name>", "</$name>");
     }
 
-    public function apply(callable $func): self
+    public function append(self|string $text): static
     {
-        $this->message = $func($this->message);
-        return $this;
+        return $this->center('', (string) $text);
     }
 
-    public function center(string $char): self
+    public function prepend(self|string $text): static
     {
-        $this->message = $char . $this->message . $char;
-        return $this;
+        return $this->center((string) $text, '');
     }
 
-    public function getMessage(): string
+    public function center(string $before, ?string $after = null): static
     {
-        return $this->message;
-    }
-
-    public function block(string $style): self
-    {
-        $this->message = $this->output->formatHelper->formatBlock($this->message, $style, true);
+        $this->message = $before . $this->message . ($after ?? $before);
         return $this;
     }
 
@@ -94,9 +54,19 @@ class Message implements Stringable
         return mb_strwidth($includeTags ? $this->message : strip_tags($this->message), 'utf-8');
     }
 
-    public static function ucfirst(string $text): string
+    public function write(int $verbosity = Output::VERBOSITY_NORMAL): void
     {
-        return mb_strtoupper(mb_substr($text, 0, 1, 'utf-8'), 'utf-8') . mb_substr($text, 1, null, 'utf-8');
+        $this->output?->write($this->message, false, $verbosity);
+    }
+
+    public function writeln(int $verbosity = Output::VERBOSITY_NORMAL): void
+    {
+        $this->output?->writeln($this->message, $verbosity);
+    }
+
+    public function getMessage(): string
+    {
+        return $this->message;
     }
 
     public function __toString(): string

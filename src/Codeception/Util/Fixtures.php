@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Codeception\Util;
 
-use RuntimeException;
-
 /**
  * Really basic class to store data in global array and use it in Cests/Tests.
  *
@@ -27,25 +25,16 @@ class Fixtures
 
     public static function get(string $name)
     {
-        if (!self::exists($name)) {
-            throw new RuntimeException("{$name} not found in fixtures");
-        }
-
-        return self::$fixtures[$name];
-    }
-
-    public static function cleanup(string $name = ''): void
-    {
-        if (self::exists($name)) {
-            unset(self::$fixtures[$name]);
-            return;
-        }
-
-        self::$fixtures = [];
+        return self::$fixtures[$name] ?? throw new \RuntimeException("$name not found in fixtures");
     }
 
     public static function exists(string $name): bool
     {
         return isset(self::$fixtures[$name]);
+    }
+
+    public static function cleanup(string $name = ''): void
+    {
+        self::$fixtures = $name === '' ? [] : array_diff_key(self::$fixtures, [$name => true]);
     }
 }

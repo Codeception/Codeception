@@ -5,24 +5,11 @@ declare(strict_types=1);
 namespace Codeception\Extension;
 
 use Codeception\Event\PrintResultEvent;
+use Codeception\Event\SuiteEvent;
 use Codeception\Events;
 use Codeception\Extension;
+use Codeception\Internal\TestOrder;
 use Codeception\Test\Descriptor;
-
-use function array_diff_key;
-use function array_filter;
-use function array_key_exists;
-use function file;
-use function file_exists;
-use function file_put_contents;
-use function implode;
-use function is_file;
-use function preg_replace;
-use function realpath;
-use function str_replace;
-use function strlen;
-use function substr;
-use function unlink;
 
 /**
  * Saves failed tests into `tests/_output/failed` in order to rerun failed tests.
@@ -51,86 +38,73 @@ use function unlink;
  */
 class RunFailed extends Extension
 {
-    /**
-     * @var array<string, string>
-     */
-    public static array $events = [
-        Events::RESULT_PRINT_AFTER => 'saveFailed'
-    ];
+    public static array $events = [Events::SUITE_BEFORE => 'rememberDependencies', Events::RESULT_PRINT_AFTER => 'saveFailed'];
 
-    /** @var string filename/groupname for failed tests */
-    protected string $group = 'failed';
+    protected array $config = ['fail-group' => 'failed'];
+
+    /** @var array<string, array{string, string[]}> names and dependencies of tests by signature */
+    private array $tests = [];
 
     public function _initialize(): void
     {
-        if (array_key_exists('fail-group', $this->config) && $this->config['fail-group']) {
-            $this->group = $this->config['fail-group'];
+        $file = $this->file();
+        $tests = is_file($file) && is_readable($file) ? file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [];
+        $existing = array_filter($tests, static fn(string $test) => file_exists(codecept_absolute_path(preg_replace('~(\.(?:php|feature)):.*$~s', '$1', $test))));
+        foreach (array_diff($tests, $existing) as $deleted) {
+            $this->writeln("[RunFailed] Removed deleted test from failed group: $deleted");
         }
-        $this->removeDeletedTests();
-        $logPath = str_replace($this->getRootDir(), '', $this->getLogDir()); // get local path to logs
-        $this->_reconfigure(['groups' => [$this->group => $logPath . $this->group]]);
+        $existing === $tests || $this->save($existing);
+        $this->_reconfigure(['groups' => [$this->config['fail-group'] => codecept_relative_path($file)]]);
     }
 
     public function saveFailed(PrintResultEvent $event): void
     {
-        $file = $this->getLogDir() . $this->group;
-        $result = $event->getResult();
-        if ($result->wasSuccessful()) {
-            if (is_file($file)) {
-                unlink($file);
+        if ($event->getResult()->testCount() === 0) {
+            return;
+        }
+        $names = [];
+        foreach ($event->getResult()->failed() as $failure) {
+            $names[] = Descriptor::getTestFullName($failure->getTest());
+            // without the tests it depends on it would be skipped
+            array_push($names, ...$this->dependencies(Descriptor::getTestSignature($failure->getTest())));
+        }
+        $this->save($names);
+    }
+
+    public function rememberDependencies(SuiteEvent $event): void
+    {
+        foreach ($event->getSuite()->getTests() as $test) {
+            // names are relative to the current project, which may be an included one
+            $this->tests[Descriptor::getTestSignature($test)] = [codecept_absolute_path(Descriptor::getTestFullName($test)), TestOrder::dependenciesOf($test)];
+        }
+    }
+
+    /** @return string[] */
+    private function dependencies(string $signature): array
+    {
+        $names = [];
+        $queue = $this->tests[$signature][1] ?? [];
+        while (($signature = array_shift($queue)) !== null) {
+            if (isset($this->tests[$signature]) && !isset($names[$signature])) {
+                [$names[$signature], $next] = $this->tests[$signature];
+                $queue = [...$queue, ...$next];
             }
-            return;
         }
-        $output = [];
-        foreach ($result->failures() as $fail) {
-            $output[] = $this->localizePath(Descriptor::getTestFullName($fail->getTest()));
-        }
-        foreach ($result->errors() as $fail) {
-            $output[] = $this->localizePath(Descriptor::getTestFullName($fail->getTest()));
-        }
-
-        file_put_contents($file, implode("\n", $output));
+        return array_map(codecept_relative_path(...), array_values($names));
     }
 
-    /**
-     * Removes tests whose files were deleted since the last run, as the group could not be loaded otherwise.
-     */
-    private function removeDeletedTests(): void
+    /** @param string[] $tests */
+    private function save(array $tests): void
     {
-        $file = $this->getLogDir() . $this->group;
-        if (!is_file($file)) {
-            return;
+        if ($tests) {
+            file_put_contents($this->file(), implode("\n", array_unique($tests)));
+        } elseif (is_file($this->file())) {
+            unlink($this->file());
         }
-        $tests = file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
-        $deletedTests = array_filter($tests, fn (string $test): bool => !file_exists($this->getTestFilePath($test)));
-        if ($deletedTests === []) {
-            return;
-        }
-        foreach ($deletedTests as $test) {
-            $this->writeln("[RunFailed] Removed deleted test from {$this->group} group: <info>{$test}</info>");
-        }
-        $tests = array_diff_key($tests, $deletedTests);
-        if ($tests === []) {
-            unlink($file);
-            return;
-        }
-        file_put_contents($file, implode("\n", $tests));
     }
 
-    private function getTestFilePath(string $test): string
+    private function file(): string
     {
-        // strip the test name, but keep the drive letter of absolute Windows paths
-        $path = (string) preg_replace('#(?<!^[A-Za-z]):.*$#', '', trim($test));
-        $path = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path);
-        return codecept_is_path_absolute($path) ? $path : $this->getRootDir() . $path;
-    }
-
-    protected function localizePath(string $path): string
-    {
-        $root = realpath($this->getRootDir()) . DIRECTORY_SEPARATOR;
-        if (str_starts_with($path, $root)) {
-            return substr($path, strlen($root));
-        }
-        return $path;
+        return $this->getLogDir() . $this->config['fail-group'];
     }
 }

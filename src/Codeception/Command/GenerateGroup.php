@@ -4,57 +4,42 @@ declare(strict_types=1);
 
 namespace Codeception\Command;
 
-use Codeception\Configuration;
-use Codeception\Lib\Generator\Group as GroupGenerator;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputArgument;
-use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Output\OutputInterface;
-
-use function ucfirst;
+use Codeception\Internal\Generator;
 
 /**
  * Creates empty GroupObject - extension which handles all group events.
  *
  * * `codecept g:group Admin`
  */
-#[AsCommand(
-    name: 'generate:groupobject',
-    description: 'Generates Group subscriber'
-)]
-class GenerateGroup extends Command
+class GenerateGroup extends Generator
 {
-    use Shared\FileSystemTrait;
-    use Shared\ConfigTrait;
+    protected const array ARGUMENTS = ['group' => self::REQUIRED];
 
-    protected function configure(): void
+    protected function generate(string $name): void
     {
-        $this->addArgument('group', InputArgument::REQUIRED, 'Group class name');
-    }
+        [$file, $namespace, $class] = $this->supportTarget('Group', ucfirst($name));
+        $group = mb_strtolower($this->getShortClassName($name));
+        $this->write($file, <<<PHP
+            <?php
 
-    protected function execute(InputInterface $input, OutputInterface $output): int
-    {
-        $config = $this->getGlobalConfig();
-        $groupInputArgument = (string)$input->getArgument('group');
+            declare(strict_types=1);
+            $namespace
+            use Codeception\\Event\\TestEvent;
 
-        $class = ucfirst($groupInputArgument);
-        $path = $this->createDirectoryFor(Configuration::supportDir() . 'Group' . DIRECTORY_SEPARATOR, $class);
+            /** Listens to the events of tests of the group `$group`, enable it in codeception.yml at `extensions: enabled:` */
+            class $class extends \\Codeception\\GroupObject
+            {
+                public static \$group = '$group';
 
-        $filename = $path . $class . '.php';
+                public function _before(TestEvent \$e)
+                {
+                }
 
-        $group = new GroupGenerator($config, $groupInputArgument);
-        $res = $this->createFile($filename, $group->produce());
+                public function _after(TestEvent \$e)
+                {
+                }
+            }
 
-        if (!$res) {
-            $output->writeln("<error>Group {$filename} already exists</error>");
-            return Command::FAILURE;
-        }
-
-        $output->writeln("<info>Group extension was created in {$filename}</info>");
-        $output->writeln(
-            'To use this group extension, include it to "extensions" option of global Codeception config.'
-        );
-        return Command::SUCCESS;
+            PHP, 'Group object');
     }
 }

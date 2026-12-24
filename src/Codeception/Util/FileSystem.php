@@ -4,76 +4,51 @@ declare(strict_types=1);
 
 namespace Codeception\Util;
 
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
-use FilesystemIterator;
-
 class FileSystem
 {
     public static function doEmptyDir(string $path): void
     {
-        self::clearDir($path, ['.gitignore', '.gitkeep']);
-    }
-
-    public static function deleteDir(string $dir): bool
-    {
-        if (!file_exists($dir)) {
-            return true;
-        }
-
-        if (!is_dir($dir) || is_link($dir)) {
-            return @unlink($dir);
-        }
-
-        if (strncasecmp(PHP_OS, 'WIN', 3) === 0) {
-            $winPath = str_replace('/', '\\', $dir);
-            exec(sprintf('rd /s /q "%s"', $winPath));
-            return true;
-        }
-
-        self::clearDir($dir);
-        return @rmdir($dir);
-    }
-
-    public static function copyDir(string $src, string $dst): void
-    {
-        if (!is_dir($src)) {
-            return;
-        }
-
-        $src     = rtrim($src, DIRECTORY_SEPARATOR);
-        @mkdir($dst, 0777, true);
-        $baseLen = strlen($src) + 1;
-
-        foreach (self::createIterator($src, RecursiveIteratorIterator::SELF_FIRST) as $item) {
-            $target = $dst . DIRECTORY_SEPARATOR . substr($item->getPathname(), $baseLen);
-            if ($item->isDir()) {
-                @mkdir($target, 0777, true);
-            } else {
-                copy($item->getPathname(), $target);
-            }
-        }
-    }
-
-    /**
-     * @param string[] $preserve
-     */
-    private static function clearDir(string $path, array $preserve = []): void
-    {
-        foreach (self::createIterator($path, RecursiveIteratorIterator::CHILD_FIRST) as $item) {
-            if (in_array($item->getFilename(), $preserve, true)) {
+        foreach (new \FilesystemIterator($path) as $item) {
+            if (in_array($item->getBasename(), ['.gitignore', '.gitkeep'], true)) {
                 continue;
             }
-
-            $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+            $file = $item->getPathname();
+            if ($item->isLink() || !$item->isDir()) {
+                self::deleteFile($file);
+                continue;
+            }
+            self::doEmptyDir($file);
+            new \FilesystemIterator($file)->valid() || rmdir($file);
         }
     }
 
-    private static function createIterator(string $path, int $mode): RecursiveIteratorIterator
+    private static function deleteFile(string $file): bool
     {
-        return new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS),
-            $mode
-        );
+        // Windows doesn't delete files that are read-only
+        PHP_OS_FAMILY === 'Windows' && @chmod($file, 0666);
+        return unlink($file);
+    }
+
+    public static function deleteDir(string $path): bool
+    {
+        if (is_link($path) || !is_dir($path)) {
+            return !file_exists($path) && !is_link($path) || self::deleteFile($path);
+        }
+        foreach (new \FilesystemIterator($path) as $item) {
+            self::deleteDir($item->getPathname());
+        }
+        return rmdir($path);
+    }
+
+    public static function copyDir(string $source, string $destination): void
+    {
+        if (!is_dir($source)) {
+            return;
+        }
+        is_dir($destination) || mkdir($destination, 0777, true);
+        foreach (new \FilesystemIterator($source) as $item) {
+            $target = $destination . DIRECTORY_SEPARATOR . $item->getBasename();
+            $item->isDir() ? self::copyDir($item->getPathname(), $target) : copy($item->getPathname(), $target);
+        }
     }
 }

@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace Codeception\Lib;
 
-use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
-use Codeception\Exception\InjectionException;
 use Codeception\Exception\ModuleConflictException;
 use Codeception\Exception\ModuleException;
 use Codeception\Exception\ModuleRequireException;
@@ -14,30 +12,13 @@ use Codeception\Lib\Interfaces\ConflictsWithModule;
 use Codeception\Lib\Interfaces\DependsOnModule;
 use Codeception\Lib\Interfaces\PartedModule;
 use Codeception\Module;
-use Codeception\Util\Annotation;
-use ReflectionClass;
-use ReflectionException;
-use ReflectionMethod;
+use Codeception\Util\ReflectionHelper;
 
-/**
- * Class ModuleContainer
- * @package Codeception\Lib
- */
 class ModuleContainer
 {
-    /**
-     * @var string
-     */
-    public const MODULE_NAMESPACE = '\\Codeception\\Module\\';
+    public const string MODULE_NAMESPACE = '\\Codeception\\Module\\';
 
-    /**
-     * @var int
-     */
-    public const MAXIMUM_LEVENSHTEIN_DISTANCE = 5;
-
-    /**
-     * @var array<string, string>
-     */
+    /** @var array<string, string> */
     public static array $packages = [
         'AMQP' => 'codeception/module-amqp',
         'Apc' => 'codeception/module-apc',
@@ -45,464 +26,226 @@ class ModuleContainer
         'Cli' => 'codeception/module-cli',
         'DataFactory' => 'codeception/module-datafactory',
         'Db' => 'codeception/module-db',
-        'Doctrine' => "codeception/module-doctrine",
-        'Filesystem' => 'codeception/module-filesystem',
+        'Doctrine' => 'codeception/module-doctrine',
         'FTP' => 'codeception/module-ftp',
+        'Filesystem' => 'codeception/module-filesystem',
+        'Laminas' => 'codeception/module-laminas',
         'Laravel' => 'codeception/module-laravel',
         'Lumen' => 'codeception/module-lumen',
         'Memcache' => 'codeception/module-memcache',
+        'Mezzio' => 'codeception/module-mezzio',
         'MongoDb' => 'codeception/module-mongodb',
-        'Phalcon' => 'codeception/module-phalcon',
+        'Phalcon5' => 'codeception/module-phalcon5',
         'PhpBrowser' => 'codeception/module-phpbrowser',
         'Queue' => 'codeception/module-queue',
-        'Redis' => 'codeception/module-redis',
         'REST' => 'codeception/module-rest',
-        'Sequence' => 'codeception/module-sequence',
+        'Redis' => 'codeception/module-redis',
         'SOAP' => 'codeception/module-soap',
+        'Sequence' => 'codeception/module-sequence',
         'Symfony' => 'codeception/module-symfony',
-        'WebDriver' => "codeception/module-webdriver",
-        'Yii2' => "codeception/module-yii2",
-        'ZendExpressive' => 'codeception/module-zendexpressive',
-        'ZF2' => 'codeception/module-zf2',
+        'WebDriver' => 'codeception/module-webdriver',
+        'Yii2' => 'codeception/module-yii2',
     ];
 
-    /**
-     * @var array<string,Module>
-     */
+    /** @var array<string, Module> */
     private array $modules = [];
 
+    /** @var array<string, string> */
+    private array $names = [];
+
+    /** @var array<string, Module> */
     private array $active = [];
 
+    /** @var array<string, string> */
     private array $actions = [];
 
-    public function __construct(private readonly Di $di, private array $config)
+    /** @var array<string, Module> modules that another one depends on */
+    private array $dependencies = [];
+
+    public function __construct(private readonly Di $di, private array $config = [])
     {
         $this->di->set($this);
     }
 
-    /**
-     * Create a module.
-     *
-     * @throws ConfigurationException
-     * @throws InjectionException
-     * @throws ModuleException
-     * @throws ModuleRequireException
-     * @throws ReflectionException
-     */
-    public function create(string $moduleName, bool $active = true): ?object
+    public static function shortName(string $class): string
     {
-        $this->active[$moduleName] = $active;
+        $class = ltrim($class, '\\');
+        $namespace = substr(self::MODULE_NAMESPACE, 1);
+        return str_starts_with($class, $namespace) ? substr($class, strlen($namespace)) : $class;
+    }
 
-        $moduleClass = $this->getModuleClass($moduleName);
-        if (!class_exists($moduleClass)) {
-            if (isset(self::$packages[$moduleName])) {
-                $package = self::$packages[$moduleName];
-                throw new ConfigurationException("Codeception's module {$moduleName} not found. Install it with:\n\ncomposer require {$package} --dev");
+    public static function resolveClass(string $name): string
+    {
+        foreach ($name[0] === '\\' ? [substr($name, 1)] : [substr(self::MODULE_NAMESPACE, 1) . $name, $name] as $class) {
+            if (class_exists($class)) {
+                return $class;
             }
-            throw new ConfigurationException("Module {$moduleName} could not be found and loaded");
         }
+        $package = self::$packages[$name] ?? null;
+        $hint = $package ? "Install it with: composer require $package --dev" : 'Check that the class is autoloadable';
+        throw new ConfigurationException("Module $name could not be found and loaded. $hint");
+    }
 
-        $config = $this->getModuleConfig($moduleName);
-
-        if ($config === [] && !$active) {
-            // For modules that are a dependency of other modules we want to skip the validation of the config.
-            // This config validation is performed in \Codeception\Module::__construct().
-            // Explicitly setting $config to null skips this validation.
-            $config = null;
+    public function create(string $name, bool $active = true): Module
+    {
+        $class = self::resolveClass($name);
+        $short = self::shortName($class);
+        $settings = $this->settings($name);
+        if (!isset($this->modules[$short])) {
+            /** @var Module $module */
+            $module = new $class($this, $settings || $active ? $settings : null);
+            $this->modules[$short] = $module;
+            $this->names[$short] = $name;
+            $this->di->set($module);
+            if ($module instanceof DependsOnModule && $module->_depends()) {
+                $this->injectModules($module, (array) ($settings['depends'] ?? []));
+            } elseif (!$module instanceof DependsOnModule && method_exists($module, '_inject')) {
+                $this->injectObjects($module);
+            }
         }
-        $this->modules[$moduleName] = $this->di->instantiate($moduleClass, [$this, $config], 'false');
-
-        $module = $this->modules[$moduleName];
-
-        if ($this->moduleHasDependencies($module)) {
-            $this->injectModuleDependencies($moduleName, $module);
+        $module = $this->modules[$short];
+        if ($module::class !== $class && $module instanceof Module && self::shortName($module::class) === $short) {
+            throw new ConfigurationException("Module $class can't be enabled together with " . $module::class . ', as both have the same name');
         }
-
-        // If module is not active its actions should not be included in the actor class
-        $actions = $active ? $this->getActionsForModule($module, $config) : [];
-
-        foreach ($actions as $action) {
-            $this->actions[$action] = $moduleName;
+        if ($active && !isset($this->active[$short])) {
+            $this->active[$short] = $module;
+            foreach ($this->actionsOf($module, $module instanceof PartedModule ? $settings['part'] ?? [] : []) as $action => $method) {
+                $this->actions[$action] = $short;
+            }
         }
-
         return $module;
     }
 
-    /**
-     * Does a module have dependencies?
-     */
-    private function moduleHasDependencies(Module $module): bool
+    private function injectObjects(Module $module): void
     {
-        if (!$module instanceof DependsOnModule) {
-            return false;
-        }
-
-        return (bool)$module->_depends();
-    }
-
-    /**
-     * Get the actions of a module.
-     *
-     * @return string[]
-     */
-    private function getActionsForModule(Module $module, array $config): array
-    {
-        $reflectionClass = new ReflectionClass($module);
-
-        // Only public methods can be actions
-        $methods = $reflectionClass->getMethods(ReflectionMethod::IS_PUBLIC);
-
-        // Should this module be loaded partially?
-        $configuredParts = null;
-        if ($module instanceof PartedModule && isset($config['part'])) {
-            $configuredParts = is_array($config['part']) ? $config['part'] : [$config['part']];
-        }
-
-        $actions = [];
-        foreach ($methods as $method) {
-            if ($this->includeMethodAsAction($module, $method, $configuredParts)) {
-                $actions[] = $method->name;
+        foreach (new \ReflectionMethod($module, '_inject')->getParameters() as $parameter) {
+            $class = ReflectionHelper::getClassFromParameter($parameter);
+            if ($class !== null && !$parameter->isOptional() && is_subclass_of($class, Module::class) && !$this->hasModule($class)) {
+                $this->create($class, false);
             }
         }
-
-        return $actions;
+        $this->di->injectDependencies($module);
     }
 
-    /**
-     * Should a method be included as an action?
-     */
-    private function includeMethodAsAction(Module $module, ReflectionMethod $method, ?array $configuredParts = null): bool
+    /** @param string[] $names */
+    private function injectModules(DependsOnModule&Module $module, array $names): void
     {
-        // Filter out excluded actions
-        if ($module::$excludeActions && in_array($method->name, $module::$excludeActions)) {
-            return false;
+        method_exists($module, '_inject') || throw new ModuleException($module, 'Module requires method _inject to be defined to accept dependencies');
+        $missing = array_slice($module->_depends(), count($names), null, true);
+        $method = new \ReflectionMethod($module, '_inject');
+        $isOptional = $method->getNumberOfParameters() > count($names) && $method->getNumberOfRequiredParameters() <= count($names);
+        if ($missing && !$isOptional) {
+            throw new ModuleRequireException($module, 'This module depends on ' . key($missing) . "\n\n \n" . current($missing));
         }
+        $this->dependencies += array_intersect_key($this->active, array_flip(array_map(static fn(string $name) => self::shortName(self::resolveClass($name)), $names)));
+        $module->_inject(...array_map(fn(string $name) => $this->create($name, false), array_values($names)));
+    }
 
-        // Keep only the $onlyActions if they are specified
-        if ($module::$onlyActions && !in_array($method->name, $module::$onlyActions)) {
-            return false;
-        }
-
-        // Do not include inherited actions if the static $includeInheritedActions property is set to false.
-        // However, if an inherited action is also specified in the static $onlyActions property
-        // it should be included as an action.
-        if (
-            !$module::$includeInheritedActions &&
-            !in_array($method->name, $module::$onlyActions) &&
-            $method->getDeclaringClass()->getName() !== $module::class
-        ) {
-            return false;
-        }
-
-        // Do not include hidden methods, methods with a name starting with an underscore
-        if (str_starts_with($method->name, '_')) {
-            return false;
-        }
-
-        // If a part is configured for the module, only include actions from that part
-        if ($configuredParts) {
-            $moduleParts = Annotation::forMethod($module, $method->name)->fetchAll('part');
-            if (array_uintersect($moduleParts, $configuredParts, 'strcasecmp') === []) {
-                return false;
+    private function settings(string $name): array
+    {
+        $config = $this->config['modules']['config'] ?? [];
+        $short = self::shortName($name);
+        $settings = $config[$name] ?? $config[$short] ?? $config['\\' . $short] ?? [];
+        foreach ($this->config['modules']['enabled'] ?? [] as $enabled) {
+            if (is_array($enabled) && self::shortName((string) key($enabled)) === $short && is_array(current($enabled))) {
+                return \Codeception\Internal\Config\Merge::deep(current($enabled), $settings);
             }
         }
-
-        return true;
+        return $settings;
     }
 
-    /**
-     * Is the module a helper?
-     */
-    private function isHelper(string $moduleName): bool
+    public function validateConflicts(): void
     {
-        return str_contains($moduleName, '\\');
-    }
-
-    /**
-     * Get the fully qualified class name for a module.
-     */
-    private function getModuleClass(string $moduleName): string
-    {
-        if ($this->isHelper($moduleName)) {
-            return $moduleName;
-        }
-
-        return self::MODULE_NAMESPACE . $moduleName;
-    }
-
-    /**
-     * Is a module instantiated in this ModuleContainer?
-     */
-    public function hasModule(string $moduleName): bool
-    {
-        return isset($this->modules[$moduleName]);
-    }
-
-    /**
-     * Get a module from this ModuleContainer.
-     *
-     * @throws ModuleException
-     */
-    public function getModule(string $moduleName): Module
-    {
-        if (!$this->hasModule($moduleName)) {
-            $this->throwMissingModuleExceptionWithSuggestion(self::class, $moduleName);
-        }
-
-        return $this->modules[$moduleName];
-    }
-
-    public function throwMissingModuleExceptionWithSuggestion(string $className, string $moduleName): void
-    {
-        $suggestedModuleNameInfo = $this->getModuleSuggestion($moduleName);
-        throw new ModuleException($className, "Module {$moduleName} couldn't be connected" . $suggestedModuleNameInfo);
-    }
-
-    protected function getModuleSuggestion(string $missingModuleName): string
-    {
-        $shortestLevenshteinDistance = null;
-        $suggestedModuleName = null;
-        foreach (array_keys($this->modules) as $moduleName) {
-            $levenshteinDistance = levenshtein($missingModuleName, $moduleName);
-            if ($shortestLevenshteinDistance === null || $levenshteinDistance <= $shortestLevenshteinDistance) {
-                $shortestLevenshteinDistance = $levenshteinDistance;
-                $suggestedModuleName = $moduleName;
+        foreach (array_diff_key($this->active, $this->dependencies) as $module) {
+            if (!$module instanceof ConflictsWithModule || !($conflict = $module->_conflicts())) {
+                continue;
+            }
+            $conflict = ltrim($conflict, '\\');
+            $class = class_exists($conflict) || interface_exists($conflict) ? $conflict : substr(self::MODULE_NAMESPACE, 1) . $conflict;
+            foreach (array_diff_key($this->active, $this->dependencies) as $other) {
+                if ($other !== $module && $other instanceof $class && !$this->isLimitedToParts($module) && !$this->isLimitedToParts($other)) {
+                    throw new ModuleConflictException($module, $other);
+                }
             }
         }
-
-        if ($suggestedModuleName !== null && $shortestLevenshteinDistance <= self::MAXIMUM_LEVENSHTEIN_DISTANCE) {
-            return " (did you mean '{$suggestedModuleName}'?)";
-        }
-
-        return '';
     }
 
-    /**
-     * Get the module for an action.
-     *
-     * @return Module|null
-     */
-    public function moduleForAction(string $action)
+    private function isLimitedToParts(Module $module): bool
     {
-        if (!isset($this->actions[$action])) {
-            return null;
-        }
-
-        return $this->modules[$this->actions[$action]];
+        $part = $this->settings($module->_getName())['part'] ?? [];
+        return $module instanceof PartedModule && !in_array(strtolower(is_array($part) ? (string) reset($part) : $part), ['', 'all'], true);
     }
 
-    /**
-     * Get all actions.
-     *
-     * @return array An array with actions as keys and module names as values.
-     */
+    /** @return array<string, string> */
+    private function actionsOf(Module $module, array|string $parts): array
+    {
+        $parts = array_map(strtolower(...), (array) $parts);
+        $parts = in_array('all', $parts, true) ? [] : $parts;
+        $class = $module::class;
+        $methods = [];
+        foreach (get_class_methods($class) as $method) {
+            if ($method[0] !== '_' && !in_array($method, $class::$excludeActions, true)) {
+                $methods[$method] = $method;
+            }
+        }
+        $includeInherited = $class::$includeInheritedActions || $class::$onlyActions;
+        if ($class::$onlyActions) {
+            $methods = array_intersect_key($methods, array_flip($class::$onlyActions));
+        }
+        if (!$includeInherited || $parts) {
+            $methods = array_filter($methods, static function (string $method) use ($class, $parts, $includeInherited): bool {
+                $reflection = new \ReflectionMethod($class, $method);
+                return ($includeInherited || $reflection->class === $class)
+                    && (!$parts || preg_match('~@part\s+(?:' . implode('|', array_map(preg_quote(...), $parts)) . ')\b~i', (string) $reflection->getDocComment()));
+            });
+        }
+        return $methods + ($parts ? array_intersect($class::$aliases, $methods) : $class::$aliases);
+    }
+
+    /** @return array<string, string> */
     public function getActions(): array
     {
         return $this->actions;
     }
 
-    /**
-     * Get all modules.
-     *
-     * @return array An array with module names as keys and modules as values.
-     */
+    /** @return Module|null */
+    public function moduleForAction(string $action): ?object
+    {
+        return $this->modules[$this->actions[$action] ?? ''] ?? null;
+    }
+
+    public function hasModule(string $name): bool
+    {
+        return $this->find($name) !== null;
+    }
+
+    public function getModule(string $name): Module
+    {
+        return $this->find($name) ?? throw new ModuleException(self::class, "Module $name couldn't be connected" . $this->suggest($name));
+    }
+
+    private function find(string $name): ?Module
+    {
+        $short = self::shortName($name);
+        $isUnknown = $name === "\\$short" && ($this->names[$short] ?? $name) === $short;
+        return $isUnknown ? null : $this->modules[$short] ?? null;
+    }
+
+    private function suggest(string $name): string
+    {
+        $distances = array_map(static fn(string $known) => levenshtein($name, $known), $names = array_keys($this->modules));
+        $closest = $distances ? min($distances) : PHP_INT_MAX;
+        return $closest <= 5 ? " (did you mean '{$names[array_search($closest, $distances, true)]}'?)" : ', is it enabled in the suite config?';
+    }
+
+    /** @return array<string, Module> */
     public function all(): array
     {
         return $this->modules;
     }
 
-    /**
-     * Mock a module in this ModuleContainer.
-     */
-    public function mock(string $moduleName, object $mock): void
+    public function mock(string $name, object $module): void
     {
-        $this->modules[$moduleName] = $mock;
-    }
-
-    /**
-     * Inject the dependencies of a module.
-     *
-     * @throws ModuleException
-     * @throws ModuleRequireException
-     */
-    private function injectModuleDependencies(string $moduleName, DependsOnModule $module): void
-    {
-        $this->checkForMissingDependencies($moduleName, $module);
-
-        if (!method_exists($module, '_inject')) {
-            throw new ModuleException($module, 'Module requires method _inject to be defined to accept dependencies');
-        }
-
-        $dependencies = array_map(fn($dependency): ?object => $this->create($dependency, false), $this->getConfiguredDependencies($moduleName));
-
-        call_user_func_array([$module, '_inject'], $dependencies);
-    }
-
-    /**
-     * Check for missing dependencies.
-     *
-     * @throws ModuleException|ModuleRequireException
-     */
-    private function checkForMissingDependencies(string $moduleName, DependsOnModule $module): void
-    {
-        $dependencies = $this->getModuleDependencies($module);
-        $configuredDependenciesCount = count($this->getConfiguredDependencies($moduleName));
-
-        if ($configuredDependenciesCount < count($dependencies)) {
-            $missingDependency = array_keys($dependencies)[$configuredDependenciesCount];
-
-            $message = sprintf(
-                "\nThis module depends on %s\n\n\n%s",
-                $missingDependency,
-                $this->getErrorMessageForDependency($module, $missingDependency)
-            );
-
-            throw new ModuleRequireException($moduleName, $message);
-        }
-    }
-
-    /**
-     * Get the dependencies of a module.
-     *
-     * @throws ModuleException
-     */
-    private function getModuleDependencies(DependsOnModule $module): array
-    {
-        $depends = $module->_depends();
-
-        if ($depends === []) {
-            return [];
-        }
-
-        if (!is_array($depends)) {
-            $message = sprintf("Method _depends of module '%s' must return an array", $module::class);
-            throw new ModuleException($module, $message);
-        }
-
-        return $depends;
-    }
-
-    /**
-     * Get the configured dependencies for a module.
-     */
-    private function getConfiguredDependencies(string $moduleName): array
-    {
-        $config = $this->getModuleConfig($moduleName);
-
-        if (!isset($config['depends'])) {
-            return [];
-        }
-
-        return is_array($config['depends']) ? $config['depends'] : [$config['depends']];
-    }
-
-    /**
-     * Get the error message for a module dependency that is missing.
-     */
-    private function getErrorMessageForDependency(DependsOnModule $module, string $missingDependency): string
-    {
-        $depends = $module->_depends();
-
-        return $depends[$missingDependency];
-    }
-
-    /**
-     * Get the configuration for a module.
-     *
-     * A module with name $moduleName can be configured at two paths in a configuration file:
-     * - modules.config.$moduleName
-     * - modules.enabled.$moduleName
-     *
-     * This method checks both locations for configuration. If there is configuration at both locations
-     * this method merges them, where the configuration at modules.enabled.$moduleName takes precedence
-     * over modules.config.$moduleName if the same parameters are configured at both locations.
-     */
-    private function getModuleConfig(string $moduleName): array
-    {
-        $config = $this->config['modules']['config'][$moduleName] ?? [];
-
-        if (!isset($this->config['modules']['enabled'])) {
-            return $config;
-        }
-
-        if (!is_array($this->config['modules']['enabled'])) {
-            return $config;
-        }
-
-        foreach ($this->config['modules']['enabled'] as $enabledModuleConfig) {
-            if (!is_array($enabledModuleConfig)) {
-                continue;
-            }
-
-            $enabledModuleName = key($enabledModuleConfig);
-            if ($enabledModuleName === $moduleName) {
-                $moduleConfig = reset($enabledModuleConfig);
-                if (!is_array($moduleConfig)) {
-                    return $config;
-                }
-                return Configuration::mergeConfigs($moduleConfig, $config);
-            }
-        }
-
-        return $config;
-    }
-
-    /**
-     * Check if there are conflicting modules in this ModuleContainer.
-     *
-     * @throws ModuleConflictException
-     */
-    public function validateConflicts(): void
-    {
-        $canConflict = [];
-        foreach ($this->modules as $moduleName => $module) {
-            $parted = $module instanceof PartedModule && $module->_getConfig('part');
-
-            if ($this->active[$moduleName] && !$parted) {
-                $canConflict[] = $module;
-            }
-        }
-
-        foreach ($canConflict as $module) {
-            foreach ($canConflict as $otherModule) {
-                $this->validateConflict($module, $otherModule);
-            }
-        }
-    }
-
-    /**
-     * Check if the modules passed as arguments to this method conflict with each other.
-     *
-     * @throws ModuleConflictException
-     */
-    private function validateConflict(Module $module, Module $otherModule): void
-    {
-        if ($module === $otherModule || !$module instanceof ConflictsWithModule) {
-            return;
-        }
-
-        $conflicts = $this->normalizeConflictSpecification($module->_conflicts());
-        if ($otherModule instanceof $conflicts) {
-            throw new ModuleConflictException($module, $otherModule);
-        }
-    }
-
-    /**
-     * Normalize the return value of ConflictsWithModule::_conflicts() to a class name.
-     * This is necessary because it can return a module name instead of the name of a class or interface.
-     *
-     * @return class-string|Module|string
-     */
-    private function normalizeConflictSpecification(string $conflicts): string|Module
-    {
-        if (interface_exists($conflicts) || class_exists($conflicts)) {
-            return $conflicts;
-        }
-
-        if ($this->hasModule($conflicts)) {
-            return $this->getModule($conflicts);
-        }
-
-        return $conflicts;
+        $this->modules[self::shortName($name)] = $module;
     }
 }

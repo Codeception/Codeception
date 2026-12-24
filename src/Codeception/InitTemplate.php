@@ -6,17 +6,16 @@ namespace Codeception;
 
 use Codeception\Command\Shared\FileSystemTrait;
 use Codeception\Command\Shared\StyleTrait;
-use Codeception\Lib\Generator\Actor;
-use Codeception\Lib\Generator\Actions;
-use Codeception\Lib\Generator\Helper;
+use Codeception\Exception\ConfigurationException;
+use Codeception\Internal\ActorGenerator;
 use Codeception\Lib\ModuleContainer;
-use Exception;
 use Symfony\Component\Console\Helper\QuestionHelper;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\ChoiceQuestion;
 use Symfony\Component\Console\Question\ConfirmationQuestion;
 use Symfony\Component\Console\Question\Question;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 
 /**
  * Codeception templates allow creating a customized setup and configuration for your project.
@@ -42,22 +41,20 @@ abstract class InitTemplate
     use FileSystemTrait;
     use StyleTrait;
 
-    /**
-     * @var string
-     */
-    public const GIT_IGNORE = '.gitignore';
+    protected string $namespace = 'Tests';
 
-    protected string $namespace        = 'Tests';
-    protected string $actorSuffix      = 'Tester';
     protected string $supportNamespace = 'Support';
-    protected string $workDir          = '.';
 
-    protected OutputInterface $output;
+    protected string $actorSuffix = 'Tester';
 
-    public function __construct(protected InputInterface $input, OutputInterface $output)
+    protected string $workDir = '.';
+
+    public function __construct(protected InputInterface $input, protected OutputInterface $output)
     {
         $this->addStyles($output);
-        $this->output = $output;
+        if ($input->hasOption('namespace') && $input->getOption('namespace') !== null) {
+            $this->namespace = trim($input->getOption('namespace'), '\\');
+        }
     }
 
     /**
@@ -66,7 +63,7 @@ abstract class InitTemplate
     public function initDir(string $workDir): void
     {
         $this->checkInstalled($workDir);
-        $this->sayInfo("Initializing Codeception in {$workDir}");
+        $this->sayInfo("Initializing Codeception in $workDir");
         $this->createDirectoryFor($workDir);
         chdir($workDir);
         $this->workDir = $workDir;
@@ -94,26 +91,15 @@ abstract class InitTemplate
      *
      * @return mixed|string
      */
-    protected function ask(string $question, string|bool|array|null $answer = null): mixed
+    protected function ask(string $question, array|string|bool|null $answer = null): mixed
     {
-        $question = '? ' . $question;
-        $dialog   = new QuestionHelper();
-
-        if (is_array($answer)) {
-            $question .= ' <info>(' . $answer[0] . ')</info> ';
-            return $dialog->ask($this->input, $this->output, new ChoiceQuestion($question, $answer, 0));
-        }
-
-        if (is_bool($answer)) {
-            $question .= ' (y/n) ';
-            return $dialog->ask($this->input, $this->output, new ConfirmationQuestion($question, $answer));
-        }
-
-        if (is_string($answer)) {
-            $question .= " <info>({$answer})</info>";
-        }
-
-        return $dialog->ask($this->input, $this->output, new Question("{$question} ", $answer));
+        $question = "? $question";
+        $prompt = match (true) {
+            is_array($answer) => new ChoiceQuestion("$question <info>($answer[0])</info> ", $answer, 0),
+            is_bool($answer) => new ConfirmationQuestion("$question <info>(" . ($answer ? 'Y/n' : 'y/N') . ')</info> ', $answer),
+            default => new Question($question . ($answer === null ? ' ' : " <info>($answer)</info> "), $answer),
+        };
+        return new QuestionHelper()->ask($this->input, $this->output, $prompt);
     }
 
     /**
@@ -134,7 +120,7 @@ abstract class InitTemplate
      */
     protected function saySuccess(string $message): void
     {
-        $this->say("<notice> {$message} </notice>");
+        $this->say("<success> $message </success>");
     }
 
     /**
@@ -142,7 +128,7 @@ abstract class InitTemplate
      */
     protected function sayError(string $message): void
     {
-        $this->say("<error> {$message} </error>");
+        $this->say("<error> $message </error>");
     }
 
     /**
@@ -150,7 +136,7 @@ abstract class InitTemplate
      */
     protected function sayWarning(string $message): void
     {
-        $this->say("<warning> {$message} </warning>");
+        $this->say("<warning> $message </warning>");
     }
 
     /**
@@ -158,7 +144,7 @@ abstract class InitTemplate
      */
     protected function sayInfo(string $message): void
     {
-        $this->say("<debug> {$message}</debug>");
+        $this->say("<info>$message</info>");
     }
 
     /**
@@ -166,13 +152,15 @@ abstract class InitTemplate
      */
     protected function createHelper(string $name, string $directory, array $settings = []): void
     {
-        $dir  = $directory . DIRECTORY_SEPARATOR . 'Helper';
-        $file = $this->createDirectoryFor($dir, "{$name}.php") . "{$name}.php";
-
-        $gen = new Helper($settings, $name);
-        $this->createFile($file, $gen->produce());
+        $namespace = implode('\\', array_filter([
+            trim($settings['namespace'] ?? $this->namespace, '\\'),
+            trim($settings['support_namespace'] ?? (isset($settings['namespace']) ? '' : $this->supportNamespace), '\\'),
+            'Helper',
+        ]));
+        $file = "$directory/Helper/$name.php";
+        $this->createFile($file, "<?php\n\ndeclare(strict_types=1);\n\nnamespace $namespace;\n\n// Public methods declared in a helper are available as actions of the actor\n\nclass $name extends \\Codeception\\Module\n{\n}\n");
         require_once $file;
-        $this->sayInfo("{$name} helper has been created in {$dir}");
+        $this->sayInfo("$name helper has been created in $directory/Helper");
     }
 
     /**
@@ -180,135 +168,75 @@ abstract class InitTemplate
      */
     protected function createEmptyDirectory(string $dir): void
     {
-        $this->createDirectoryFor($dir);
-        $this->createFile($dir . DIRECTORY_SEPARATOR . '.gitkeep', '');
+        $this->createFile("$dir/.gitkeep", '');
     }
 
     protected function gitIgnore(string $path): void
     {
-        file_put_contents(
-            $path . DIRECTORY_SEPARATOR . self::GIT_IGNORE,
-            "*\n!" . self::GIT_IGNORE . "\n"
-        );
+        $this->createFile("$path/.gitignore", "*\n!.gitignore\n");
     }
 
     protected function checkInstalled(string $dir = '.'): void
     {
-        if (file_exists("{$dir}/codeception.yml") || file_exists("{$dir}/codeception.dist.yml")) {
-            throw new Exception('Codeception is already installed in this directory');
+        if (is_file("$dir/codeception.yml") || is_file("$dir/codeception.dist.yml")) {
+            throw new ConfigurationException("Codeception is already installed in $dir");
         }
     }
 
     /**
      * Create an Actor class and generate actions for it.
+     *
      * Requires a suite config as array in 3rd parameter.
+     *
      * @param array<string,mixed> $suiteConfig
      */
     protected function createActor(string $name, string $directory, array $suiteConfig): void
     {
-        $file  = $this->createDirectoryFor($directory, $name) . $this->getShortClassName($name) . '.php';
-        $suiteConfig['namespace'] = $this->namespace;
-
-        $config     = Configuration::mergeConfigs(Configuration::$defaultSuiteSettings, $suiteConfig);
-        $actorGen   = new Actor($config);
-        $this->createFile($file, $actorGen->produce());
-        $this->sayInfo("{$name} actor has been created in {$directory}");
-
-        $actionsGen = new Actions($config);
-        $generated  = $directory . DIRECTORY_SEPARATOR . '_generated';
-        $this->createDirectoryFor($generated, 'Actions.php');
-        $this->createFile(
-            $generated . DIRECTORY_SEPARATOR . $actorGen->getActorName() . 'Actions.php',
-            $actionsGen->produce()
-        );
-        $this->sayInfo('Actions have been loaded');
+        $settings = $suiteConfig + ['name' => $name, 'path' => $directory, 'namespace' => $this->namespace, 'modules' => []];
+        $settings['actor'] = ltrim(ActorGenerator::supportNamespace($settings) . "\\$name", '\\');
+        $manager = new SuiteManager(new EventDispatcher(), $name, $settings);
+        try {
+            $manager->createModules();
+        } catch (ConfigurationException $e) {
+            $this->say("<notice>{$e->getMessage()}</notice>");
+        }
+        $generator = new ActorGenerator($settings, $manager->getModuleContainer());
+        $this->createFile("$directory/{$generator->actionsFile()}", $generator->actionsCode(), true);
+        if ($this->createFile("$directory/$name.php", $generator->actorCode())) {
+            $this->say("<info>Created</info> $directory/$name.php");
+        }
     }
 
     protected function addModulesToComposer(array $modules): ?int
     {
-        $packages = ModuleContainer::$packages;
-
-        if (!file_exists('composer.json')) {
-            $this->say('');
-            $this->sayWarning('Can\'t locate composer.json, please add following packages into "require-dev" section of composer.json:');
-            $this->say('');
-            foreach (array_unique($modules) as $module) {
-                if (!isset($packages[$module])) {
-                    continue;
-                }
-                $package = $packages[$module];
-                $this->say(sprintf('"%s": "%s"', $package, '*'));
-            }
-            $this->say('');
+        $packages = array_filter(ModuleContainer::$packages, static fn(string $module) => in_array($module, $modules, true) && !class_exists("Codeception\\Module\\$module"), ARRAY_FILTER_USE_KEY);
+        if (!$packages) {
+            return 0;
+        }
+        $command = 'composer require --dev ' . implode(' ', $packages);
+        if (!is_file('composer.json') || !$this->input->isInteractive() || !$this->ask("Some modules aren't installed yet. Run `$command`?", true)) {
+            $this->say("\nThe suites use modules that aren't installed yet, add them with:\n\n  $command");
             return null;
         }
-
-        $composer = json_decode(
-            file_get_contents('composer.json'),
-            true,
-            512,
-            JSON_THROW_ON_ERROR
-        );
-
-        if (!is_array($composer)) {
-            throw new Exception("Invalid composer.json file. JSON can't be decoded");
+        passthru($command, $exitCode);
+        if ($exitCode !== 0) {
+            $this->sayWarning("Composer couldn't install the modules. Releases that only accept Codeception 5 need an alias:");
+            $this->say('  composer require --dev "codeception/codeception:' . Codecept::VERSION . ' as 5.4.0"');
+            return null;
         }
-
-        $section = null;
-        if (!empty($composer['require']['codeception/codeception'])) {
-            $section = 'require';
-        }
-        if (!empty($composer['require-dev']['codeception/codeception'])) {
-            $section = 'require-dev';
-        }
-        if ($section === null) {
-            $section = 'require';
-        }
-
-        $added = 0;
-        foreach (array_unique($modules) as $module) {
-            if (!isset($packages[$module])) {
-                continue;
-            }
-            $pkg = $packages[$module];
-            if (isset($composer[$section][$pkg])) {
-                continue;
-            }
-            $this->sayInfo("Adding {$pkg} for {$module} to composer.json");
-            $composer[$section][$pkg] = '*';
-            ++$added;
-        }
-
-        file_put_contents(
-            'composer.json',
-            json_encode($composer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)
-        );
-
-        if ($added !== 0) {
-            $this->say("{$added} new packages added to {$section}");
-            if ($this->ask('composer.json updated. Do you want to run "composer update"?', true)) {
-                $this->sayInfo('Running composer update');
-                exec('composer update', $out, $status);
-                if ($status !== 0) {
-                    $this->sayInfo('Composer installation failed. Please check composer.json and try to run "composer update" manually');
-                    return null;
-                }
-                $vendor = $composer['config']['vendor_dir'] ?? 'vendor';
-                $this->updateComposerClassMap($vendor);
-            }
-        }
-
-        return $added;
+        $composer = json_decode(file_get_contents('composer.json'), true);
+        $this->updateComposerClassMap($composer['config']['vendor-dir'] ?? 'vendor');
+        return count($packages);
     }
 
     private function updateComposerClassMap(string $vendorDir = 'vendor'): void
     {
-        $loader = require $vendorDir . '/autoload.php';
-        $loader->addClassMap(require $vendorDir . '/composer/autoload_classmap.php');
-
-        $map = require $vendorDir . '/composer/autoload_psr4.php';
-        foreach ($map as $namespace => $paths) {
-            $loader->setPsr4($namespace, $paths);
+        $loader = \Composer\Autoload\ClassLoader::getRegisteredLoaders()[realpath($vendorDir)] ?? null;
+        if ($loader) {
+            $loader->addClassMap(require "$vendorDir/composer/autoload_classmap.php");
+            foreach (require "$vendorDir/composer/autoload_psr4.php" as $prefix => $directories) {
+                $loader->setPsr4($prefix, $directories);
+            }
         }
     }
 }

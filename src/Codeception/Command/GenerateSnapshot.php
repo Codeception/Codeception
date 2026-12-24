@@ -4,15 +4,7 @@ declare(strict_types=1);
 
 namespace Codeception\Command;
 
-use Codeception\Configuration;
-use Codeception\Lib\Generator\Snapshot as SnapshotGenerator;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputArgument;
-use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Output\OutputInterface;
-
-use function ucfirst;
+use Codeception\Internal\Generator;
 
 /**
  * Generates Snapshot.
@@ -23,54 +15,29 @@ use function ucfirst;
  * * `codecept g:snapshot Products`
  * * `codecept g:snapshot Acceptance UserEmails`
  */
-#[AsCommand(
-    name: 'generate:snapshot',
-    description: 'Generates empty Snapshot class'
-)]
-class GenerateSnapshot extends Command
+class GenerateSnapshot extends Generator
 {
-    use Shared\FileSystemTrait;
-    use Shared\ConfigTrait;
+    protected const array ARGUMENTS = ['suite' => self::REQUIRED, 'snapshot' => self::OPTIONAL];
 
-    protected function configure(): void
+    protected function generate(string $suite, ?string $name): void
     {
-        $this
-            ->addArgument('suite', InputArgument::REQUIRED, 'Suite name or snapshot name')
-            ->addArgument('snapshot', InputArgument::OPTIONAL, 'Name of snapshot');
-    }
+        [$suite, $name] = $name === null ? [null, $suite] : [$suite, $name];
+        [$file, $namespace, $class] = $this->supportTarget('Snapshot', $name, $suite);
+        $constructor = $this->actorConstructor($suite);
+        $this->write($file, <<<PHP
+            <?php
 
-    protected function execute(InputInterface $input, OutputInterface $output): int
-    {
-        $suite = (string)$input->getArgument('suite');
-        $class = $input->getArgument('snapshot');
+            declare(strict_types=1);
+            $namespace
+            class $class extends \\Codeception\\Snapshot
+            {{$constructor}
+                protected function fetchData(): array|string|false
+                {
+                    // return the data to be compared with the one of the first run
+                    return [];
+                }
+            }
 
-        if (!$class) {
-            $class = $suite;
-            $suite = '';
-        }
-
-        $conf = $suite
-            ? $this->getSuiteConfig($suite)
-            : $this->getGlobalConfig();
-
-        if ($suite) {
-            $suite = DIRECTORY_SEPARATOR . ucfirst($suite);
-        }
-
-        $path = $this->createDirectoryFor(Configuration::supportDir() . 'Snapshot' . $suite, $class);
-
-        $filename = $path . $this->getShortClassName($class) . '.php';
-
-        $output->writeln($filename);
-
-        $snapshot = new SnapshotGenerator($conf, ucfirst($suite) . '\\' . $class);
-        $res = $this->createFile($filename, $snapshot->produce());
-
-        if (!$res) {
-            $output->writeln("<error>Snapshot {$filename} already exists</error>");
-            return Command::FAILURE;
-        }
-        $output->writeln("<info>Snapshot was created in {$filename}</info>");
-        return Command::SUCCESS;
+            PHP, 'Snapshot');
     }
 }

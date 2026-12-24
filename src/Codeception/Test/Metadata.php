@@ -5,89 +5,33 @@ declare(strict_types=1);
 namespace Codeception\Test;
 
 use Codeception\Exception\InjectionException;
-use Codeception\Util\Annotation;
-
-use function array_merge;
-use function array_merge_recursive;
-use function array_unique;
 
 class Metadata
 {
-    protected ?string $name = null;
-    protected ?string $filename = null;
-    protected string $feature = '';
-    protected int|string|null $index = null;
+    private string $name = '';
 
-    protected array $params = [
-        'env'        => [],
-        'group'      => [],
-        'depends'    => [],
-        'skip'       => null,
-        'incomplete' => null,
-    ];
+    private string $filename = '';
 
-    protected array $current  = [];
-    protected array $services = [];
-    protected array $reports  = [];
+    private string $feature = '';
 
-    /** @var string[] */
-    private array $beforeClassMethods = [];
+    private int|string|null $index = null;
 
-    /** @var string[] */
-    private array $afterClassMethods  = [];
+    /** @var array<string, list<mixed>> */
+    private array $params = [];
 
-    public function getEnv(): array
-    {
-        return $this->params['env'];
-    }
+    private array $current = [];
 
-    public function getGroups(): array
-    {
-        return array_unique($this->params['group']);
-    }
+    private array $services = [];
 
-    /** @param string[] $groups */
-    public function setGroups(array $groups): void
-    {
-        $this->params['group'] = array_merge($this->params['group'], $groups);
-    }
+    /** @var array<string, string> */
+    private array $reports = [];
 
-    public function getSkip(): ?string
-    {
-        return $this->params['skip'];
-    }
-
-    public function setSkip(string $skip): void
-    {
-        $this->params['skip'] = $skip;
-    }
-
-    public function getIncomplete(): ?string
-    {
-        return $this->params['incomplete'];
-    }
-
-    public function setIncomplete(string $incomplete): void
-    {
-        $this->params['incomplete'] = $incomplete;
-    }
-
-    public function getCurrent(?string $key = null): mixed
-    {
-        if ($key === null) {
-            return $this->current;
-        }
-        return $this->current[$key] ?? ($key === 'name' ? $this->getName() : null);
-    }
-
-    public function setCurrent(array $currents): void
-    {
-        $this->current = array_merge($this->current, $currents);
-    }
+    /** @var \Throwable[] */
+    private array $softFailures = [];
 
     public function getName(): string
     {
-        return $this->name ?? '';
+        return $this->name;
     }
 
     public function setName(string $name): void
@@ -97,33 +41,12 @@ class Metadata
 
     public function getFilename(): string
     {
-        return $this->filename ?: '';
+        return $this->filename;
     }
 
     public function setFilename(string $filename): void
     {
         $this->filename = $filename;
-    }
-
-    public function setIndex(int|string $index): void
-    {
-        $this->index = $index;
-    }
-
-    public function getIndex(): int|string|null
-    {
-        return $this->index;
-    }
-
-    /** @return string[] */
-    public function getDependencies(): array
-    {
-        return $this->params['depends'];
-    }
-
-    public function isBlocked(): bool
-    {
-        return $this->getSkip() !== null || $this->getIncomplete() !== null;
     }
 
     public function getFeature(): string
@@ -136,12 +59,86 @@ class Metadata
         $this->feature = $feature;
     }
 
-    public function getService(string $service): object
+    public function getIndex(): int|string|null
     {
-        if (!isset($this->services[$service])) {
-            throw new InjectionException("Service {$service} is not defined and can't be accessed from a test");
-        }
-        return $this->services[$service];
+        return $this->index;
+    }
+
+    public function setIndex(int|string|null $index): void
+    {
+        $this->index = $index;
+    }
+
+    public function getParam(?string $key = null): mixed
+    {
+        return $key === null ? $this->params : $this->params[strtolower($key)] ?? null;
+    }
+
+    /** @param array<string, list<mixed>> $params */
+    public function setParams(array $params): void
+    {
+        $this->params = array_merge_recursive($this->params, array_change_key_case($params));
+    }
+
+    public function getGroups(): array
+    {
+        return array_values(array_unique($this->params['group'] ?? []));
+    }
+
+    public function setGroups(array $groups): void
+    {
+        $this->params['group'] = array_values(array_unique([...$this->getGroups(), ...$groups]));
+    }
+
+    /** @return string[] */
+    public function getEnv(): array
+    {
+        return $this->params['env'] ?? [];
+    }
+
+    public function getDependencies(): array
+    {
+        return $this->params['depends'] ?? [];
+    }
+
+    public function getSkip(): ?string
+    {
+        return isset($this->params['skip']) ? (string) (end($this->params['skip']) ?: '') : null;
+    }
+
+    public function setSkip(string $reason): void
+    {
+        $this->params['skip'] = [$reason];
+    }
+
+    public function getIncomplete(): ?string
+    {
+        return isset($this->params['incomplete']) ? (string) (end($this->params['incomplete']) ?: '') : null;
+    }
+
+    public function setIncomplete(string $reason): void
+    {
+        $this->params['incomplete'] = [$reason];
+    }
+
+    public function isBlocked(): bool
+    {
+        return $this->getSkip() !== null || $this->getIncomplete() !== null;
+    }
+
+    public function getCurrent(?string $key = null): mixed
+    {
+        return $key === null ? $this->current : $this->current[$key] ?? ($key === 'name' ? $this->getName() : null);
+    }
+
+    public function setCurrent(array $current): void
+    {
+        $this->current = $current + $this->current;
+    }
+
+    public function getService(string $name, bool $required = true): ?object
+    {
+        return $this->services[$name] ?? ($required ? throw new InjectionException("Service $name is not defined and can't be accessed from a test") : null);
     }
 
     public function setServices(array $services): void
@@ -149,98 +146,29 @@ class Metadata
         $this->services = $services;
     }
 
+    public function addReport(string $type, string $report): void
+    {
+        $this->reports[$type] = $report;
+    }
+
     public function getReports(): array
     {
         return $this->reports;
     }
 
-    public function addReport(string $type, $report): void
+    public function addSoftFailure(\Throwable $failure): void
     {
-        $this->reports[$type] = $report;
+        $this->softFailures[] = $failure;
     }
 
-    /**
-     * Returns test params like: env, group, skip, incomplete, etc.
-     * Can return by annotation or return all if no key passed
-     */
-    public function getParam(?string $key = null): mixed
+    /** @return \Throwable[] */
+    public function getSoftFailures(): array
     {
-        return $key === null ? $this->params : ($this->params[$key] ?? null);
+        return $this->softFailures;
     }
 
-    public function setParamsFromAnnotations($annotations): void
+    public function __clone()
     {
-        $this->params = array_merge_recursive(
-            $this->params,
-            Annotation::fetchAllAnnotationsFromDocblock((string) $annotations)
-        );
-        $this->setSingularValueForSomeParams();
-    }
-
-    private function setSingularValueForSomeParams(): void
-    {
-        foreach (['skip', 'incomplete'] as $single) {
-            $value = $this->params[$single] ?? null;
-            if (is_array($value)) {
-                $this->params[$single] = $value[1] ?? $value[0] ?? '';
-            }
-        }
-    }
-
-    public function setParamsFromAttributes($attributes): void
-    {
-        $params = [];
-        foreach ($attributes as $attribute) {
-            $name      = lcfirst(str_replace('Codeception\\Attribute\\', '', (string) $attribute->getName()));
-            $arguments = $attribute->getArguments();
-
-            if ($attribute->isRepeated()) {
-                $params[$name][] = $arguments;
-            } else {
-                $params[$name] = $arguments;
-            }
-        }
-
-        $this->params = array_merge_recursive($this->params, $params);
-
-        foreach (['group', 'env', 'before', 'after', 'prepare'] as $single) {
-            if (isset($this->params[$single]) && is_array($this->params[$single])) {
-                $this->params[$single] = array_merge(
-                    ...array_map(static fn($a): array => (array) $a, $this->params[$single])
-                );
-            }
-        }
-
-        $this->setSingularValueForSomeParams();
-    }
-
-    /** @deprecated */
-    public function setParams(array $params): void
-    {
-        $this->params = array_merge_recursive($this->params, $params);
-    }
-
-    /** @param string[] $beforeClassMethods */
-    public function setBeforeClassMethods(array $beforeClassMethods): void
-    {
-        $this->beforeClassMethods = $beforeClassMethods;
-    }
-
-    /** @return string[] */
-    public function getBeforeClassMethods(): array
-    {
-        return $this->beforeClassMethods;
-    }
-
-    /** @param string[] $afterClassMethods */
-    public function setAfterClassMethods(array $afterClassMethods): void
-    {
-        $this->afterClassMethods = $afterClassMethods;
-    }
-
-    /** @return string[] */
-    public function getAfterClassMethods(): array
-    {
-        return $this->afterClassMethods;
+        $this->reports = $this->softFailures = [];
     }
 }

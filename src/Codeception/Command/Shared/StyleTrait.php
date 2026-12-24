@@ -11,9 +11,9 @@ trait StyleTrait
 {
     public function addStyles(OutputInterface $output): void
     {
-        $output->getFormatter()->setStyle('notice', new OutputFormatterStyle('white', 'green', ['bold']));
         $output->getFormatter()->setStyle('bold', new OutputFormatterStyle(null, null, ['bold']));
-        $output->getFormatter()->setStyle('warning', new OutputFormatterStyle(null, 'yellow', ['bold']));
-        $output->getFormatter()->setStyle('debug', new OutputFormatterStyle('cyan'));
+        foreach (['notice' => ['yellow', null], 'success' => ['black', 'green'], 'warning' => ['black', 'yellow'], 'error' => ['white', 'red'], 'ok' => ['green', null], 'debug' => ['cyan', null]] as $name => [$text, $background]) {
+            $output->getFormatter()->setStyle($name, new OutputFormatterStyle($text, $background));
+        }
     }
 }

@@ -6,208 +6,125 @@ namespace Codeception\Test;
 
 use Codeception\Example;
 use Codeception\Exception\ConfigurationException;
-use Codeception\Exception\UselessTestException;
-use Codeception\Lib\Console\Message;
-use Codeception\Lib\Di;
+use Codeception\Internal\Attributes;
 use Codeception\Lib\Parser;
-use Codeception\Step\Comment;
-use Codeception\Util\Annotation;
 use Codeception\Util\ReflectionHelper;
-use Exception;
-use LogicException;
-use PHPUnit\Framework\IncompleteTestError;
+use PHPUnit\Framework\IncompleteTest;
 use PHPUnit\Framework\SkippedTest;
-use PHPUnit\Metadata\Api\CodeCoverage;
-use PHPUnit\Metadata\Parser\Registry as MetadataRegistry;
-use PHPUnit\Runner\Version as PHPUnitVersion;
-use PHPUnit\Util\Test as TestUtil;
-use ReflectionMethod;
-use SebastianBergmann\CodeCoverage\Version as CodeCoverageVersion;
-use Throwable;
 
-use function array_slice;
-use function file;
-use function implode;
-use function is_callable;
-use function preg_replace;
-use function sprintf;
-use function strtolower;
-
-/**
- * Executes tests delivered in Cest format.
- *
- * Handles loading of Cest cases, executing specific methods, following the order from `#Before` and `#After` attributes.
- */
-class Cest extends Test implements
-    Interfaces\ScenarioDriven,
-    Interfaces\Reported,
-    Interfaces\Dependent,
-    Interfaces\StrictCoverage
+class Cest extends ScenarioTest
 {
-    use Feature\ScenarioLoader;
+    /** @var \Throwable[] */
+    public private(set) array $hookFailures = [];
 
-    protected Parser $parser;
-
-    protected object $testInstance;
-
-    protected string $testClass;
-
-    protected string $testMethod;
-
-    public function __construct(object $testInstance, string $methodName, string $fileName)
+    public function __construct(private object $testInstance, private readonly string $testMethod, string $file)
     {
-        $metadata = new Metadata();
-        $metadata->setName($methodName);
-        $metadata->setFilename($fileName);
-        $classAnnotations = Annotation::forClass($testInstance);
-        $metadata->setParamsFromAnnotations($classAnnotations->raw());
-        $metadata->setParamsFromAttributes($classAnnotations->attributes());
-        $methodAnnotations = Annotation::forMethod($testInstance, $methodName);
-        $metadata->setParamsFromAnnotations($methodAnnotations->raw());
-        $metadata->setParamsFromAttributes($methodAnnotations->attributes());
-        $this->setMetadata($metadata);
-        $this->testInstance = $testInstance;
-        $this->testClass    = $testInstance::class;
-        $this->testMethod   = $methodName;
-        $this->createScenario();
-        $this->parser = new Parser($this->getScenario(), $this->getMetadata());
-    }
-
-    public function __clone(): void
-    {
-        $this->scenario = clone $this->scenario;
+        $metadata = $this->getMetadata();
+        $metadata->setName($testMethod);
+        $metadata->setFilename($file);
+        $metadata->setFeature(self::humanize($testMethod));
+        $metadata->setParams(Attributes::ofMethod($testInstance::class, $testMethod));
     }
 
     public function preload(): void
     {
-        $this->scenario->setFeature($this->getSpecFromMethod());
-        $this->parser->parseFeature($this->getSourceCode());
-        $this->getDiService()->injectDependencies($this->testInstance);
-
-        if ($example = $this->getMetadata()->getCurrent('example')) {
-            $step = new Comment('', $example);
-            $this->scenario->setFeature(
-                $this->scenario->getFeature() . ' | ' . $step->getArgumentsAsString(100)
-            );
-        }
-    }
-
-    public function getSourceCode(): string
-    {
-        $method = new ReflectionMethod($this->testInstance, $this->testMethod);
-        $startLine = $method->getStartLine() - 1; // it's actually - 1, otherwise you wont get the function() block
-        $lines = file($method->getFileName());
-        return implode(
-            '',
-            array_slice($lines, $startLine, $method->getEndLine() - $startLine)
-        );
-    }
-
-    public function getSpecFromMethod(): string
-    {
-        $text = $this->testMethod;
-        $text = preg_replace('#([A-Z]+)([A-Z][a-z])#', '\\1 \\2', $text);
-        $text = preg_replace('#([a-z\d])([A-Z])#', '\\1 \\2', $text);
-        return strtolower($text);
+        new Parser($this->getScenario(), $this->getMetadata())->parseFeature($this->getSourceCode());
     }
 
     public function test(): void
     {
-        $actorClass = $this->getMetadata()->getCurrent('actor')
-            ?? throw new ConfigurationException(
-                'actor setting is missing in suite configuration. Replace `class_name` with `actor` in config to fix this'
-            );
+        $I = $this->createActor();
+        $failures = $this->attempt(function () use ($I): void {
+            $this->callHook('_before', $I);
+            $this->callWithHooks($this->testMethod, $I);
+            $this->callHook('_passed', $I);
+        });
+        if ($failures && !self::isBlocked($failures[0])) {
+            $failures = [...$failures, ...$this->attempt(fn() => $this->callHook('_failed', $I))];
+        }
+        $failures = [...$failures, ...$this->attempt(fn() => $this->callHook('_after', $I))];
+        $failure = array_find($failures, static fn(\Throwable $failure) => !self::isBlocked($failure)) ?? $failures[0] ?? null;
+        $this->hookFailures = array_values(array_filter($failures, static fn(\Throwable $other) => $other !== $failure && !self::isBlocked($other)));
+        $failure && throw $failure;
+    }
 
-        $di = $this->getDiService();
-        $di->set($this->getScenario());
-        $I  = $di->instantiate($actorClass);
-
+    /** @return \Throwable[] */
+    private function attempt(callable $code): array
+    {
         try {
-            $this->executeHook($I, 'before');
-            $this->executeBeforeMethods($this->testMethod, $I);
-            $this->executeTestMethod($I);
-            $this->executeAfterMethods($this->testMethod, $I);
-            $this->executeHook($I, 'passed');
-        } catch (IncompleteTestError | SkippedTest | UselessTestException $exception) {
-            // don't call failed hook
-            throw $exception;
-        } catch (Throwable $exception) {
-            $this->executeHook($I, 'failed');
-            throw $exception;
-        } finally {
-            $this->executeHook($I, 'after');
+            $code();
+            return [];
+        } catch (\Throwable $failure) {
+            return [$failure];
         }
     }
 
-    protected function executeHook($I, string $hook): void
+    private static function isBlocked(\Throwable $failure): bool
     {
-        if (is_callable([$this->testInstance, "_{$hook}"])) {
-            $this->invoke("_{$hook}", [$I, $this->scenario]);
+        return $failure instanceof SkippedTest || $failure instanceof IncompleteTest;
+    }
+
+    private function callHook(string $method, ?object $I): void
+    {
+        if (method_exists($this->testInstance, $method) && new \ReflectionMethod($this->testInstance, $method)->isPublic()) {
+            $this->call($method, $I);
         }
     }
 
-    protected function executeBeforeMethods(string $testMethod, $I): void
+    private function callWithHooks(string $method, ?object $I): void
     {
-        $methods = Annotation::forMethod($this->testClass, $testMethod)->fetchAll('before');
-        foreach ($methods as $method) {
-            $this->executeContextMethod(trim($method), $I);
+        $hooks = Attributes::ofMethod($this->testInstance::class, $method);
+        foreach ($hooks['before'] ?? [] as $hook) {
+            $this->callWithHooks($hook, $I);
+        }
+        $this->call($method, $I);
+        foreach ($hooks['after'] ?? [] as $hook) {
+            $this->callWithHooks($hook, $I);
         }
     }
 
-    protected function executeAfterMethods(string $testMethod, $I): void
+    public function prepare(): void
     {
-        $methods = Annotation::forMethod($this->testClass, $testMethod)->fetchAll('after');
-        foreach ($methods as $method) {
-            $this->executeContextMethod(trim($method), $I);
+        $this->createActor();
+        $this->getMetadata()->getService('di')->injectDependencies($this->testInstance);
+        foreach ($this->getMetadata()->getParam('prepare') ?? [] as $method) {
+            $this->call($method, null);
         }
     }
 
-    protected function executeContextMethod(string $context, $I): void
+    private function call(string $method, ?object $I): void
     {
-        if (method_exists($this->testInstance, $context)) {
-            $this->executeBeforeMethods($context, $I);
-            $this->invoke($context, [$I, $this->scenario]);
-            $this->executeAfterMethods($context, $I);
-            return;
+        $reflection = new \ReflectionMethod($this->testInstance, $method);
+        $di = $this->getMetadata()->getService('di');
+        $data = $this->getMetadata()->getCurrent('example');
+        $example = $data ? new Example($data) : null;
+        $example && $di->set($example);
+        $defaults = [];
+        foreach ($reflection->getParameters() as $i => $parameter) {
+            $type = $parameter->getType();
+            if ($type instanceof \ReflectionNamedType && !$type->isBuiltin()) {
+                if (is_a($type->getName(), \Codeception\Actor::class, true)) {
+                    $I || throw new ConfigurationException("$method() of {$this->getSignature()} needs an actor, but the configuration of its suite has none. Set `actor:` there");
+                    $defaults[$i] = $I instanceof ($type->getName()) ? $I : $this->createActor($type->getName());
+                }
+                continue;
+            }
+            $value = [$I, $this->getScenario(), $example][$i] ?? null;
+            if ($value) {
+                $defaults[$i] = $value;
+            }
         }
-        throw new LogicException(
-            "Method {$context} defined in annotation but does not exist in " . $this->testClass
-        );
+        $reflection->invokeArgs($this->testInstance, $di->resolve($reflection, $defaults));
     }
 
-    protected function invoke(string $methodName, array $context): void
+    public static function humanize(string $method): string
     {
-        foreach ($context as $class) {
-            $this->getDiService()->set($class);
-        }
-        $this->getDiService()->injectDependencies($this->testInstance, $methodName, $context);
+        return trim(mb_strtolower(preg_replace('~(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|_~', ' ', $method)));
     }
 
-    protected function executeTestMethod($I): void
+    protected function getImplementation(): array
     {
-        if (!method_exists($this->testInstance, $this->testMethod)) {
-            throw new Exception("Method {$this->testMethod} can't be found in tested class");
-        }
-
-        if ($example = $this->getMetadata()->getCurrent('example')) {
-            $this->invoke($this->testMethod, [$I, $this->scenario, new Example($example)]);
-        } else {
-            $this->invoke($this->testMethod, [$I, $this->scenario]);
-        }
-    }
-
-    public function toString(): string
-    {
-        return sprintf(
-            '%s: %s',
-            ReflectionHelper::getClassShortName($this->getTestInstance()),
-            Message::ucfirst($this->getFeature()),
-        );
-    }
-
-    public function getSignature(): string
-    {
-        return "{$this->testClass}:{$this->testMethod}";
+        return [$this->testInstance::class, $this->testMethod];
     }
 
     public function getTestInstance(): object
@@ -220,68 +137,23 @@ class Cest extends Test implements
         return $this->testMethod;
     }
 
-    public function getReportFields(): array
+    public function getSourceCode(): string
     {
-        return [
-            'name'    => $this->testMethod,
-            'class'   => $this->testClass,
-            'file'    => $this->getFileName(),
-            'feature' => $this->getFeature(),
-        ];
+        static $file = null, $lines = [];
+        $method = new \ReflectionMethod($this->testInstance, $this->testMethod);
+        if ($file !== $method->getFileName()) {
+            $lines = file($file = $method->getFileName());
+        }
+        return implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
     }
 
-    protected function getParser(): Parser
+    public function getSignature(): string
     {
-        return $this->parser;
+        return $this->testInstance::class . ":$this->testMethod";
     }
 
-    public function fetchDependencies(): array
+    public function toString(): string
     {
-        $names = [];
-        foreach ($this->getMetadata()->getDependencies() as $dependency) {
-            foreach ((array)$dependency as $required) {
-                if (!str_contains($required, ':') && method_exists($this->getTestInstance(), $required)) {
-                    $required = $this->testClass . ":{$required}";
-                }
-                $names[] = $required;
-            }
-        }
-        return $names;
-    }
-
-    public function getLinesToBeCovered(): array|bool
-    {
-        if (PHPUnitVersion::series() < 10) {
-            return TestUtil::getLinesToBeCovered($this->testClass, $this->testMethod);
-        }
-
-        $metadata = MetadataRegistry::parser()->forClassAndMethod($this->testClass, $this->testMethod);
-        if ($metadata->isCoversNothing()->isNotEmpty()) {
-            return false;
-        }
-
-        if (version_compare(CodeCoverageVersion::id(), '12', '>=')) {
-            return (new CodeCoverage())->coversTargets($this->testClass, $this->testMethod)->asArray();
-        }
-
-        return (new CodeCoverage())->linesToBeCovered($this->testClass, $this->testMethod);
-    }
-
-    public function getLinesToBeUsed(): array
-    {
-        if (PHPUnitVersion::series() < 10) {
-            return TestUtil::getLinesToBeUsed($this->testClass, $this->testMethod);
-        }
-
-        if (version_compare(CodeCoverageVersion::id(), '12', '>=')) {
-            return (new CodeCoverage())->usesTargets($this->testClass, $this->testMethod)->asArray();
-        }
-
-        return (new CodeCoverage())->linesToBeUsed($this->testClass, $this->testMethod);
-    }
-
-    private function getDiService(): Di
-    {
-        return $this->getMetadata()->getService('di');
+        return ReflectionHelper::getClassShortName($this->testInstance) . ': ' . ucfirst($this->getMetadata()->getFeature()) . Descriptor::exampleSuffix($this->getMetadata());
     }
 }

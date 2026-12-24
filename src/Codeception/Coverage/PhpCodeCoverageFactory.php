@@ -7,7 +7,7 @@ namespace Codeception\Coverage;
 use Codeception\Configuration;
 use SebastianBergmann\CodeCoverage\CodeCoverage;
 use SebastianBergmann\CodeCoverage\Driver\Selector;
-use SebastianBergmann\CodeCoverage\Filter as CodeCoverageFilter;
+use SebastianBergmann\CodeCoverage\Filter as PhpUnitFilter;
 
 class PhpCodeCoverageFactory
 {
@@ -15,18 +15,16 @@ class PhpCodeCoverageFactory
 
     public static function build(): CodeCoverage
     {
-        if (self::$instance instanceof CodeCoverage) {
-            return self::$instance;
-        }
+        return self::$instance ?? self::create(Configuration::config());
+    }
 
-        $coverageConfig = Configuration::config()['coverage'];
-        $pathCoverage = $coverageConfig['path_coverage'] ?? false;
-
-        $filter = new CodeCoverageFilter();
+    public static function create(array $config): CodeCoverage
+    {
+        $filter = new PhpUnitFilter();
         $selector = new Selector();
-        $driver = $pathCoverage ? $selector->forLineAndPathCoverage($filter) : $selector->forLineCoverage($filter);
-
-        return self::$instance = new CodeCoverage($driver, $filter);
+        $coverage = new CodeCoverage(($config['coverage']['path_coverage'] ?? false) ? $selector->forLineAndPathCoverage($filter) : $selector->forLineCoverage($filter), $filter);
+        Filter::setup($coverage)->whiteList($config);
+        return self::$instance = $coverage;
     }
 
     public static function clear(): void

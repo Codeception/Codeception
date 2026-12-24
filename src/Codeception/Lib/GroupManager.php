@@ -4,162 +4,116 @@ declare(strict_types=1);
 
 namespace Codeception\Lib;
 
-use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
+use Codeception\Internal\Attributes;
+use Codeception\Internal\Config\Projects;
+use Codeception\Internal\Files;
+use Codeception\Test\Descriptor;
 use Codeception\Test\Gherkin;
-use Codeception\Test\Test;
-use Codeception\Util\PathResolver;
-use Symfony\Component\Finder\Finder;
+use Codeception\TestInterface;
+use PHPUnit\Framework\SelfDescribing;
+use PHPUnit\Framework\TestCase;
 
-use function realpath;
-
-/**
- * Loads information for groups from external sources (config, filesystem)
- */
 class GroupManager
 {
-    protected array $testsInGroups = [];
+    /** @var array<string, list<string>> */
+    private array $patterns = [];
 
-    protected string $rootDir;
-
-    /** @param string[] $configuredGroups */
-    public function __construct(protected array $configuredGroups)
+    /** @param array<string, string|list<string>> $configuredGroups */
+    public function __construct(array $configuredGroups)
     {
-        $this->rootDir = Configuration::baseDir();
-        $this->loadGroupsByPattern();
-        $this->loadConfiguredGroupSettings();
-    }
-
-    /**
-     * proceeds group names with asterisk:
-     *
-     * ```
-     * "tests/_log/g_*" => [
-     *      "tests/_log/group_1",
-     *      "tests/_log/group_2",
-     *      "tests/_log/group_3",
-     * ]
-     * ```
-     */
-    protected function loadGroupsByPattern(): void
-    {
-        foreach ($this->configuredGroups as $group => $pattern) {
-            if (!str_contains($group, '*')) {
+        foreach ($configuredGroups as $group => $source) {
+            if (is_array($source)) {
+                foreach ($source as $path) {
+                    $this->add((string) $group, $path);
+                }
                 continue;
             }
-
-            $path = PathResolver::isPathAbsolute($pattern) ? dirname($pattern) : $this->rootDir . dirname($pattern);
-
-            $files = Finder::create()->files()
-                ->name(basename($pattern))
-                ->sortByName()
-                ->in($path);
-
-            foreach ($files as $file) {
-                $prefix = str_replace('*', '', $group);
-                $pathPrefix = str_replace('*', '', basename($pattern));
-                $groupName = $prefix . str_replace($pathPrefix, '', $file->getRelativePathname());
-                $this->configuredGroups[$groupName] = dirname($pattern) . DIRECTORY_SEPARATOR . $file->getRelativePathname();
+            if (!str_ends_with((string) $group, '*')) {
+                $this->addFile((string) $group, array_find(self::candidates($source), static fn(string $candidate) => is_file($candidate)) ?? codecept_absolute_path($source));
+                continue;
             }
-
-            unset($this->configuredGroups[$group]);
-        }
-    }
-
-    protected function loadConfiguredGroupSettings(): void
-    {
-        foreach ($this->configuredGroups as $group => $tests) {
-            $this->testsInGroups[$group] = [];
-            $testsArray = is_array($tests) ? $tests : $this->getTestsFromFile($tests);
-
-            foreach ($testsArray as $test) {
-                $file = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $test);
-                $this->testsInGroups[$group][] = $this->normalizeFilePath($file, $group);
+            $directories = self::directories($source);
+            array_any($directories, static fn(string $directory) => is_dir(dirname($directory . $source))) || str_contains(dirname($source), '*') || throw new ConfigurationException("Directory of the group files $source does not exist");
+            foreach (array_merge(...array_map(static fn(string $directory) => Files::matching($directory, $source), $directories)) as $file) {
+                $prefix = rtrim(basename($source), '*');
+                $name = rtrim((string) $group, '*') . substr(basename($file), strlen(strstr($prefix, '*', true) ?: $prefix));
+                isset($this->patterns[$name]) || $this->addFile($name, $file);
             }
         }
     }
 
-    private function getTestsFromFile(string $tests): array
+    /** @return string[] included projects may name files relative to the project that is run */
+    private static function directories(string $path): array
     {
-        $path = codecept_is_path_absolute($tests) ? $tests : $this->rootDir . $tests;
-        if (!is_file($path)) {
-            return [];
-        }
-
-        $testsArray = [];
-        $handle = fopen($path, 'r');
-        if ($handle) {
-            while (($test = fgets($handle, 4096)) !== false) {
-                // if the current line is blank then we need to move to the next line
-                // otherwise the current codeception directory becomes part of the group
-                // which causes every single test to run
-                if (trim($test) !== '') {
-                    $testsArray[] = trim($test);
-                }
-            }
-            fclose($handle);
-        }
-        return $testsArray;
+        return codecept_is_path_absolute($path) ? [''] : array_unique([codecept_root_dir(), Projects::$root, getcwd() . DIRECTORY_SEPARATOR]);
     }
 
-    private function normalizeFilePath(string $file, string $group): string
+    /** @return string[] */
+    private static function candidates(string $path): array
     {
-        $pathParts = explode(':', $file);
-        $isAbsolute = codecept_is_path_absolute($file);
-
-        if ($isAbsolute) {
-            if ($file[0] === '/' && count($pathParts) > 1) {
-                // Take segment before first :
-                $this->checkIfFileExists($pathParts[0], $group);
-                return sprintf('%s:%s', realpath($pathParts[0]), $pathParts[1]);
-            } elseif (count($pathParts) > 2) {
-                // On Windows take segment before second :
-                $fullPath = $pathParts[0] . ':' . $pathParts[1];
-                $this->checkIfFileExists($fullPath, $group);
-                return sprintf('%s:%s', realpath($fullPath), $pathParts[2]);
-            }
-
-            $this->checkIfFileExists($file, $group);
-            return realpath($file);
-        } elseif (!str_contains($file, ':')) {
-            $dirtyPath = $this->rootDir . $file;
-            $this->checkIfFileExists($dirtyPath, $group);
-            return realpath($dirtyPath);
-        }
-
-        $dirtyPath = $this->rootDir . $pathParts[0];
-        $this->checkIfFileExists($dirtyPath, $group);
-        return sprintf('%s:%s', realpath($dirtyPath), $pathParts[1]);
+        return array_map(static fn(string $directory) => $directory . $path, self::directories($path));
     }
 
-    private function checkIfFileExists(string $path, string $group): void
+    private function addFile(string $group, string $file): void
     {
-        if (!file_exists($path)) {
-            throw new ConfigurationException('GroupManager: File or directory ' . $path . ' set in ' . $group . ' group does not exist');
+        is_file($file) && !is_readable($file) && Notification::warning("File of the group $group isn't readable", $file);
+        foreach (is_readable($file) && is_file($file) ? file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [] as $line) {
+            trim($line) === '' || $this->add($group, trim($line));
         }
+        $this->patterns[$group] ??= [];
     }
 
-    public function groupsForTest(Test $test): array
+    private function add(string $group, string $path): void
     {
-        $filename = realpath($test->getFileName());
-        $testName = $test->getName();
-        $groups = $test->getMetadata()->getGroups();
-
-        foreach ($this->testsInGroups as $group => $tests) {
-            /** @var string[] $tests */
-            foreach ($tests as $testPattern) {
-                if ($filename == $testPattern || str_starts_with($filename . ':' . $testName, $testPattern)) {
-                    $groups[] = $group;
-                }
-                if (
-                    $test instanceof Gherkin
-                    && mb_strtolower($filename . ':' . $test->getMetadata()->getFeature()) === mb_strtolower($testPattern)
-                ) {
-                    $groups[] = $group;
-                }
+        [$file, $test] = self::split($path);
+        $path = preg_replace('~[/\\\\]+~', '/', $file) . strtr($test, '\\', '/');
+        foreach (self::candidates($path) as $candidate) {
+            [$file, $test] = self::split($candidate);
+            if ($real = realpath($candidate) ?: realpath($file)) {
+                $this->patterns[$group][] = strtr($real, '\\', '/') . (file_exists($candidate) ? '' : $test);
+                return;
             }
         }
+        throw new ConfigurationException("GroupManager: File or directory $path set in $group group does not exist");
+    }
 
-        return array_unique($groups);
+    /** @return array{string, string} the file, and the test in it with a colon in front */
+    private static function split(string $path): array
+    {
+        preg_match('~^(\w:[/\\\\].*?|.+?)(:.*)?$~s', $path, $match);
+        return [$match[1], $match[2] ?? ''];
+    }
+
+    /** @return array<string, string[]> */
+    public function toArray(): array
+    {
+        return array_filter($this->patterns);
+    }
+
+    /** @return string[] */
+    public function groupsForTest(\PHPUnit\Framework\Test $test): array
+    {
+        $groups = match (true) {
+            $test instanceof TestInterface => $test->getMetadata()->getGroups(),
+            $test instanceof TestCase => Attributes::ofMethod($test::class, $test->name())['group'] ?? [],
+            default => [],
+        };
+        if (!$this->patterns || !$test instanceof SelfDescribing) {
+            return $groups;
+        }
+        $given = codecept_absolute_path(Descriptor::getTestFileName($test));
+        $file = strtr(realpath($given) ?: $given, '\\', '/');
+        $name = $file . strtr(substr(codecept_absolute_path(Descriptor::getTestFullName($test)), strlen($given)), '\\', '/');
+        $metadata = $test instanceof TestInterface ? $test->getMetadata() : null;
+        $base = $metadata?->getIndex() === null ? $name : "$file:" . strtr($metadata->getName(), '\\', '/');
+        $matches = static fn(string $pattern) => $pattern === $file
+            || str_starts_with($file, rtrim($pattern, '/') . '/')
+            // methods and scenarios are matched by the beginning of their names, but data sets by the whole: #1 isn't #10
+            || str_starts_with($pattern, "$file:") && str_starts_with($base, $pattern)
+            || trim($pattern) === trim($name)
+            || $test instanceof Gherkin && mb_strtolower($pattern) === mb_strtolower($base);
+        $matching = array_filter($this->patterns, static fn(array $patterns) => array_any($patterns, $matches));
+        return array_values(array_unique([...$groups, ...array_map(strval(...), array_keys($matching))]));
     }
 }

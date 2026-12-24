@@ -4,18 +4,14 @@ declare(strict_types=1);
 
 namespace Codeception;
 
-use Closure;
-use Codeception\Lib\Actor\Shared\Comment;
-use Codeception\Lib\Actor\Shared\Pause;
 use Codeception\Step\Executor;
-use RuntimeException;
 
 abstract class Actor
 {
-    use Comment;
-    use Pause;
+    use Lib\Actor\Shared\Comment;
+    use Lib\Actor\Shared\Pause;
 
-    public function __construct(protected readonly Scenario $scenario)
+    public function __construct(protected Scenario $scenario)
     {
     }
 
@@ -24,14 +20,6 @@ abstract class Actor
         return $this->scenario;
     }
 
-    /**
-     * This method is used by Cept format to add description to test output
-     *
-     * It can be used by Cest format too.
-     * It doesn't do anything when called, but it is parsed by Parser before execution
-     *
-     * @see \Codeception\Lib\Parser::parseFeature
-     */
     public function wantTo(string $text): void
     {
     }
@@ -40,18 +28,14 @@ abstract class Actor
     {
     }
 
-    public function __call(string $method, array $arguments): mixed
+    public function execute(callable $callable): self
     {
-        throw new RuntimeException(sprintf('Call to undefined method %s::%s', static::class, $method));
+        $this->scenario->runStep(new Executor($callable(...)));
+        return $this;
     }
 
-    /**
-     * Lazy-execution given anonymous function
-     */
-    public function execute(Closure $callable): self
+    public function __call(string $method, array $arguments)
     {
-        $this->scenario->addStep(new Executor($callable, []));
-        $callable();
-        return $this;
+        throw new \RuntimeException("Call to undefined method " . static::class . "::$method, run `codecept build` after changing modules");
     }
 }

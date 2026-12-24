@@ -4,97 +4,92 @@ declare(strict_types=1);
 
 namespace Codeception\Test;
 
-use BackedEnum;
+use Codeception\Step;
 use Codeception\Test\Interfaces\Descriptive;
-use Codeception\Test\Interfaces\Plain;
 use Codeception\TestInterface;
 use PHPUnit\Framework\SelfDescribing;
-use UnitEnum;
+use PHPUnit\Framework\TestCase;
 
-use function codecept_relative_path;
-use function json_encode;
-use function method_exists;
-use function preg_replace;
-use function realpath;
-use function sha1;
-use function str_replace;
-use function strtolower;
-use function substr;
-use function ucfirst;
-
-class Descriptor
+final class Descriptor
 {
-    public static function getTestSignature(Descriptive $test): string
+    public static function getTestSignature(SelfDescribing $test): string
     {
-        return $test->getSignature();
-    }
-
-    public static function getTestSignatureUnique(SelfDescribing $testCase): string
-    {
-        $signature = self::getTestSignature($testCase);
-        if (method_exists($testCase, 'getScenario') && $env = $testCase->getScenario()?->current('env')) {
-            $signature .= ':' . $env;
-        }
-        if (method_exists($testCase, 'getMetadata') && $example = $testCase->getMetadata()->getCurrent('example')) {
-            $example = self::normalizeForJsonEncoding($example);
-            $encoded = json_encode($example, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
-            $signature .= ':' . substr(sha1($encoded), 0, 7);
-        }
-
-        return $signature;
-    }
-
-    public static function getTestAsString(SelfDescribing $testCase): string
-    {
-        return $testCase->toString();
-    }
-
-    public static function getTestCaseNameAsString(string $testCaseName): string
-    {
-        $text = $testCaseName;
-        $text = preg_replace('#([A-Z]+)([A-Z][a-z])#', '\\1 \\2', $text);
-        $text = preg_replace('#([a-z\d])([A-Z])#', '\\1 \\2', $text);
-        $text = preg_replace('#^test #i', '', $text);
-        $text = ucfirst(strtolower($text));
-
-        return str_replace(['::', 'with data set'], [':', '|'], $text);
-    }
-
-    public static function getTestFileName(Descriptive $test): string
-    {
-        return codecept_relative_path(realpath($test->getFileName()));
-    }
-
-    public static function getTestFullName(Plain|Descriptive $test): string
-    {
-        if ($test instanceof Plain) {
-            return self::getTestFileName($test);
-        }
-
-        return self::getTestFileName($test) . ':' .
-            preg_replace('#^(.*?):#', '', $test->getSignature());
-    }
-
-    public static function getTestDataSetIndex(SelfDescribing $testCase): string
-    {
-        if (!$testCase instanceof TestInterface) {
-            return '';
-        }
-        $index = $testCase->getMetadata()->getIndex();
-
         return match (true) {
-            is_int($index)   => ' with data set #' . $index,
-            $index !== null  => ' with data set "' . $index . '"',
-            default          => '',
+            $test instanceof Descriptive => $test->getSignature(),
+            $test instanceof TestCase => $test::class . ':' . $test->name(),
+            default => $test->toString(),
         };
     }
 
-    private static function normalizeForJsonEncoding(mixed $value): mixed
+    public static function getTestSignatureUnique(SelfDescribing $test): string
     {
+        $metadata = method_exists($test, 'getMetadata') ? $test->getMetadata() : null;
+        $suffix = '';
+        if ($metadata instanceof Metadata && $env = $metadata->getCurrent('env')) {
+            $suffix .= ":$env";
+        }
+        if ($example = $metadata?->getCurrent('example')) {
+            $suffix .= ':' . self::hash($example);
+        }
+        return self::getTestSignature($test) . $suffix;
+    }
+
+    private static function hash(array $example): string
+    {
+        array_walk_recursive($example, static function (&$value): void {
+            $value = $value instanceof \UnitEnum && !$value instanceof \BackedEnum ? $value->name : $value;
+        });
+        $json = json_encode($example);
+        if ($json === false) {
+            $json = json_encode($example, JSON_PARTIAL_OUTPUT_ON_ERROR) . serialize(array_map(static fn($value) => is_object($value) ? $value::class : $value, $example));
+        }
+        return substr(sha1($json), 0, 7);
+    }
+
+    public static function getTestAsString(SelfDescribing $test): string
+    {
+        return $test->toString();
+    }
+
+    public static function getTestFileName(SelfDescribing $test): string
+    {
+        $file = match (true) {
+            $test instanceof Descriptive => $test->getFileName(),
+            default => (string) new \ReflectionClass($test)->getFileName(),
+        };
+        return codecept_relative_path((string) realpath($file) ?: $file);
+    }
+
+    public static function getTestFullName(SelfDescribing $test): string
+    {
+        $name = match (true) {
+            $test instanceof Cept => '',
+            $test instanceof TestInterface => $test->getMetadata()->getName(),
+            $test instanceof TestCase => $test->name(),
+            default => '',
+        };
+        $index = $test instanceof TestInterface ? $test->getMetadata()->getIndex() : null;
+        return self::getTestFileName($test) . ($name === '' ? '' : ":$name") . match (true) {
+            $index === null => '',
+            is_int($index) => "#$index",
+            default => '@' . preg_replace('~\R~', '.', $index),
+        };
+    }
+
+    public static function getTestCaseNameAsString(string $name): string
+    {
+        return ucfirst(Cest::humanize(preg_replace('~^test_?(?=[A-Z_])~', '', $name)));
+    }
+
+    public static function exampleSuffix(Metadata $metadata): string
+    {
+        $index = $metadata->getIndex();
+        $example = $metadata->getCurrent('example');
         return match (true) {
-            is_array($value) => array_map(self::normalizeForJsonEncoding(...), $value),
-            $value instanceof UnitEnum && !($value instanceof BackedEnum) => $value->name,
-            default => $value,
+            $example !== null => ' | ' . mb_strimwidth(implode(',', array_map(Step::export(...), (array) $example)), 0, 80, '...'),
+            is_string($index) => " | \"$index\"",
+            $index !== null => " | #$index",
+            default => '',
         };
     }
 }

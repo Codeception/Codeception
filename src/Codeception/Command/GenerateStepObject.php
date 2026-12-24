@@ -4,18 +4,13 @@ declare(strict_types=1);
 
 namespace Codeception\Command;
 
-use Codeception\Configuration;
-use Codeception\Lib\Generator\StepObject as StepObjectGenerator;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
+use Codeception\Exception\ConfigurationException;
+use Codeception\Internal\ActorGenerator;
+use Codeception\Internal\Generator;
 use Symfony\Component\Console\Helper\QuestionHelper;
-use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\Question;
-
-use function ucfirst;
 
 /**
  * Generates StepObject class. You will be asked for steps you want to implement.
@@ -24,53 +19,38 @@ use function ucfirst;
  * * `codecept g:stepobject Acceptance UserSteps --silent` - skip action questions
  *
  */
-#[AsCommand(
-    name: 'generate:stepobject',
-    description: 'Generates empty StepObject class'
-)]
-class GenerateStepObject extends Command
+class GenerateStepObject extends Generator
 {
-    use Shared\FileSystemTrait;
-    use Shared\ConfigTrait;
+    protected const array ARGUMENTS = ['suite' => self::REQUIRED, 'step' => self::REQUIRED];
 
-    protected function configure(): void
+    protected const array OPTIONS = parent::OPTIONS + ['silent' => ['', self::FLAG, 'Skip questions about actions']];
+
+    /** @var string[] */
+    private array $actions = [];
+
+    protected function interact(InputInterface $input, OutputInterface $output): void
     {
-        $this
-            ->addArgument('suite', InputArgument::REQUIRED, 'Suite for StepObject')
-            ->addArgument('step', InputArgument::REQUIRED, 'StepObject name')
-            ->addOption('silent', '', InputOption::VALUE_NONE, 'Skip verification question');
+        $question = new Question('Add action to StepObject class (ENTER to exit): ');
+        while (!$input->getOption('silent') && ($action = new QuestionHelper()->ask($input, $output, $question)) !== null) {
+            preg_match('~^[a-z_]\w*$~i', $action) || throw new ConfigurationException("'$action' is not a valid name for a method");
+            $this->actions[] = $action;
+        }
     }
 
-    protected function execute(InputInterface $input, OutputInterface $output): int
+    protected function generate(string $suite, string $name): void
     {
-        $suite = (string)$input->getArgument('suite');
-        $step = $input->getArgument('step');
-        $config = $this->getSuiteConfig($suite);
-        $class = $this->getShortClassName($step);
-        $path = $this->createDirectoryFor(Configuration::supportDir() . 'Step' . DIRECTORY_SEPARATOR . ucfirst($suite), $step);
+        $actor = ActorGenerator::actorClass($this->getSuiteConfig($suite)) ?? throw new ConfigurationException("Suite $suite has no actor");
+        [$file, $namespace, $class] = $this->supportTarget('Step', $name, $suite);
+        $methods = implode("\n", array_map(static fn(string $action) => "    public function $action()\n    {\n        \$I = \$this;\n    }\n", $this->actions));
+        $this->write($file, <<<PHP
+            <?php
 
-        /** @var QuestionHelper $dialog */
-        $dialog = $this->getHelper('question');
-        $filename = $path . $class . '.php';
-        $stepObject = new StepObjectGenerator($config, ucfirst($suite) . '\\' . $step);
+            declare(strict_types=1);
+            $namespace
+            class $class extends \\$actor
+            {
+            $methods}
 
-        if (!$input->getOption('silent')) {
-            do {
-                $question = new Question('Add action to StepObject class (ENTER to exit): ', null);
-                $action = $dialog->ask($input, $output, $question);
-                if ($action) {
-                    $stepObject->createAction($action);
-                }
-            } while ($action);
-        }
-
-        $res = $this->createFile($filename, $stepObject->produce());
-
-        if (!$res) {
-            $output->writeln("<error>StepObject {$filename} already exists</error>");
-            return Command::FAILURE;
-        }
-        $output->writeln("<info>StepObject was created in {$filename}</info>");
-        return Command::SUCCESS;
+            PHP, 'StepObject');
     }
 }

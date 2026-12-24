@@ -4,19 +4,18 @@ declare(strict_types=1);
 
 namespace Codeception\Step;
 
-use Closure;
 use Codeception\Lib\ModuleContainer;
-use Codeception\Step as CodeceptionStep;
+use Codeception\Step;
 
-class Executor extends CodeceptionStep
+class Executor extends Step
 {
-    public function __construct(protected Closure $callable, array $arguments = [])
+    public function __construct(private readonly \Closure $callable)
     {
-        parent::__construct('execute callable function', $arguments);
+        parent::__construct('execute callable function');
     }
 
     public function run(?ModuleContainer $container = null)
     {
-        return ($this->callable)();
+        return $container instanceof \Codeception\Internal\DryModules ? null : ($this->callable)();
     }
 }
