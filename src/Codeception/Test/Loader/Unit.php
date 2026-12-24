@@ -6,9 +6,11 @@ namespace Codeception\Test\Loader;
 
 use Codeception\Exception\InvalidTestException;
 use Codeception\Internal\Attributes;
+use Codeception\Internal\PhpUnit;
 use Codeception\Lib\Parser;
 use Codeception\Test\DataProvider;
 use Codeception\Test\TestCaseWrapper;
+use PHPUnit\Framework\SkippedWithMessageException;
 use PHPUnit\Framework\TestCase;
 
 class Unit implements LoaderInterface
@@ -34,11 +36,11 @@ class Unit implements LoaderInterface
                 continue;
             }
             foreach ($reflection->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
-                if (!$this->isTest($method)) {
+                if (!self::isTest($method)) {
                     continue;
                 }
                 $params = Attributes::ofMethod($class, $method->name);
-                $sets = isset($params['example']) || isset($params['dataprovider']) ? DataProvider::getDataForMethod($method, $reflection) : null;
+                $sets = isset($params['example']) || isset($params['dataprovider']) ? self::dataFor($method, $reflection) : null;
                 // without data the test fails, as its arguments are missing
                 foreach ($sets ?: [null] as $name => $data) {
                     $case = new $class($method->name);
@@ -51,9 +53,19 @@ class Unit implements LoaderInterface
         }
     }
 
-    private function isTest(\ReflectionMethod $method): bool
+    private static function dataFor(\ReflectionMethod $method, \ReflectionClass $class): ?array
     {
-        return !$method->isStatic() && !$method->isAbstract() && (
+        try {
+            PhpUnit::skipUnlessRequirementsAreMet($class->name, $method->name);
+        } catch (SkippedWithMessageException) {
+            return null; // the test skips itself, but its data may not be available
+        }
+        return DataProvider::getDataForMethod($method, $class);
+    }
+
+    public static function isTest(\ReflectionMethod $method): bool
+    {
+        return $method->isPublic() && !$method->isStatic() && !$method->isAbstract() && (
             str_starts_with($method->name, 'test')
             || $method->getAttributes(\PHPUnit\Framework\Attributes\Test::class)
             || preg_match('~\*\h*@test\b~', (string) $method->getDocComment())

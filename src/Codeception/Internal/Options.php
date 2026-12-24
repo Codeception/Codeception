@@ -120,7 +120,7 @@ final readonly class Options
     public function toArray(array $settings): array
     {
         // extensions check these two with isset()
-        $input = array_diff_key($this->input, array_filter(['no-ansi' => !($this->input['no-ansi'] ?? false), 'no-interaction' => !($this->input['no-interaction'] ?? false)]));
+        $input = array_filter($this->input, static fn(mixed $value, string $name) => $value || !in_array($name, ['no-ansi', 'no-interaction'], true), ARRAY_FILTER_USE_BOTH);
         return [
             'groups' => $this->groups ?: null,
             'excludeGroups' => $this->skipGroups ?: null,
@@ -133,7 +133,8 @@ final readonly class Options
             'debug' => $settings['verbosity'] >= Output::VERBOSITY_VERY_VERBOSE,
             'interactive' => !($this->input['no-interaction'] ?? false),
             'ansi' => !($this->input['no-ansi'] ?? false),
-        ] + array_diff_key($this->reports, ['coverage' => 1]) + ['coverage' => array_key_exists('coverage', $this->reports)] + $settings + $input;
+            'coverage' => array_key_exists('coverage', $this->reports),
+        ] + $this->reports + $settings + $input;
     }
 
     public static function overrides(array $values): array

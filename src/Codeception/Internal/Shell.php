@@ -20,6 +20,7 @@ final class Shell
             'historyFile' => Configuration::outputDir() . '.pause.log',
             'historySize' => 1000,
             'updateCheck' => 'never',
+            'updateManualCheck' => 'never',
             // changes made by the code have to last
             'usePcntl' => false,
             'interactiveMode' => \Psy\Configuration::INTERACTIVE_MODE_FORCED,

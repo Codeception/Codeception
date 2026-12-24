@@ -77,6 +77,12 @@ final class ReportersTest extends UnitTestCase
         self::assertStringContainsString('Successful: 1. Failed: 2. Incomplete: 1. Skipped: 1. Useless: 1.', $this->printed);
     }
 
+    public function testPrintsNamesWithPercentSigns(): void
+    {
+        new ReportPrinter([], $this->console())->testSuccess(new TestEvent(self::cept('100% %s %d %%'), 0));
+        self::assertStringContainsString('ShopCept: 100% %s %d %%', $this->printed);
+    }
+
     public function testPrintsWhenThereIsNothing(): void
     {
         new ReportPrinter([], $this->console())->afterResult(new PrintResultEvent(new ResultAggregator()));
@@ -101,8 +107,12 @@ final class ReportersTest extends UnitTestCase
         foreach (['Success', 'Failed', 'Error', 'Skipped', 'Incomplete', 'Useless'] as $kind) {
             self::assertCount(2, $page->querySelectorAll("tr.scenario$kind"), $kind);
             self::assertSame('1', $page->querySelector("td.scenario{$kind}Value")->textContent);
+            self::assertSame(2, $page->querySelector("td.scenario{$kind}Value")->parentElement->childElementCount);
+            self::assertStringEndsWith(' 1', $page->querySelector("#toolbar-filter a[data-kind=scenario$kind]")->textContent);
             self::assertSame(in_array($kind, ['Failed', 'Error'], true), !$page->querySelector("tr.scenario$kind div[id]")->hasAttribute('hidden'), $kind);
         }
+        // reports are merged by these numbers
+        self::assertSame(['1', '2', '3', '4', '5', '6'], array_map(static fn($div) => substr($div->id, strlen('stepContainer')), iterator_to_array($page->querySelectorAll('.scenarioRow div[id^=stepContainer]'))));
         self::assertStringContainsString('<failure>', $page->querySelector('.scenarioFailed pre')->textContent);
         self::assertStringContainsString('report.html', $this->printed);
     }
@@ -119,6 +129,7 @@ final class ReportersTest extends UnitTestCase
             $scenario->addStep($step);
         }
         $step->setFailed(true);
+        $test->getMetadata()->addSoftFailure(new \Exception('soft'));
         $test->getMetadata()->addReport('html', "{$this->directory()}/deep/fail.html");
         $test->getMetadata()->addReport('png', "{$this->directory()}/fail.png");
         $test->getMetadata()->addReport('log', "{$this->directory()}/fail.log");
@@ -127,7 +138,7 @@ final class ReportersTest extends UnitTestCase
         $reporter->testError(new FailEvent($test, new \Exception('second')));
         $page = $this->page($reporter, new ResultAggregator());
         self::assertCount(2, $page->querySelectorAll('tr.scenarioRow'));
-        self::assertSame(['Exception: first', 'Exception: second'], array_map(static fn($pre) => strtok($pre->textContent, "\n"), iterator_to_array($page->querySelectorAll('pre'))));
+        self::assertSame(['Exception: soft', 'Exception: first', 'Exception: second'], array_map(static fn($pre) => strtok($pre->textContent, "\n"), iterator_to_array($page->querySelectorAll('pre'))));
         self::assertSame(['I am on page "/<a>"', 'LoginPage: sign in "davert"', 'I fill field', 'I click'], array_map(static fn($step) => trim($step->textContent), iterator_to_array($page->querySelectorAll('.stepName'))));
         self::assertCount(2, $page->querySelectorAll('.substeps .stepName'));
         self::assertSame('I click', trim($page->querySelector('.failedStep')->textContent));

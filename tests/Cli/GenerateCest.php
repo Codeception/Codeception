@@ -24,13 +24,14 @@ final class GenerateCest
     #[Examples(['g:test', 'Unit', 'App\User'], 'tests/Unit/App/UserTest.php', 'protected UnitTester $tester;')]
     #[Examples(['g:feature', 'Unit', 'shop/checkout'], 'tests/Unit/shop/checkout.feature', "Feature: checkout\n  In order to ...")]
     #[Examples(['g:env', 'firefox'], 'tests/_envs/firefox.yml', 'firefox')]
-    #[Examples(['g:suite', 'Api'], 'tests/Api.suite.yml', 'actor: ApiTester')]
+    #[Examples(['g:suite', 'api'], 'tests/Api.suite.yml', 'actor: ApiTester')]
     #[Examples(['g:suite', 'Integration', 'Code'], 'tests/Support/Code.php', 'class Code extends \Codeception\Actor')]
     #[Examples(['g:helper', 'My\Helper'], 'tests/Support/Helper/My/Helper.php', "namespace Tests\\Support\\Helper\\My;")]
     #[Examples(['generate:groupobject', 'Admin'], 'tests/Support/Group/Admin.php', "public static \$group = 'admin';")]
-    #[Examples(['g:group', 'Admin'], 'tests/Support/Group/Admin.php', 'extends \Codeception\GroupObject')]
+    #[Examples(['g:group', 'admin'], 'tests/Support/Group/Admin.php', 'extends \Codeception\GroupObject')]
     #[Examples(['g:page', 'Login'], 'tests/Support/Page/Login.php', "namespace Tests\\Support\\Page;")]
     #[Examples(['generate:pageobject', 'Acceptance', 'Login'], 'tests/Support/Page/Acceptance/Login.php', 'AcceptanceTester $I')]
+    #[Examples(['g:page', 'unit', 'User/View'], 'tests/Support/Page/Unit/User/View.php', 'protected $unitTester;')]
     #[Examples(['g:snapshot', 'Categories'], 'tests/Support/Snapshot/Categories.php', 'extends \Codeception\Snapshot')]
     #[Examples(['g:snapshot', 'Unit', 'Categories'], 'tests/Support/Snapshot/Unit/Categories.php', 'UnitTester $I')]
     #[Examples(['g:stepobject', 'Acceptance', 'Admin', '--silent'], 'tests/Support/Step/Acceptance/Admin.php', 'class Admin extends \Tests\Support\AcceptanceTester')]
@@ -77,8 +78,22 @@ final class GenerateCest
         $I->seeInOutput('OK (3 tests, 1 assertion)');
     }
 
+    public function generatesTestsWithoutAnActor(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit.suite.yml', '');
+        $I->runCodecept('g:test', 'Unit', 'User');
+        $I->seeSuccess();
+        $code = $I->grabProjectFile('tests/Unit/UserTest.php');
+        $I->assertStringContainsString("namespace Tests\\Unit;\n\nclass UserTest extends \\Codeception\\Test\\Unit", $code);
+        $I->assertStringNotContainsString('$tester', $code);
+        $I->runCodecept('g:page', 'Login');
+        $I->assertStringNotContainsString('__construct', $I->grabProjectFile('tests/Support/Page/Login.php'));
+    }
+
     public function rejectsBadNames(CliTester $I): void
     {
+        $I->runCodecept('g:cest', 'Unit', '<info>x');
+        $I->seeInOutput("'<info>x' is not a valid name");
         $I->runCodecept('g:cest', 'Unit');
         $I->seeFailure();
         $I->seeInOutput('Not enough arguments (missing: "class")');
@@ -129,8 +144,8 @@ final class GenerateCest
             class Odd extends \Codeception\Module implements Documented {
                 const LIMIT = 5;
                 public function documented() {}
-                public function haveMany(int|string|null $a, ?self $b = null, \Countable&\Traversable ...$rest): static { return $this; }
-                public function amStrict(string $text = "it's \$5\n", int $limit = self::LIMIT, array $list = ['a' => [1, null]], \RoundingMode $mode = \RoundingMode::HalfEven): never { throw new \Exception(); }
+                public function haveMany(int|string|null $a, ?self $b = NULL, \Countable&\Traversable ...$rest): static { return $this; }
+                public function amStrict(string $text = "it's \$5\n", int $limit = self::LIMIT, array $list = ['a' => [1, NULL]], \RoundingMode $mode = \RoundingMode::HalfEven): never { throw new \Exception(); }
                 public function seeChanged(array &$list): void { $list[] = 1; }
                 #[\Deprecated('soon')] public function grabNothing(#[\SensitiveParameter] mixed $secret): null { return null; }
                 /** @return iterable<string> */ public function dontSeeThings(): iterable { return []; }
@@ -166,5 +181,122 @@ final class GenerateCest
         $I->seeInOutput('app/tests/_support/ApiTester.php');
         $I->runCodecept('build', 'app', '-o', 'suites: Unit: actor: OtherTester');
         $I->seeInOutput('OtherTesterActions.php');
+    }
+
+    public function noticesChangesOfInheritedActions(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {actor: UnitTester, modules: {enabled: [Helper\Pings]}}}');
+        $trait = static fn(string $type) => $I->writeProjectFile('tests/_support/Helper/Ping.php', "<?php namespace Helper; trait Ping { public function ping($type \$value) { echo '[pinged]'; } }");
+        $I->writeProjectFile('tests/_support/Helper/Pings.php', '<?php namespace Helper; class Pings extends \Codeception\Module { use Ping; }');
+        $I->writeProjectFile('tests/Unit/PingCest.php', '<?php class PingCest { function a(UnitTester $I) { $I->ping("text"); } }');
+        $trait('int');
+        $I->runCodecept('run');
+        $I->seeInOutput('must be of type int');
+        $trait('string');
+        $I->runCodecept('run');
+        $I->seeInOutput('[pinged]');
+        $I->seeSuccess();
+    }
+
+    public function tellsThatActorsCannotBeWritten(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {actor: UnitTester}}');
+        $I->writeProjectFile('tests/_support/_generated', 'not a directory');
+        $I->runCodecept('build');
+        $I->seeFailure();
+        $I->seeInOutput("UnitTesterActions.php can't be written");
+    }
+
+    public function asksAgainAfterAnInvalidAction(CliTester $I): void
+    {
+        $I->willType('open', '2x', 'close', '');
+        $I->runCodecept('generate:stepobject', 'Unit', 'Door');
+        $I->seeInOutput("'2x' is not a valid name");
+        $code = $I->grabProjectFile('tests/Support/Step/Unit/Door.php');
+        $I->assertStringContainsString('function open(): void', $code);
+        $I->assertStringContainsString('function close(): void', $code);
+    }
+
+    public function rejectsNamesOfSuites(CliTester $I): void
+    {
+        $I->amInAProject('suites: {}');
+        $I->runCodecept('g:suite', 'invalid-dash-suite');
+        $I->seeFailure();
+        $I->seeInOutput('contains invalid characters');
+    }
+
+    public function createsTheDirectoryOfASuite(CliTester $I): void
+    {
+        $I->amInAProject('suites: {}');
+        $I->runCodecept('g:suite', 'Api');
+        $I->grabProjectFile('tests/Api/.gitkeep');
+    }
+
+    public function generatesAttributesOfActions(CliTester $I): void
+    {
+        $I->amInAnEmptyProject();
+        $I->runCodecept('bootstrap');
+        $I->writeProjectFile('tests/Support/Helper/Odd.php', <<<'PHP2'
+            <?php
+            namespace Tests\Support\Helper;
+            class Odd extends \Codeception\Module {
+                #[\Acme\Tag('magic', 'dark')] #[\Acme\Other] public function seeMarked(#[\Acme\Old('it\'s old'), \Acme\Values([1, 2])] $value) {}
+            }
+            PHP2);
+        $I->writeProjectFile('tests/Unit.suite.yml', "actor: UnitTester\nmodules: {enabled: [\\Tests\\Support\\Helper\\Odd]}\nstep_decorators: [Codeception\\Step\\ConditionalAssertion]");
+        $I->runCodecept('build');
+        $code = $I->grabProjectFile('tests/Support/_generated/UnitTesterActions.php');
+        $I->assertMatchesRegularExpression('~^<\?php .*\n// phpcs:ignoreFile\n~', $code);
+        foreach (['seeMarked', 'canSeeMarked'] as $method) {
+            $I->assertStringContainsString("*/\n    #[\\Acme\\Tag('magic', 'dark')]\n    #[\\Acme\\Other()]\n    public function $method(#[\\Acme\\Old('it\\'s old')]#[\\Acme\\Values([1, 2])] \$value) {", $code);
+        }
+    }
+
+    public function writesTestsNextToTheOnesOfTheSuite(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {path: ., actor: UnitTester}}');
+        $I->runCodecept('g:cest', 'Unit', 'Some');
+        $I->runCodecept('g:test', 'Unit', 'Some');
+        $I->grabProjectFile('tests/SomeTest.php');
+        $I->grabProjectFile('tests/SomeCest.php');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (2 tests');
+    }
+
+    public function generatesNoCestWithoutAnActor(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->runCodecept('g:cest', 'Unit', 'Some');
+        $I->seeFailure();
+        $I->seeInOutput('Suite Unit has no actor');
+    }
+
+    public function buildsNothingWithoutAnActor(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->runCodecept('build');
+        $I->seeSuccess();
+        $I->assertSame([], [...$I->grabProjectFiles('tests/_support/*.php'), ...$I->grabProjectFiles('tests/_support/*/*.php')]);
+    }
+
+    public function writesStrictClasses(CliTester $I): void
+    {
+        $I->amInAnEmptyProject();
+        $I->runCodecept('bootstrap');
+        $I->runCodecept('g:page', 'Acceptance', 'Login');
+        $I->assertStringContainsString('$this->acceptanceTester = $I;', $I->grabProjectFile('tests/Support/Page/Acceptance/Login.php'));
+        $I->assertStringContainsString('declare(strict_types=1);', $I->grabProjectFile('tests/Support/UnitTester.php'));
+    }
+
+    public function buildsActorsUnlessToldNotTo(CliTester $I): void
+    {
+        $file = 'tests/Support/_generated/UnitTesterActions.php';
+        $I->runCodecept('build');
+        $I->grabProjectFile($file);
+        $I->runCodecept('clean');
+        $I->dontSeeProjectFile($file);
+        $I->writeProjectFile('tests/Unit/PlainCest.php', '<?php class PlainCest { function a() {} }');
+        $I->runCodecept('run', 'Unit', 'PlainCest', '--no-rebuild');
+        $I->dontSeeProjectFile($file);
     }
 }

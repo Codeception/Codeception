@@ -111,14 +111,13 @@ final class ReportsCest
     public function writesAPage(CliTester $I): void
     {
         $I->runCodecept('run', '--html');
-        $document = new \DOMDocument();
-        @$document->loadHTML($I->grabProjectFile('out/report.html'));
-        $xpath = new \DOMXPath($document);
+        $document = \Dom\HTMLDocument::createFromString($I->grabProjectFile('out/report.html'), LIBXML_NOERROR | \Dom\HTML_NO_DEFAULT_NS);
+        $xpath = new \Dom\XPath($document);
         $text = static fn(string $query) => trim(preg_replace('~\s+~', ' ', $xpath->evaluate("string($query)")));
         $I->assertStringContainsString('FAILED', $text('//h1'));
         foreach (['Success' => 3, 'Failed' => 3, 'Error' => 1, 'Skipped' => 1, 'Incomplete' => 1, 'Useless' => 1] as $kind => $count) {
             $I->assertSame((string) $count, $text("//td[@class='scenario{$kind}Value']"), $kind);
-            $rows = $xpath->query("//div[@class='layout']/table/tr[@class='scenarioRow scenario$kind']")->length;
+            $rows = $xpath->query("//div[@class='layout']/table/tbody/tr[@class='scenarioRow scenario$kind']")->length;
             $I->assertSame(2 * ($kind === 'Failed' ? 2 : $count), $rows, 'a test has two rows, no matter how often it fails');
         }
         $differs = $text("//tr[contains(., 'Differs')]/following-sibling::tr[1]");

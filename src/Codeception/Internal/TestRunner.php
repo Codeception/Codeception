@@ -11,20 +11,22 @@ use Codeception\Exception\InvalidTestException;
 use Codeception\ResultAggregator;
 use Codeception\Test\Cest;
 use Codeception\Test\Descriptor;
+use Codeception\Test\Test;
 use Codeception\Test\TestCaseWrapper;
 use Codeception\TestInterface;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
-final class TestRunner
+final readonly class TestRunner
 {
     public function __construct(
-        private readonly EventDispatcher $dispatcher,
-        private readonly ModuleHooks $hooks,
-        private readonly string $suite,
-        private readonly ResultAggregator $result,
-        private readonly bool $reportUseless = false,
+        private EventDispatcher $dispatcher,
+        private ModuleHooks $hooks,
+        private string $suite,
+        private ResultAggregator $result,
+        private bool $reportUseless = false,
     ) {
     }
 
@@ -45,17 +47,20 @@ final class TestRunner
             $this->dispatcher->dispatch(new TestEvent($test), Events::TEST_BEFORE);
             $this->failIfBlocked($test);
             Assert::resetCount();
+            DeprecationCollector::collector()->testPrepared();
             $start = hrtime(true);
             try {
                 $coverage?->start($test);
                 $test->test();
             } finally {
                 $time = (hrtime(true) - $start) / 1e9;
-                $assertions = Assert::getCount();
+                $assertions = $test instanceof Test ? $test->getNumAssertions() : Assert::getCount();
             }
         } catch (\Throwable $thrown) {
             // PHPUnit counts a call of `fail()`, which doesn't assert anything
-            $assertions -= $thrown instanceof AssertionFailedError && ($thrown->getTrace()[0]['class'] ?? '') === Assert::class && $thrown->getTrace()[0]['function'] === 'fail' ? 1 : 0;
+            if ($thrown instanceof AssertionFailedError && ($thrown->getTrace()[0]['class'] ?? '') === Assert::class && $thrown->getTrace()[0]['function'] === 'fail') {
+                $assertions--;
+            }
         }
         $fails = array_values(array_filter([...$test->getMetadata()->getSoftFailures(), $thrown]));
         if ($problem = $coverage?->stop($test, !$fails, $time)) {

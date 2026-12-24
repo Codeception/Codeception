@@ -19,6 +19,9 @@ class GroupManager
     /** @var array<string, list<string>> */
     private array $patterns = [];
 
+    /** @var array<string, array<string, list<string>>> patterns that may match the tests of a file */
+    private array $byFile = [];
+
     /** @param array<string, string|list<string>> $configuredGroups */
     public function __construct(array $configuredGroups)
     {
@@ -113,7 +116,11 @@ class GroupManager
             || str_starts_with($pattern, "$file:") && str_starts_with($base, $pattern)
             || trim($pattern) === trim($name)
             || $test instanceof Gherkin && mb_strtolower($pattern) === mb_strtolower($base);
-        $matching = array_filter($this->patterns, static fn(array $patterns) => array_any($patterns, $matches));
+        $this->byFile[$file] ??= array_filter(array_map(static fn(array $patterns) => array_filter(
+            $patterns,
+            static fn(string $pattern) => str_starts_with($file, rtrim($pattern, '/')) || stripos($pattern, "$file:") === 0,
+        ), $this->patterns));
+        $matching = array_filter($this->byFile[$file], static fn(array $patterns) => array_any($patterns, $matches));
         return array_values(array_unique([...$groups, ...array_map(strval(...), array_keys($matching))]));
     }
 }

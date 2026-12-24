@@ -225,4 +225,95 @@ final class ConfigurationCest
         $I->runCodecept('run');
         $I->seeInOutput('OK (1 test');
     }
+
+    public function showsValuesAsTheyAre(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {body: "<info>hello</info>"}}');
+        $I->runCodecept('config:validate', 'Unit');
+        $I->seeInOutput('body => <info>hello</info>');
+    }
+
+    public function readsAnotherConfigurationFile(CliTester $I): void
+    {
+        $I->writeProjectFile('other.yml', "support_namespace: Support\npaths: {support: tests/Support}\nsuites: {Other: {path: Other}}");
+        $I->writeProjectFile('tests/Other/OtherCest.php', '<?php class OtherCest { function a() {} }');
+        $I->runCodecept('run', 'Other', '-c', 'other.yml');
+        $I->seeInOutput('OK (1 test');
+    }
+
+    public function overridesEnvironments(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {env: {slow: {modules: {enabled: [Shows], config: {Shows: {n: 1}}}}}}}");
+        $I->writeProjectFile('classes.php', '<?php class Shows extends Codeception\Module { function _initialize() { echo json_encode($this->config); } }');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run', '--env', 'slow', '-o', 'env: slow: modules: config: Shows: n: 2');
+        $I->seeInOutput('{"n":2}');
+    }
+
+    public function acceptsDotsInNamesOfSuites(CliTester $I): void
+    {
+        $I->amInAProject('');
+        $I->writeProjectFile('tests/unit.slow.suite.yml', 'path: .');
+        $I->writeProjectFile('tests/ATest.php', '<?php class ATest extends PHPUnit\Framework\TestCase { function testA() ' . Codecept::PASS . ' }');
+        $I->runCodecept('run', 'unit.slow');
+        $I->seeInOutput('OK (1 test');
+    }
+
+    public function needsNoSuitesNextToIncludedProjects(CliTester $I): void
+    {
+        $I->amInAnEmptyProject();
+        $I->writeProjectFile('codeception.yml', "paths: {output: out}\ninclude: [app]");
+        $I->writeProjectFile('app/codeception.yml', 'suites: {Unit: {}}');
+        $I->runCodecept('config:validate');
+        $I->seeSuccess();
+        $I->dontSeeInOutput('no suites found');
+    }
+
+    public function tellsWhereTheYamlIsWrong(CliTester $I): void
+    {
+        $I->writeProjectFile('codeception.yml', "settings:\n    silent: false\n    coloe\n    output: false\n");
+        $I->runCodecept('config:validate');
+        $I->seeFailure();
+        $I->seeInOutput('Unable to parse at line 3');
+    }
+
+    public function validatesASuiteWithOverrides(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit.suite.yml', "actor: UnitTester\nmodules: {enabled: [Asserts], config: {Db: {one: suite, two: suite}}}");
+        $I->runCodecept('config:validate', 'Unit', '-o', 'modules: config: Db: one: override');
+        $I->seeSuccess();
+        $I->seeInOutput('one => override');
+        $I->seeInOutput('two => suite');
+    }
+
+    public function refusesModulesInConflict(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {modules: {enabled: [\\Rival, Asserts]}}}");
+        $I->writeProjectFile('classes.php', '<?php class Rival extends Codeception\Module implements Codeception\Lib\Interfaces\ConflictsWithModule { function _conflicts(): string { return "Asserts"; } }');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeFailure();
+        $I->seeInOutput('conflicts with');
+    }
+
+    public function refusesModulesOfTheSameName(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {modules: {enabled: [Asserts, \\Asserts]}}}");
+        $I->writeProjectFile('classes.php', '<?php class Asserts extends Codeception\Module {}');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeFailure();
+        $I->seeInOutput('both have the same name');
+    }
+
+    #[Examples('-q')]
+    #[Examples('--silent')]
+    public function tellsWhatIsWrongEvenIfSilent(CliTester $I, Example $example): void
+    {
+        $I->runCodecept('config:validate', 'Typo', $example[0]);
+        $I->seeInOutput("Suite 'Typo' could not be found");
+        $I->writeProjectFile('codeception.yml', 'paths: {');
+        $I->runCodecept('build', $example[0]);
+        $I->seeInOutput('Error loading Yaml config');
+    }
 }

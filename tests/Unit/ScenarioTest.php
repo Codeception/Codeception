@@ -58,6 +58,19 @@ final class ScenarioTest extends UnitTestCase
         self::assertSame([codecept_relative_path(__FILE__), false], [$step->getFilePath(), $step->hasFailed()]);
     }
 
+    public function testStepsOfOneCallShareAParent(): void
+    {
+        $scenario = $this->scenario();
+        $scenario->getMetadata()->setFilename(__FILE__);
+        $page = new (require $this->write('LoginPage.php', '<?php return new class {
+            function login($scenario, #[SensitiveParameter] string $password) { foreach (["fill", "click"] as $step) { $scenario->runStep(new Codeception\Step\Comment($step)); } }
+        };'));
+        $page->login($scenario, 'secret');
+        [$first, $second] = $scenario->getSteps();
+        self::assertStringNotContainsString('secret', (string) $first->getMetaStep());
+        self::assertSame($first->getMetaStep(), $second->getMetaStep());
+    }
+
     public function testRecordsFailures(): void
     {
         $scenario = $this->scenario();

@@ -39,7 +39,12 @@ class ReflectionHelper
     public static function getClassFromParameter(\ReflectionParameter $parameter): ?string
     {
         $type = $parameter->getType();
-        return $type instanceof \ReflectionNamedType && !$type->isBuiltin() ? $type->getName() : null;
+        $name = $type instanceof \ReflectionNamedType && !$type->isBuiltin() ? $type->getName() : null;
+        return match ($name) {
+            'self' => $parameter->getDeclaringClass()->name,
+            'parent' => $parameter->getDeclaringClass()->getParentClass()->name,
+            default => $name,
+        };
     }
 
     public static function getDefaultValue(\ReflectionParameter $parameter): string

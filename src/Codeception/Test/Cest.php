@@ -17,7 +17,7 @@ class Cest extends ScenarioTest
     /** @var \Throwable[] */
     public private(set) array $hookFailures = [];
 
-    public function __construct(private object $testInstance, private readonly string $testMethod, string $file)
+    public function __construct(private readonly object $testInstance, private readonly string $testMethod, string $file)
     {
         $metadata = $this->getMetadata();
         $metadata->setName($testMethod);
@@ -34,28 +34,28 @@ class Cest extends ScenarioTest
     public function test(): void
     {
         $I = $this->createActor();
-        $failures = $this->attempt(function () use ($I): void {
+        $failure = $this->attempt(function () use ($I): void {
             $this->callHook('_before', $I);
             $this->callWithHooks($this->testMethod, $I);
             $this->callHook('_passed', $I);
         });
-        if ($failures && !self::isBlocked($failures[0])) {
-            $failures = [...$failures, ...$this->attempt(fn() => $this->callHook('_failed', $I))];
-        }
-        $failures = [...$failures, ...$this->attempt(fn() => $this->callHook('_after', $I))];
+        $failures = array_values(array_filter([
+            $failure,
+            $failure && !self::isBlocked($failure) ? $this->attempt(fn() => $this->callHook('_failed', $I)) : null,
+            $this->attempt(fn() => $this->callHook('_after', $I)),
+        ]));
         $failure = array_find($failures, static fn(\Throwable $failure) => !self::isBlocked($failure)) ?? $failures[0] ?? null;
         $this->hookFailures = array_values(array_filter($failures, static fn(\Throwable $other) => $other !== $failure && !self::isBlocked($other)));
         $failure && throw $failure;
     }
 
-    /** @return \Throwable[] */
-    private function attempt(callable $code): array
+    private function attempt(callable $code): ?\Throwable
     {
         try {
             $code();
-            return [];
+            return null;
         } catch (\Throwable $failure) {
-            return [$failure];
+            return $failure;
         }
     }
 
@@ -101,11 +101,11 @@ class Cest extends ScenarioTest
         $example && $di->set($example);
         $defaults = [];
         foreach ($reflection->getParameters() as $i => $parameter) {
-            $type = $parameter->getType();
-            if ($type instanceof \ReflectionNamedType && !$type->isBuiltin()) {
-                if (is_a($type->getName(), \Codeception\Actor::class, true)) {
+            $class = ReflectionHelper::getClassFromParameter($parameter);
+            if ($class !== null) {
+                if (is_a($class, \Codeception\Actor::class, true)) {
                     $I || throw new ConfigurationException("$method() of {$this->getSignature()} needs an actor, but the configuration of its suite has none. Set `actor:` there");
-                    $defaults[$i] = $I instanceof ($type->getName()) ? $I : $this->createActor($type->getName());
+                    $defaults[$i] = $I instanceof $class ? $I : $this->createActor($class);
                 }
                 continue;
             }

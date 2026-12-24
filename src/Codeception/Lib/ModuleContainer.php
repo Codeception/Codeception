@@ -109,6 +109,7 @@ class ModuleContainer
         }
         if ($active && !isset($this->active[$short])) {
             $this->active[$short] = $module;
+            $settings || $module->_setConfig([]); // it may have been created without, as a dependency
             foreach ($this->actionsOf($module, $module instanceof PartedModule ? $settings['part'] ?? [] : []) as $action => $method) {
                 $this->actions[$action] = $short;
             }
@@ -132,9 +133,7 @@ class ModuleContainer
     {
         method_exists($module, '_inject') || throw new ModuleException($module, 'Module requires method _inject to be defined to accept dependencies');
         $missing = array_slice($module->_depends(), count($names), null, true);
-        $method = new \ReflectionMethod($module, '_inject');
-        $isOptional = $method->getNumberOfParameters() > count($names) && $method->getNumberOfRequiredParameters() <= count($names);
-        if ($missing && !$isOptional) {
+        if ($missing) {
             throw new ModuleRequireException($module, 'This module depends on ' . key($missing) . "\n\n \n" . current($missing));
         }
         $this->dependencies += array_intersect_key($this->active, array_flip(array_map(static fn(string $name) => self::shortName(self::resolveClass($name)), $names)));

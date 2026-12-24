@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Codeception\Internal;
 
 use Codeception\Test\Descriptor;
+use Codeception\Test\Loader\Unit;
 use Codeception\Test\TestCaseWrapper;
 use Codeception\TestInterface;
+use PHPUnit\Framework\TestCase;
 
 final class TestOrder
 {
@@ -79,30 +81,39 @@ final class TestOrder
         if (!array_any($tests, static fn(TestInterface $test) => $test->getMetadata()->getDependencies() !== [])) {
             return $tests;
         }
-        $bySignature = $ordered = [];
+        $bySignature = $visited = $ordered = [];
         foreach ($tests as $test) {
             $bySignature[Descriptor::getTestSignature($test)][] = $test;
         }
-        $visit = static function (TestInterface $test) use (&$visit, &$ordered, $bySignature): void {
-            if (isset($ordered[$id = spl_object_id($test)])) {
+        $visit = static function (TestInterface $test) use (&$visit, &$visited, &$ordered, &$bySignature): void {
+            if (isset($visited[$id = spl_object_id($test)])) {
                 return;
             }
-            $ordered[$id] = false; // placeholder that also ends cycles
+            $visited[$id] = true;
             foreach (self::dependenciesOf($test) as $dependency) {
-                array_map($visit, $bySignature[$dependency] ?? []);
+                $needed = $bySignature[$dependency] ?? [];
+                unset($bySignature[$dependency]);
+                array_map($visit, $needed);
             }
-            unset($ordered[$id]);
-            $ordered[$id] = $test;
+            $ordered[] = $test;
         };
         array_map($visit, $tests);
-        return array_values($ordered);
+        return $ordered;
     }
 
     /** @return string[] */
     public static function dependenciesOf(TestInterface $test): array
     {
         $class = self::className($test);
-        return array_map(static fn(string $name) => TestCaseWrapper::dependencyName($name, $class), $test->getMetadata()->getDependencies());
+        $names = array_map(static fn(string $name) => TestCaseWrapper::dependencyName($name, $class), $test->getMetadata()->getDependencies());
+        return array_merge(...array_map(static fn(string $name) => str_ends_with($name, ':class') ? self::testsOf(substr($name, 0, -6)) : [$name], $names));
+    }
+
+    /** @return string[] */
+    private static function testsOf(string $class): array
+    {
+        $methods = is_subclass_of($class, TestCase::class) ? array_filter(new \ReflectionClass($class)->getMethods(), Unit::isTest(...)) : [];
+        return $methods ? array_values(array_map(static fn(\ReflectionMethod $method) => ltrim($class, '\\') . ":$method->name", $methods)) : ["$class:class"];
     }
 
     public static function className(TestInterface $test): string

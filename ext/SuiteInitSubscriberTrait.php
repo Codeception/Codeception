@@ -19,7 +19,7 @@ trait SuiteInitSubscriberTrait
     {
         $events = property_exists(static::class, 'events') ? static::$events : [];
         $own = $events[Events::SUITE_INIT] ?? [];
-        $listeners = [['receiveModuleContainer', PHP_INT_MAX], ...$own ? (is_array($own) && is_array($own[0]) ? $own : [(array) $own]) : []];
+        $listeners = [['receiveModuleContainer', PHP_INT_MAX], ...is_array($own[0] ?? null) ? $own : array_filter([(array) $own])];
         return [Events::SUITE_INIT => $listeners] + $events;
     }
 

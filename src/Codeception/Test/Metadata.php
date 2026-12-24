@@ -77,7 +77,7 @@ class Metadata
     /** @param array<string, list<mixed>> $params */
     public function setParams(array $params): void
     {
-        $this->params = array_merge_recursive($this->params, array_change_key_case($params));
+        $this->params = array_merge_recursive($this->params, array_map(static fn(mixed $values) => (array) $values, array_change_key_case($params)));
     }
 
     public function getGroups(): array

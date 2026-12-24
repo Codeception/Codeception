@@ -75,4 +75,13 @@ final class ParamsTest extends UnitTestCase
         self::assertSame(['HOST' => 'inline', 'USER_NAME' => 'davert'], Params::load([$env, ['HOST' => 'inline']]));
         self::assertSame(['file', 'davert'], [$_ENV['HOST'], $_SERVER['USER_NAME']]);
     }
+
+    #[RunInSeparateProcess]
+    public function testLaterEnvironmentFilesOverrideEarlierOnes(): void
+    {
+        $_SERVER['SHOP_TOKEN'] = $_ENV['SHOP_TOKEN'] = 'real';
+        Params::load([$this->write('.env', "SHOP_DATABASE=main\nSHOP_TOKEN=file"), $this->write('.env.test', 'SHOP_DATABASE=test')]);
+        self::assertSame(['test', 'test', 'real'], [$_ENV['SHOP_DATABASE'], $_SERVER['SHOP_DATABASE'], $_SERVER['SHOP_TOKEN']]);
+        self::assertStringEndsWith('SHOP_DATABASE', $_SERVER['SYMFONY_DOTENV_VARS']);
+    }
 }

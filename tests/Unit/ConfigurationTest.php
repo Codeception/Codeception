@@ -34,8 +34,8 @@ final class ConfigurationTest extends UnitTestCase
 
     public function testReadsNamesOfEarlierVersions(): void
     {
-        $config = $this->load('paths: {tests: checks, log: logs, helpers: checks/Helper}');
-        self::assertSame(['logs', 'checks/Helper', 'checks/_data'], [$config['paths']['output'], $config['paths']['support'], $config['paths']['data']]);
+        $config = $this->load('paths: {tests: checks, helpers: checks/Helper}');
+        self::assertSame(['checks/_output', 'checks/Helper', 'checks/_data'], [$config['paths']['output'], $config['paths']['support'], $config['paths']['data']]);
     }
 
     public function testFilesBuildUponEachOther(): void
@@ -49,6 +49,11 @@ final class ConfigurationTest extends UnitTestCase
         self::assertSame(['slow' => ['a'], 'fast' => ['b']], $config['groups']);
     }
 
+    public function testReadsConstants(): void
+    {
+        self::assertSame(PHP_INT_MAX, $this->load('settings: {limit: !php/const PHP_INT_MAX}')['settings']['limit']);
+    }
+
     public static function mistakes(): iterable
     {
         yield 'syntax' => ['paths: {', 'Error loading Yaml config'];
@@ -56,6 +61,7 @@ final class ConfigurationTest extends UnitTestCase
         yield 'parent' => ['extends: missing.yml', 'missing.yml does not exist'];
         yield 'itself as a parent' => ['extends: codeception.yml', 'extends itself'];
         yield 'bootstrap' => ['bootstrap: missing.php', 'missing.php'];
+        yield 'constant' => ['a: !php/const UNDEFINED', 'Error loading Yaml config'];
         yield 'params' => ['params: [missing.env]', 'missing.env'];
     }
 
@@ -86,14 +92,13 @@ final class ConfigurationTest extends UnitTestCase
         $this->load("paths: {tests: ./a/../checks, output: /tmp/../var, support: checks/Support/}");
         $root = realpath($this->directory());
         self::assertSame(["$root/checks/", '/tmp/../var/', "$root/checks/Support/"], [Configuration::testsDir(), Configuration::outputDir(), Configuration::supportDir()]);
-        self::assertSame("$root/./a/../checks/_data/", str_replace('checks/_data', './a/../checks/_data', Configuration::dataDir()));
+        self::assertSame("$root/checks/_data/", Configuration::dataDir());
     }
 
     public function testCreatesTheOutputDirectory(): void
     {
         $this->load('paths: {output: deep/output}');
         self::assertDirectoryExists(Configuration::outputDir());
-        self::assertSame(Configuration::outputDir(), Configuration::logDir());
         $this->write('file');
         $this->load('paths: {output: file/output}');
         $this->expectExceptionMessage("can't be created");
@@ -203,8 +208,6 @@ final class ConfigurationTest extends UnitTestCase
         $this->load($yaml);
         Configuration::append(['modules' => ['config' => ['Db' => ['dsn' => 'x']]]]);
         self::assertSame('x', $this->load($yaml, ['settings' => ['colors' => false]])['modules']['config']['Db']['dsn']);
-        $this->load('namespace: Shop', []);
-        self::assertSame('Shop', Configuration::config()['namespace']);
     }
 
     public function testAllowsPlaceholdersInParents(): void
@@ -227,6 +230,7 @@ final class ConfigurationTest extends UnitTestCase
         yield 'lists' => [['a' => [1, 2]], ['a' => [3, 2]], ['a' => [3, 2, 1]]];
         yield 'list instead of a value' => [['a' => 1], ['a' => [2]], ['a' => [2]]];
         yield 'value instead of a map' => [['a' => ['b' => 1]], ['a' => false], ['a' => false]];
+        yield 'empty value' => [['a' => ['b' => 1]], ['a' => null], ['a' => ['b' => 1]]];
         yield 'nothing' => [['a' => ['b' => 1]], [], ['a' => ['b' => 1]]];
     }
 

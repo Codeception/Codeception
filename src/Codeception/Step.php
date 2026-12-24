@@ -105,7 +105,7 @@ abstract class Step implements \Stringable
 
     public function getHumanizedActionWithoutArguments(): string
     {
-        return self::addApostrophes($this->humanize($this->getAction()));
+        return self::withApostrophe($this->humanize($this->getAction()));
     }
 
     public function getHumanizedArguments(int $maxLength = self::DEFAULT_MAX_LENGTH): string
@@ -125,7 +125,8 @@ abstract class Step implements \Stringable
 
     protected function humanize(string $name): string
     {
-        return mb_strtolower(preg_replace('~(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|_~', ' ', $name));
+        $words = mb_strtolower(preg_replace('~(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|_~', ' ', $name));
+        return preg_replace('~^dont\b~', "don't", $words);
     }
 
     public function getArgumentsAsString(int $maxLength = self::DEFAULT_MAX_LENGTH): string
@@ -175,18 +176,18 @@ abstract class Step implements \Stringable
 
     public function getSentence(): string
     {
-        return $this->getPrefix() . self::addApostrophes(rtrim($this->toString(self::DEFAULT_MAX_LENGTH)));
+        return $this->getPrefix() . self::withApostrophe(rtrim($this->toString(self::DEFAULT_MAX_LENGTH)));
     }
 
     public function getHtml(): string
     {
         $arguments = $this->arguments ? ' <span style="color: #732E81">' . self::escape($this->getArgumentsAsString(PHP_INT_MAX)) . '</span>' : '';
-        return self::escape($this->getPrefix() . self::addApostrophes($this->getHumanizedAction())) . $arguments;
+        return self::escape($this->getPrefix() . self::withApostrophe($this->getHumanizedAction())) . $arguments;
     }
 
-    private static function addApostrophes(string $text): string
+    private static function withApostrophe(string $text): string
     {
-        return preg_replace('~^(don|can)t\b~', "$1't", $text);
+        return preg_replace('~^cant\b~', "can't", $text);
     }
 
     protected static function escape(string $text): string

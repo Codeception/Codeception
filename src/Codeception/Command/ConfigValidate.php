@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Codeception\Command;
 
 use Codeception\Configuration;
-use Codeception\Exception\ConfigurationException;
 use Codeception\Internal\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -39,16 +38,11 @@ class ConfigValidate extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        try {
-            $config = $this->loadConfig($input);
-            $suite = $input->getArgument('suite');
-            $suites = $suite === null ? $this->getSuites() : [$suite];
-            $settings = array_map($this->getSuiteConfig(...), $suites);
-            $output->writeln($this->format($suite === null ? $config : $settings[0]));
-        } catch (ConfigurationException $e) {
-            $output->writeln("<error>{$e->getMessage()}</error>");
-            return self::FAILURE;
-        }
+        $config = $this->loadConfig($input);
+        $suite = $input->getArgument('suite');
+        $suites = $suite === null ? $this->getSuites() : [$suite];
+        $settings = array_map($this->getSuiteConfig(...), $suites);
+        $output->writeln($this->format($suite === null ? $config : $settings[0]), OutputInterface::OUTPUT_RAW);
         $output->writeln("\nRoot:   " . codecept_root_dir() . "\nOutput: " . codecept_output_dir() . "\nData:   " . codecept_data_dir());
         $output->writeln("\n<info>Configuration is valid</info>, suites: " . implode(', ', array_column($settings, 'name')));
         if (!$suites && !Configuration::includes()) {

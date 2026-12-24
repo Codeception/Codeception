@@ -11,6 +11,7 @@ use Tests\Support\UnitTestCase;
 final class ReleasesTest extends UnitTestCase
 {
     private const array RELEASES = [
+        ['version' => '50.0.0'],
         ['version' => '6.0.0', 'require' => ['php' => '^8.4']],
         ['version' => '5.10.0', 'require' => ['php' => '>=8.2 <9.0']],
         ['version' => 'v5.9.1', 'require' => ['php' => '^8.3 || ^9.0']],

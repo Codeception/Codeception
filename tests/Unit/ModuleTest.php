@@ -41,7 +41,7 @@ final class ModuleTest extends UnitTestCase
     public function testNeedsPackages(): void
     {
         $this->expectException(ModuleException::class);
-        $this->expectExceptionMessage('composer require --dev shop/client');
+        $this->expectExceptionMessageMatches('~Shop\\\\Client\. .*composer require --dev shop/client$~');
         new ClientModule(self::container(), []);
     }
 
@@ -53,12 +53,22 @@ final class ModuleTest extends UnitTestCase
         self::assertSame([$client, true, false], [$url->other('Client'), $url->has('Client'), $url->has('Db')]);
     }
 
+    public function testRestoresTheWholeConfiguration(): void
+    {
+        $module = new UrlModule(self::container());
+        $module->forgetUrl();
+        $module->_resetConfig();
+        self::assertSame(['timeout' => 5, 'url' => null], $module->_getConfig());
+    }
+
     public function testHelpsWithDebugging(): void
     {
         $module = new UrlModule(self::container(), ['url' => '/']);
         self::assertSame(['äb', 'ä'], [$module->shortenMessage('äb'), $module->shortenMessage('äb', 1)]);
         self::assertSame(['a' => [null, 1, '/x']], $module->scalarizeArray(['a' => [null, 1, new \SplFileInfo('/x')]]));
         self::assertSame([], $module->getModules());
+        $module->debugSection('Request', ['name' => 'ü', 'path' => 'a/b']);
+        self::assertSame(['[Request] {"name":"ü","path":"a/b"}'], $module->messages);
     }
 
     public function testExceptionsTellWhereTheyComeFrom(): void
@@ -66,6 +76,7 @@ final class ModuleTest extends UnitTestCase
         self::assertSame('Db: no connection', new ModuleException('Codeception\Module\Db', 'no connection')->getMessage());
         self::assertSame(self::class . ': x', new ModuleException($this, 'x')->getMessage());
         self::assertStringStartsWith("Db module is not configured!\n \nurl", new ModuleConfigException('Codeception\Module\Db', 'url')->getMessage());
+        self::assertStringStartsWith(self::class . ' module is not', new ModuleConfigException($this, 'url')->getMessage());
         self::assertStringStartsWith("[Db] module requirements not met", new ModuleRequireException('Db', 'x')->getMessage());
         self::assertStringStartsWith('A module conflicts with ' . self::class, new ModuleConflictException('A', $this)->getMessage());
         self::assertSame("Logger\n\nx", new ExtensionException('Logger', 'x')->getMessage());
@@ -118,6 +129,11 @@ class UrlModule extends Module
         $this->changes++;
     }
 
+    public function forgetUrl(): void
+    {
+        $this->backupConfig['url'] = null;
+    }
+
     public function other(string $name): Module
     {
         return $this->getModule($name);
@@ -141,6 +157,18 @@ class UrlModule extends Module
     public function getModules(): array
     {
         return parent::getModules();
+    }
+
+    public array $messages = [];
+
+    public function debugSection(string $title, mixed $msg): void
+    {
+        parent::debugSection($title, $msg);
+    }
+
+    protected function debug(mixed $message): void
+    {
+        $this->messages[] = $message;
     }
 }
 

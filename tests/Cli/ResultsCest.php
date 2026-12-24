@@ -5,14 +5,12 @@ declare(strict_types=1);
 namespace Tests\Cli;
 
 use Codeception\Attribute\Examples;
-use Codeception\Attribute\Group;
 use Codeception\Example;
 use Tests\Support\CliTester;
 use Tests\Support\Helper\Codecept;
 
 final class ResultsCest
 {
-    #[Group('server')]
     #[Examples('Exception', 'Tests: 1, Assertions: 0, Errors: 1.')]
     #[Examples('Throwable', 'OK (1 test')]
     public function failsWhenItIsInterrupted(CliTester $I, Example $example): void
@@ -113,7 +111,7 @@ final class ResultsCest
         $I->amInAProject('suites: {Unit: {}}');
         $I->writeTest('ATest', 'function testA() { register_shutdown_function(fn() => exit(0)); exit(0); }');
         $I->runCodecept('run');
-        $I->seeFailure();
+        $I->seeExitCode(125);
         $I->seeInOutput('DID NOT FINISH');
     }
 
@@ -196,5 +194,137 @@ final class ResultsCest
         $I->runCodecept('run', '-v');
         $I->seeInOutput('BUG-123');
         $I->dontSeeInOutput('whole class');
+    }
+
+    public function namesTheInnermostStepThatFailed(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/InnerCest.php', '<?php class InnerCest { function a(\Support\UnitTester $I) { $I->execute(function () use ($I) { $I->assertTrue(true); $I->assertSame(1, 2); }); } }');
+        $I->runCodecept('run', 'Unit', 'InnerCest');
+        $I->seeInOutput(' Step  Assert same 1,2');
+        $I->seeInOutput('3. $I->assertSame(1,2)');
+    }
+
+    public function showsStepsOnlyOfScenarios(CliTester $I): void
+    {
+        $I->runCodecept('run', 'Unit', 'CalculatorTest:adds', '--steps');
+        $I->seeInOutput('CalculatorTest: Adds');
+        $I->dontSeeInOutput('Scenario --');
+    }
+
+    public function showsErrorsWhenQuiet(CliTester $I): void
+    {
+        $I->runCodecept('run', 'Typo', '-q');
+        $I->seeFailure();
+        $I->assertSame("Suite 'Typo' could not be found", trim($I->grabOutput()));
+    }
+
+    public function tellsProcessesHowVerboseItIs(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() { $this->assertSame("1", getenv("SHELL_VERBOSITY")); }');
+        $I->runCodecept('run', '-v');
+        $I->seeSuccess();
+    }
+
+    public function leavesNoEventsInMemory(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() { $this->assertTrue((new ReflectionClass(PHPUnit\Event\Facade::emitter()))->isAnonymous()); }');
+        $I->runCodecept('run');
+        $I->seeSuccess();
+    }
+
+    public function reportsDeprecationsWithTheBridgeOfSymfony(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {bootstrap: ../bridge.php}}');
+        $I->writeProjectFile('tests/bridge.php', <<<'PHP'
+            <?php
+            namespace Symfony\Component\ErrorHandler { class ErrorHandler { function handleError() { return true; } } }
+            namespace Symfony\Bridge\PhpUnit { class DeprecationErrorHandler { static function register($mode) {
+                if (set_error_handler(static function ($level, $message) { file_put_contents("bridged", $message); return true; }) !== null) { restore_error_handler(); }
+            } } }
+            namespace { set_error_handler([new Symfony\Component\ErrorHandler\ErrorHandler(), 'handleError']); }
+            PHP);
+        $I->writeTest('ATest', 'function testA() { trigger_error("old", E_USER_DEPRECATED); $this->assertTrue(true); }');
+        $I->runCodecept('run');
+        $I->assertSame('old', $I->grabProjectFile('bridged'));
+    }
+
+    public function explainsUselessTests(CliTester $I): void
+    {
+        $I->amInAProject("settings: {report_useless_tests: true}\nsuites: {Unit: {}}");
+        $I->writeTest('IdleTest', 'function testA() {} function testB() { $this->expectNotToPerformAssertions(); } function testC() { $this->expectNotToPerformAssertions(); ' . substr(Codecept::PASS, 1) . ' #[C\Skip] function testD() {}');
+        $I->runCodecept('run', '--html');
+        $texts = [
+            '✔ IdleTest: B', 'S IdleTest: D',
+            "There were 2 useless tests:\n1) IdleTest: A\n Test  tests/Unit/IdleTest.php:testA\nThis test did not perform any assertions",
+            "2) IdleTest: C\n Test  tests/Unit/IdleTest.php:testC\nThis test indicates it does not perform assertions but 1 assertions were performed",
+            "OK, but incomplete, skipped, or useless tests!\nTests: 4, Assertions: 1, Skipped: 1, Useless: 2.\nrun with `-v` to get more info",
+        ];
+        foreach ($texts as $text) {
+            $I->seeInOutput($text);
+        }
+        $I->assertStringContainsString('Useless scenarios:', $I->grabProjectFile('out/report.html'));
+    }
+
+    public function colorsTheOutput(CliTester $I): void
+    {
+        $I->runCodecept('run', 'Unit', 'BrokenCest:passes', '--colors', '-o', 'settings: colors: false');
+        $I->seeInOutput("\e[35;1mBrokenCest:\e[39;22m Passes");
+        $I->runCodecept('run', 'Unit', 'BrokenCest:passes', '--no-ansi');
+        $I->seeInOutput('+ BrokenCest: Passes');
+    }
+
+    public function convertsWarningsOfPhp(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() { $this->assertSame("", [] . ""); }');
+        $I->runCodecept('run');
+        $I->seeInOutput('[Codeception\Exception\Warning] Array to string conversion at ');
+    }
+
+    public function writesReportsLikePhpunit(CliTester $I): void
+    {
+        $I->runCodecept('run', 'Unit', 'CalculatorTest', '--phpunit-xml', '-o', 'settings: strict_xml: true');
+        $I->seeInOutput('- PHPUNIT XML report generated in file://');
+        $suite = simplexml_load_string($I->grabProjectFile('tests/_output/phpunit-report.xml'))->testsuite->testsuite;
+        $I->assertStringEndsWith('tests/Unit/CalculatorTest.php', (string) $suite['file']);
+        $I->assertSame(['adds with data set #0', 'adds with data set #1', 'adds with data set "large"'], array_map(static fn($case) => (string) $case['name'], $suite->xpath('testcase')));
+        $I->runCodecept('run', 'Unit', 'BrokenCest:passes', '--phpunit-xml', '-o', 'settings: strict_xml: true');
+        $I->assertStringNotContainsString('feature="', $I->grabProjectFile('tests/_output/phpunit-report.xml'));
+    }
+
+    #[Examples('ACest', 'class ACest { #[Codeception\Attribute\DataProvider("rows")] function a() {} protected function rows() { throw new Exception("no rows"); } }')]
+    #[Examples('ATest', 'class ATest extends Codeception\Test\Unit { /** @dataProvider rows */ function testA($x) {} static function rows() { throw new Exception("no rows"); } }')]
+    public function stopsWhenADataProviderBreaks(CliTester $I, Example $example): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile("tests/Unit/$example[0].php", "<?php $example[1]");
+        $I->runCodecept('run');
+        $I->seeFailure();
+        $I->seeInOutput('no rows');
+        $I->dontSeeInOutput('Exception trace:');
+        $I->dontSeeInOutput('Tests: ');
+        $I->runCodecept('run', '-v');
+        $I->seeInOutput('Exception trace:');
+    }
+
+    public function reportsAssertionsOfTestsThatPromiseNone(CliTester $I): void
+    {
+        $I->amInAProject("settings: {report_useless_tests: true}\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', '/** @doesNotPerformAssertions */ function testA() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeInOutput('but 1 assertions were performed');
+    }
+
+    public function writesTheWholeStoryIntoReports(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { #[Codeception\Attribute\Skip("Later")] function a() {} function b() { throw new Exception("smile 😀"); } function _after() { throw new Exception("clean up"); } }');
+        $I->runCodecept('run', '--xml', '--html');
+        $suite = simplexml_load_string($I->grabProjectFile('out/report.xml'))->testsuite;
+        $I->assertSame("ACest::a\nLater", (string) $suite->testcase[0]->skipped);
+        $I->assertStringContainsString('smile 😀', (string) $suite->testcase[1]->error[0]);
+        $I->assertStringContainsString('Exception: clean up', $I->grabProjectFile('out/report.html'));
     }
 }

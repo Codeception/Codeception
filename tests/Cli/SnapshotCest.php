@@ -49,4 +49,21 @@ final class SnapshotCest
         $I->seeSuccess();
         $I->assertSame('<b>5</b>', $I->grabProjectFile('tests/_data/Support.Prices.txt'));
     }
+
+    public function asksUnlessTheSnapshotDecides(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Support/Prices.php', '<?php namespace Support; class Prices extends \Codeception\Snapshot { protected function fetchData(): array|string|false { return [file_get_contents(codecept_root_dir("price"))]; } }');
+        $I->writeProjectFile('tests/Unit/PricesCest.php', '<?php class PricesCest { function compares(\Support\Prices $prices) { $prices->assert(); } function keeps(\Support\Prices $prices) { $prices->shouldRefreshSnapshot(false); $prices->assert(); } }');
+        $I->writeProjectFile('price', '5');
+        $I->runCodecept('run', 'Unit', 'PricesCest:compares');
+        $I->writeProjectFile('price', '6');
+        $I->willType('y');
+        $I->runCodecept('run', 'Unit', 'PricesCest:keeps', '--debug');
+        $I->seeFailure();
+        $I->willType('y');
+        $I->runCodecept('run', 'Unit', 'PricesCest:compares', '--debug');
+        $I->seeSuccess();
+        $I->seeInOutput("  Snapshot assertion failed\n");
+        $I->seeInOutput("  Snapshot data updated\n");
+    }
 }

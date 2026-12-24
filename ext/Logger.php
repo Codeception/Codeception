@@ -45,7 +45,7 @@ class Logger extends Extension
     public static array $events = [
         Events::SUITE_BEFORE => 'beforeSuite',
         Events::SUITE_AFTER => 'afterSuite',
-        Events::TEST_BEFORE => 'beforeTest',
+        Events::TEST_START => 'beforeTest',
         Events::TEST_SUCCESS => 'testSuccess',
         Events::TEST_FAIL => 'testFail',
         Events::TEST_ERROR => 'testError',

@@ -98,7 +98,7 @@ class Recorder extends Extension
     public static array $events = [
         Events::SUITE_BEFORE => 'beforeSuite',
         Events::SUITE_AFTER => 'afterSuite',
-        Events::TEST_BEFORE => 'before',
+        Events::TEST_START => 'before',
         Events::STEP_AFTER => 'afterStep',
         Events::TEST_SUCCESS => 'success',
         Events::TEST_FAIL => 'fail',
@@ -122,10 +122,10 @@ class Recorder extends Extension
     private string $seed = '';
 
     /** @var string[] */
-    private array $seeds = [];
+    private static array $seeds = [];
 
-    /** @var array<string, array<string, list<array{string, string, string}>>> */
-    private array $recordings = [];
+    /** @var array<string, array<string, array<string, list<array{string, string, string}>>>> by directory, suite and file */
+    private static array $recordings = [];
 
     private string $directory = '';
 
@@ -155,12 +155,12 @@ class Recorder extends Extension
         $module = $this->getModule($this->config['module']);
         $module instanceof ScreenshotSaver || throw new ExtensionException($this, "Module {$this->config['module']} doesn't implement " . ScreenshotSaver::class);
         $this->camera = $module;
-        $this->seeds[] = $this->seed = uniqid();
+        self::$seeds[] = $this->seed = uniqid();
         $this->writeln("Recorder saves screenshots to {$this->getLogDir()}record_{$this->seed}_{filename}_{testname}[_{example}]");
         if ($this->config['delete_orphaned']) {
             $orphaned = array_filter(
                 Files::matching($this->getLogDir(), 'record_*'),
-                fn(string $path) => is_dir($path) && preg_match('~^record_([\da-f]{13})_~', basename($path), $match) && !in_array($match[1], $this->seeds, true),
+                fn(string $path) => is_dir($path) && preg_match('~^record_([\da-f]{13})_~', basename($path), $match) && !in_array($match[1], self::$seeds, true),
             );
             array_map(FileSystem::deleteDir(...), $orphaned);
         }
@@ -172,6 +172,9 @@ class Recorder extends Extension
         $this->color = null;
         $this->hasFailed = false;
         $this->directory = "record_{$this->seed}_{$this->getTestName($event)}";
+        if (is_dir($this->getLogDir() . $this->directory)) { // of a file with the same name in another directory
+            $this->directory .= '_' . substr(md5($event->getTest()->getMetadata()->getFilename()), 0, 8);
+        }
         $masks = [...$this->config['ignore_steps'], ...$event->getTest()->getMetadata()->getParam('skipRecording') ?? []];
         $this->ignoredSteps = array_map(strtolower(...), $masks);
     }
@@ -200,10 +203,10 @@ class Recorder extends Extension
         $file = sprintf('%03d.png', count($this->slides));
         try {
             $this->camera->_saveScreenshot("$path/$file");
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
         }
         if (!is_file("$path/$file")) {
-            $this->problems[] = "Unable to capture a screenshot for {$event->getTest()->toString()}: $step";
+            $this->problems[] = "Unable to capture a screenshot for {$event->getTest()->toString()}: $step" . (isset($e) ? " ({$e->getMessage()})" : '');
         }
         $time = new \DateTimeImmutable()->format($this->config['include_microseconds'] ? 'Y-m-d\TH:i:s.uP' : DATE_ATOM);
         $this->slides[] = ['file' => $file, 'step' => $step, 'time' => $time, 'failed' => $hasFailed];
@@ -216,7 +219,9 @@ class Recorder extends Extension
 
     public function fail(FailEvent $event): void
     {
-        $this->directory === '' && $this->before($event);
+        if ($this->directory === '') {
+            return;
+        }
         $this->color = $this->config['failure_color'];
         $this->hasFailed = true;
         $this->slides || $this->record('An unexpected error occurred prior to the first step', true, $event);
@@ -247,15 +252,15 @@ class Recorder extends Extension
         file_put_contents("$path/index.html", $this->page($this->escape($event->getTest()->toString()), $color, $html));
         $metadata = $event->getTest()->getMetadata();
         $suite = ucfirst((string) $metadata->getCurrent('suite')) . ($metadata->getCurrent('env') ? " ({$metadata->getCurrent('env')})" : '');
-        $this->recordings[$suite][basename($metadata->getFilename())][] = [$this->getTestLabel($event), $color, $directory];
+        self::$recordings[$this->getLogDir()][$suite][basename($metadata->getFilename())][] = [$this->getTestLabel($event), $color, $directory];
         $metadata->addReport('recorder', "$path/index.html");
     }
 
     public function afterSuite(): void
     {
-        if ($this->recordings) {
+        if ($recordings = self::$recordings[$this->getLogDir()] ?? []) {
             $list = '';
-            foreach ($this->recordings as $suite => $files) {
+            foreach ($recordings as $suite => $files) {
                 $list .= "<h2>{$this->escape($suite)}</h2>\n";
                 foreach ($files as $file => $tests) {
                     $links = array_map(fn(array $test) => "<li><a style=\"color:{$this->color($test[1])}\" href=\"$test[2]/index.html\">$test[0]</a></li>\n", $tests);

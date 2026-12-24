@@ -7,6 +7,7 @@ namespace Codeception\Internal;
 use Codeception\Application;
 use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -25,7 +26,7 @@ abstract class Generator extends Command
             $this->generate(...array_slice(array_values($input->getArguments()), -count(static::ARGUMENTS)));
             return self::SUCCESS;
         } catch (ConfigurationException $e) {
-            $output->writeln("<error>{$e->getMessage()}</error>");
+            $output->writeln('<error>' . OutputFormatter::escape($e->getMessage()) . '</error>');
             return self::FAILURE;
         }
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codeception\Command;
 
 use Codeception\Configuration;
+use Codeception\Exception\ConfigurationException;
 use Codeception\Internal\ActorGenerator;
 use Codeception\Internal\Command;
 use Codeception\Internal\Config\Projects;
@@ -47,9 +48,15 @@ class Build extends Command
             $manager = new SuiteManager(new EventDispatcher(), $suite, $settings);
             $manager->createModules();
             $generator = new ActorGenerator($settings, $manager->getModuleContainer());
-            $this->createFile(Configuration::supportDir() . $generator->actionsFile(), $generator->actionsCode(), true);
-            class_exists($actor) || $this->createFile(Configuration::supportDir() . "{$this->getShortClassName($actor)}.php", $generator->actorCode());
+            $this->save($generator->actionsFile(), $generator->actionsCode(), true);
+            class_exists($actor) || $this->save("{$this->getShortClassName($actor)}.php", $generator->actorCode());
             $output->writeln("<info>{$actor}Actions.php generated successfully.</info> Modules: " . implode(', ', array_keys($manager->getModuleContainer()->all())));
         }
+    }
+
+    private function save(string $file, string $code, bool $isForced = false): void
+    {
+        $file = Configuration::supportDir() . $file;
+        @$this->createFile($file, $code, $isForced) || is_file($file) && !$isForced || throw new ConfigurationException("$file can't be written");
     }
 }

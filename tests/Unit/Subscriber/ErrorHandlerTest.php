@@ -40,7 +40,7 @@ final class ErrorHandlerTest extends UnitTestCase
             self::handling([], static fn() => trigger_error('broken', $level));
             self::fail("$class should have been thrown");
         } catch (Error $e) {
-            self::assertSame([$class, 'broken at ' . __FILE__, $level], [$e::class, strstr($e->getMessage(), ':', true), $e->getSeverity()]);
+            self::assertSame([$class, 'broken at ' . __FILE__ . ":{$e->getLine()}", $level], [$e::class, $e->getMessage(), $e->getSeverity()]);
             self::assertSame(__FILE__, $e->getFile());
         }
     }
@@ -75,15 +75,18 @@ final class ErrorHandlerTest extends UnitTestCase
         set_error_handler(static fn() => true);
         try {
             self::assertTrue(self::handling(['error_level' => $setting], static fn() => trigger_error('ignored', E_USER_WARNING)));
+            self::handling(['error_level' => 'E_ERROR'], static fn() => trigger_error('ignored', E_USER_DEPRECATED));
         } finally {
             restore_error_handler();
         }
         self::assertSame([], Notification::all());
     }
 
-    public function testRejectsCodeInTheSetting(): void
+    #[TestWith(['phpinfo()'])]
+    #[TestWith(['E_ALL; exit'])]
+    public function testRejectsCodeInTheSetting(string $setting): void
     {
         $this->expectException(ConfigurationException::class);
-        self::handling(['error_level' => 'phpinfo();'], static fn() => null);
+        self::handling(['error_level' => $setting], static fn() => null);
     }
 }

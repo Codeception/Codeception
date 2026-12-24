@@ -8,6 +8,7 @@ use Codeception\Attribute\Group;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Lib\GroupManager;
 use Codeception\Test\Cest;
+use Codeception\Test\Loader\Gherkin;
 use Codeception\Test\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\UnitTestCase;
@@ -27,6 +28,7 @@ final class GroupManagerTest extends UnitTestCase
     #[TestWith(['tests/Unit/Lib', true])]
     #[TestWith(['tests//Unit/', true])]
     #[TestWith(['tests\Unit\Lib', true])]
+    #[TestWith(['tests/Cli/../Unit/Lib', true])]
     #[TestWith(['tests/Unit/Util', false])]
     #[TestWith(['tests/Unit/Lib/GroupManagerTest.php:buys', true])]
     #[TestWith(['tests/Unit/Lib/GroupManagerTest.php:buy', true])]
@@ -45,6 +47,15 @@ final class GroupManagerTest extends UnitTestCase
     {
         $manager = new GroupManager(['shop' => [self::FILE . $name]]);
         self::assertSame($isMember, in_array('shop', $manager->groupsForTest(self::cest($index)), true));
+    }
+
+    public function testMatchesScenarios(): void
+    {
+        $file = $this->write('a.feature', "Feature: A\n Scenario: Übung eins\n Scenario: zwei\n");
+        $loader = new Gherkin();
+        $loader->loadTests($file);
+        $manager = new GroupManager(['shop' => $this->write('group', "$file:übung EINS")]);
+        self::assertSame([['shop'], []], array_map($manager->groupsForTest(...), $loader->getTests()));
     }
 
     public function testReadsFiles(): void

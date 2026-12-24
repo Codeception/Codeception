@@ -64,6 +64,8 @@ class RunProcess extends Extension
     {
         $this->stopProcesses();
         $log = $this->getLogDir() . 'processes.log';
+        clearstatcache();
+        $offset = is_file($log) ? filesize($log) : 0;
         foreach (array_filter($this->config, static fn($command, $key) => is_int($key) && $command, ARRAY_FILTER_USE_BOTH) as $command) {
             $command = trim($command);
             $isSimple = PHP_OS_FAMILY !== 'Windows' && preg_match('~^(?!exec )[\w./-]+(?: [^&|;<>()`\n]*)?$~', $command);
@@ -76,7 +78,7 @@ class RunProcess extends Extension
         foreach ($this->processes as [$command, $process]) {
             $status = proc_get_status($process);
             if (!$status['running'] && $status['exitcode'] !== 0) {
-                $lines = array_slice(file($log, FILE_IGNORE_NEW_LINES) ?: [], -3);
+                $lines = array_slice(explode("\n", trim(file_get_contents($log, offset: $offset))), -3);
                 $this->output->line("[RunProcess] Process terminated: $command\n  " . implode("\n  ", $lines), 'pending');
             }
         }

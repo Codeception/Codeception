@@ -5,11 +5,10 @@ declare(strict_types=1);
 namespace Tests\Cli;
 
 use Codeception\Attribute\Examples;
-use Codeception\Attribute\Group;
 use Codeception\Example;
 use Tests\Support\CliTester;
+use Tests\Support\Helper\Codecept;
 
-#[Group('server')]
 final class CoverageCest
 {
     public function _before(): void
@@ -88,8 +87,12 @@ final class CoverageCest
         }
         $I->runCodecept('run', 'Unit', 'HonestCest', '--coverage-xml', '-o', 'coverage: strict_covers_annotation: true');
         $I->seeSuccess();
-        $I->runCodecept('run', 'Unit', 'IdleCest', '--coverage-xml');
-        $I->assertStringNotContainsString('coveredstatements="1"', $I->grabProjectFile('tests/_output/coverage.xml'));
+        $I->writeProjectFile('tests/Unit/IdleMethodCest.php', str_replace(['#[CoversClass(Calculator::class)]', 'public function'], ['', '#[CoversNothing] public function'], sprintf($code, '', 'IdleMethodCest')));
+        foreach (['IdleCest', 'IdleMethodCest'] as $name) {
+            $I->runCodecept('run', 'Unit', $name, '--coverage-xml');
+            $I->seeSuccess();
+            $I->assertStringNotContainsString('coveredstatements="1"', $I->grabProjectFile('tests/_output/coverage.xml'));
+        }
     }
 
     #[Examples('0')]
@@ -165,6 +168,7 @@ final class CoverageCest
         $I->runCodecept('run', 'Web', '--coverage-xml', '-vvv', '-o', 'coverage: work_dir: ' . codecept_root_dir());
         $I->seeSuccess();
         $I->seeInOutput('Replacing all instances of ' . codecept_root_dir());
+        $I->assertSame('none', $this->covered($I, 'Calculator'));
     }
 
     public function mergesTheCoverageOfSuites(CliTester $I): void
@@ -176,5 +180,39 @@ final class CoverageCest
         }
         $I->runCodecept('run', '--coverage-text');
         $I->assertMatchesRegularExpression('~Lines:\s+100.00% \(2/2\)~', $I->grabOutput());
+    }
+
+    public function writesReportsWhereItIsTold(CliTester $I): void
+    {
+        $I->amInAProject("suites: {Unit: {coverage: {enabled: true, include: [src/*]}}}");
+        $I->writeProjectFile('src/one.php', "<?php\nfunction one()\n{\n    return 1;\n}\n");
+        $I->writeTest('ATest', 'function testA() { require_once codecept_root_dir("src/one.php"); $this->assertSame(1, one()); }');
+        $I->runCodecept('run', '--coverage-xml=own.xml', '--coverage-html=site', '--coverage-cobertura', '--coverage-crap4j');
+        $I->seeSuccess();
+        $I->assertStringContainsString('one.php', $I->grabProjectFile('out/own.xml'));
+        $I->grabProjectFile('out/site/index.html');
+        $I->seeInOutput('Cobertura report generated in cobertura.xml');
+        $I->seeInOutput('Crap4j report generated in crap4j.xml');
+        $I->runCodecept('run', '--coverage', '-o', 'coverage: path_coverage: true');
+        $I->seeInOutput(extension_loaded('xdebug') ? 'Branches:' : 'path coverage');
+    }
+
+    public function coversIncludedProjects(CliTester $I): void
+    {
+        $I->amInAProject('include: [part]');
+        $I->writeProjectFile('part/codeception.yml', "suites: {Unit: {}}\ncoverage: {enabled: true, include: [src/*]}");
+        $I->writeProjectFile('part/src/one.php', "<?php\nfunction one()\n{\n    return 1;\n}\n");
+        $I->writeProjectFile('part/tests/Unit/BTest.php', '<?php class BTest extends PHPUnit\Framework\TestCase { function testB() { require_once codecept_root_dir("src/one.php"); $this->assertSame(1, one()); } }');
+        $I->runCodecept('run', '--coverage-text');
+        $I->assertMatchesRegularExpression('~Lines:\s+100.00% \(1/1\)~', $I->grabOutput());
+    }
+
+    public function needsToKnowWhatToCover(CliTester $I): void
+    {
+        $I->amInAProject("coverage: {enabled: true}\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run', '--coverage');
+        $I->seeFailure();
+        $I->seeInOutput('set `coverage: include:`');
     }
 }

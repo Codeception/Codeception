@@ -51,9 +51,9 @@ final class ConsoleReport implements EventSubscriberInterface
         $this->isInteractive = $output->isDecorated() && !getenv('CI') && stream_isatty(STDOUT);
     }
 
-    public function isDetailed(): bool
+    private function isDetailed(TestInterface $test): bool
     {
-        return ($this->options->steps || $this->output->isDebugging()) && !$this->isReplaced;
+        return $test instanceof ScenarioDriven && ($this->options->steps || $this->output->isDebugging()) && !$this->isReplaced;
     }
 
     public static function getSubscribedEvents(): array
@@ -81,8 +81,9 @@ final class ConsoleReport implements EventSubscriberInterface
     public function printTestStart(TestEvent $event): void
     {
         $test = $event->getTest();
-        if (!$this->isDetailed()) {
-            $this->isInteractive && !$this->isReplaced && !$this->options->silent && $this->output->write('- ' . self::title($test));
+        if (!$this->isDetailed($test)) {
+            // without wrapping, as only one line is erased afterwards
+            $this->isInteractive && !$this->isReplaced && !$this->options->silent && $this->output->write("\e[?7l- " . self::title($test) . "\e[?7h");
             return;
         }
         $this->metaStep = null;
@@ -105,7 +106,7 @@ final class ConsoleReport implements EventSubscriberInterface
     public function printStep(StepEvent $event): void
     {
         $step = $event->getStep();
-        if (!$this->isDetailed() || (string) $step === '') {
+        if (!$this->isDetailed($event->getTest()) || (string) $step === '') {
             return;
         }
         $meta = $step->getMetaStep();
@@ -122,8 +123,12 @@ final class ConsoleReport implements EventSubscriberInterface
             return;
         }
         $style = self::STYLES[$outcome->status->value] ?? 'pending';
-        if ($this->isDetailed()) {
-            $name = $outcome->status === Status::Success ? 'PASSED' : ($outcome->status === Status::Failure ? 'FAIL' : strtoupper($outcome->status->name));
+        if ($this->isDetailed($outcome->test)) {
+            $name = match ($outcome->status) {
+                Status::Success => 'PASSED',
+                Status::Failure => 'FAIL',
+                default => strtoupper($outcome->status->name),
+            };
             $this->output->line(" $name", $style);
             $fail = $outcome->getFail();
             $fail && !$outcome->status->isDefect() && $this->output->line($fail->getMessage());
@@ -176,7 +181,7 @@ final class ConsoleReport implements EventSubscriberInterface
         $status = Status::of($fail);
         $scenario = $test instanceof ScenarioDriven || $test instanceof TestCaseWrapper ? $test->getScenario() : null;
         $steps = $scenario?->getSteps() ?? [];
-        $failed = array_find_key($steps, static fn(Step $step) => $step->getFailure() === $fail);
+        $failed = array_find_key(array_reverse($steps, true), static fn(Step $step) => $step->getFailure() === $fail);
         $this->output->writeln("$number) " . self::title($test));
         $this->output->line(' Test  ' . self::link($test->getMetadata()->getFilename(), self::lineOf($fail, $test), Descriptor::getTestFullName($test)));
         if ($failed !== null) {
@@ -218,8 +223,14 @@ final class ConsoleReport implements EventSubscriberInterface
         }
         $this->output->line("\nScenario Steps:\n");
         foreach (array_slice(array_reverse($steps, true), 0, $this->output->isVerbose() ? null : 6, true) as $i => $step) {
-            $location = $step instanceof Comment || $step->getLocation() === null ? null : self::link(codecept_absolute_path($step->getFilePath()), (int) $step->getLineNumber(), $step->getLocation());
-            $this->output->line(' ' . ($i + 1) . ". {$step->getPhpCode(Step::DEFAULT_MAX_LENGTH)}" . ($location === null ? '' : " at $location"), $step->hasFailed() ? 'fail' : ($step instanceof Comment ? 'dim' : null));
+            $file = $step instanceof Comment ? null : $step->getFilePath();
+            $location = $file === null ? null : self::link(codecept_absolute_path($file), (int) $step->getLineNumber(), $step->getLocation());
+            $style = match (true) {
+                $step->hasFailed() => 'fail',
+                $step instanceof Comment => 'dim',
+                default => null,
+            };
+            $this->output->line(' ' . ($i + 1) . ". {$step->getPhpCode(Step::DEFAULT_MAX_LENGTH)}" . ($location === null ? '' : " at $location"), $style);
         }
         $this->output->writeln('');
     }
@@ -257,7 +268,7 @@ final class ConsoleReport implements EventSubscriberInterface
     }
 
     /** @return string[] */
-    public static function trace(\Throwable $fail, bool $isComplete = false, bool $hasLinks = false): array
+    private static function trace(\Throwable $fail, bool $isComplete = false, bool $hasLinks = false): array
     {
         $frames = array_values(array_filter($fail->getTrace(), static fn(array $frame) => isset($frame['file'])));
         $origin = ['file' => $fail->getFile(), 'line' => $fail->getLine()];
@@ -275,14 +286,17 @@ final class ConsoleReport implements EventSubscriberInterface
     private static function isInternal(string $file): bool
     {
         $root = dirname(__DIR__, 4) . DIRECTORY_SEPARATOR;
-        return array_any([$root . 'src', $root . 'app.php', $root . 'codecept', $root . 'bin'], static fn(string $path) => str_starts_with($file, $path))
+        return array_any([$root . 'src', $root . 'app.php', $root . 'codecept'], static fn(string $path) => str_starts_with($file, $path))
             || preg_match('~[/\\\\](?:bin[/\\\\]codecept$|vendor[/\\\\](?:phpunit|codeception|symfony[/\\\\](?:console|event-dispatcher))[/\\\\]|_generated[/\\\\])~', $file);
     }
 
     public static function describe(\Throwable $fail): string
     {
+        if (!Status::of($fail)->isDefect()) {
+            return $fail->getMessage();
+        }
         $diff = $fail instanceof ExpectationFailedException ? $fail->getComparisonFailure()?->getDiff() : null;
-        return ($fail instanceof AssertionFailedError ? '' : $fail::class . ': ') . $fail->getMessage() . ($diff ? "\n" . trim($diff) : '');
+        return ($fail instanceof AssertionFailedError ? '' : $fail::class . ': ') . $fail->getMessage() . ($diff ? "\n" . trim($diff) : '') . "\n\n" . implode("\n", self::trace($fail));
     }
 
     private function printSummary(ResultAggregator $result): void

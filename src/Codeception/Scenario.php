@@ -79,7 +79,9 @@ class Scenario
             return;
         }
         $subject = $object instanceof Actor ? '' : $class;
-        $call = [$subject, $frame['function'], $frame['line'], $frame['args'] ?? []];
+        // values of sensitive parameters are wrapped in another object each time
+        $arguments = array_map(static fn(mixed $argument) => $argument instanceof \SensitiveParameterValue ? $argument->getValue() : $argument, $frame['args'] ?? []);
+        $call = [$subject, $frame['function'], $frame['line'], $arguments];
         $isSame = $call === $this->metaCall && $previous?->getMetaStep();
         $this->metaCall = $call;
         $step->setMetaStep($isSame ? $previous->getMetaStep() : new Meta($frame['function'], $frame['args'] ?? [], $subject));

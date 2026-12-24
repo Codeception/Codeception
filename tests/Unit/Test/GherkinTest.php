@@ -21,6 +21,10 @@ final class GherkinTest extends UnitTestCase
     {
         yield 'text' => ['I have :name', 'I have "a book"', ['a book']];
         yield 'quotes within text' => ['I have :name', 'I have "a \"b\""', ['a \"b\"']];
+        yield 'placeholder in quotes' => ['I have ":name"', 'I have "a \"b\""', ['a \"b\"']];
+        yield 'more than the pattern' => ['I have :name', 'I have "a" and "b"', null];
+        yield 'currency apart from the price' => ['it costs :price', 'it costs 3.5 $', null];
+        yield 'word instead of a currency' => ['it costs :price', 'it costs 3.5euro', null];
         yield 'empty text' => ['I have :name', 'I have ""', ['']];
         yield 'number' => ['I have :num books', 'I have 5 books', ['5']];
         yield 'negative decimal' => ['it is :num degrees', 'it is -1.5 degrees', ['-1.5']];

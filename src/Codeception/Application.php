@@ -15,6 +15,7 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
 class Application extends \Symfony\Component\Console\Application
@@ -85,7 +86,7 @@ class Application extends \Symfony\Component\Console\Application
             if (method_exists($this, 'setCatchErrors')) { // otherwise it's symfony/console 5.4, which only catches exceptions
                 throw $e;
             }
-            $this->renderThrowable($e, $output);
+            $this->renderThrowable($e, $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output);
             return $this->isAutoExitEnabled() ? exit(Command::FAILURE) : Command::FAILURE;
         }
     }
@@ -112,7 +113,7 @@ class Application extends \Symfony\Component\Console\Application
             try {
                 ($config !== null || Configuration::exists()) && $this->registerCustomCommands($config);
             } catch (ConfigurationException $e) {
-                $output->writeln('<error>' . OutputFormatter::escape($e->getMessage()) . '</error>');
+                $output->writeln('<error>' . OutputFormatter::escape($e->getMessage()) . '</error>', Output::VERBOSITY_QUIET);
                 return Command::FAILURE;
             } finally {
                 $isLoaded = true;
@@ -151,27 +152,23 @@ class Application extends \Symfony\Component\Console\Application
 
     protected function configureIO(InputInterface $input, OutputInterface $output): void
     {
-        $has = static fn(string ...$options) => $input->hasParameterOption($options, true);
-        $has('--colors', '--ansi') && $output->setDecorated(true);
-        $has('--no-colors', '--no-ansi') && $output->setDecorated(false);
+        parent::configureIO($input, $output);
+        $has = static fn(string $option) => $input->hasParameterOption($option, true);
+        $has('--colors') && $output->setDecorated(true);
+        $has('--no-colors') && $output->setDecorated(false);
         if ($output instanceof Output) {
             $output->ascii = $has('--no-ansi');
         }
-        $has('--no-interaction', '-n') && $input->setInteractive(false);
-        $output->setVerbosity(match (true) {
-            $has('--quiet', '-q'), $has('--silent') && !in_array($this->getCommandName($input), ['run', 'generate:stepobject', 'g:stepobject'], true) => Output::VERBOSITY_QUIET,
-            $has('-vvv') => Output::VERBOSITY_DEBUG,
-            $has('-vv') => Output::VERBOSITY_VERY_VERBOSE,
-            $has('-v', '--verbose') => Output::VERBOSITY_VERBOSE,
-            default => $output->getVerbosity(),
-        });
+        if ($has('--silent')) {
+            $output->setVerbosity(in_array($this->getCommandName($input), ['run', 'generate:stepobject', 'g:stepobject'], true) ? Output::VERBOSITY_NORMAL : Output::VERBOSITY_QUIET);
+        }
     }
 
     protected function doRenderThrowable(\Throwable $e, OutputInterface $output): void
     {
         do {
             $title = $output->isVerbose() || !$e instanceof ConfigurationException ? '[' . $e::class . '] ' : '';
-            $output->writeln("\n<error>$title" . OutputFormatter::escape($e->getMessage()) . '</error>');
+            $output->writeln("\n<error>$title" . OutputFormatter::escape($e->getMessage()) . '</error>', Output::VERBOSITY_QUIET);
             if ($output->isVerbose()) {
                 $output->writeln("\nException trace:");
                 foreach ([['file' => $e->getFile(), 'line' => $e->getLine()], ...$e->getTrace()] as $frame) {

@@ -8,7 +8,6 @@ use Codeception\Event\FailEvent;
 use Codeception\Event\PrintResultEvent;
 use Codeception\Event\TestEvent;
 use Codeception\Events;
-use Codeception\Lib\Console\Message;
 use Codeception\Lib\Console\Output;
 use Codeception\Lib\Interfaces\ConsolePrinter;
 use Codeception\Test\Descriptor;
@@ -39,7 +38,7 @@ class ReportPrinter implements EventSubscriberInterface, ConsolePrinter
 
     private function printTestResult(TestEvent $event, string $result, string $style): void
     {
-        $this->output->line(new Message(Descriptor::getTestAsString($event->getTest()))->width(75, '.')->getMessage() . $result, $style);
+        $this->output->line(mb_str_pad(Descriptor::getTestAsString($event->getTest()), 75, '.') . $result, $style);
     }
 
     public function testSuccess(TestEvent $event): void

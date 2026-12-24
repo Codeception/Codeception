@@ -16,16 +16,7 @@ final class Params
     /** @param list<string|array> $sources */
     public static function load(array $sources): array
     {
-        $params = [];
-        foreach ($sources as $source) {
-            $values = ParamsLoader::load($source);
-            $params = [...$params, ...$values];
-            if (ParamsLoader::isDotenv($source)) {
-                $_ENV += array_intersect_key(getenv(), $values) + $values;
-                $_SERVER += $values;
-            }
-        }
-        return $params;
+        return array_merge(...array_map(ParamsLoader::load(...), $sources));
     }
 
     public static function parseYaml(string $yaml, array $params): mixed

@@ -106,7 +106,6 @@ class Configuration
         $config['namespace'] = trim((string) $config['namespace'], '\\');
         $config['paths'] += [
             'tests' => 'tests',
-            'output' => $config['paths']['log'] ?? null,
             'support' => $config['paths']['helpers'] ?? null,
         ];
         $config['paths']['output'] ??= $config['paths']['tests'] . '/_output';
@@ -346,11 +345,6 @@ class Configuration
         }
         is_writable($directory) || throw new ConfigurationException("Output directory `$directory` isn't writable, please check its permissions");
         return $directory;
-    }
-
-    public static function logDir(): string
-    {
-        return self::outputDir();
     }
 
     private static function path(string $name): string

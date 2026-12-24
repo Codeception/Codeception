@@ -15,6 +15,7 @@ use Codeception\Internal\Status;
 use Codeception\Lib\Console\Output;
 use Codeception\Step;
 use Codeception\Step\Meta;
+use Codeception\Test\Cest;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\TestInterface;
@@ -76,6 +77,8 @@ class HtmlReporter implements EventSubscriberInterface
     private array $rows = [];
 
     private ?TestInterface $test = null;
+
+    private int $count = 0;
 
     /** @var \Throwable[] */
     private array $fails = [];
@@ -141,13 +144,16 @@ class HtmlReporter implements EventSubscriberInterface
         } else {
             $this->fails = [];
             $this->test = $test;
+            $this->count++;
         }
-        $event instanceof FailEvent && $this->fails[] = $event->getFail();
+        $fails = [...$test->getMetadata()->getSoftFailures(), ...$event instanceof FailEvent ? [$event->getFail()] : [], ...$test instanceof Cest ? $test->hookFailures : []];
+        foreach ($fails as $fail) {
+            $this->fails[spl_object_id($fail)] = $fail;
+        }
         $kind = self::KINDS[$status->value][0];
-        $id = count($this->rows) + 1;
         $details = $this->renderSteps($test instanceof ScenarioDriven ? $test->getScenario()->getSteps() : []);
         foreach ($this->fails as $fail) {
-            $details .= '<pre>' . self::escape(trim(ConsoleReport::describe($fail) . "\n\n" . implode("\n", ConsoleReport::trace($fail)))) . "</pre>\n";
+            $details .= '<pre>' . self::escape(trim(ConsoleReport::describe($fail))) . "</pre>\n";
         }
         foreach ($test->getMetadata()->getReports() as $type => $path) {
             $file = self::escape(PathResolver::getRelativeDir($path, dirname($this->options['html'])));
@@ -163,12 +169,12 @@ class HtmlReporter implements EventSubscriberInterface
         $this->rows[] = <<<HTML
             <tr class="scenarioRow scenario$kind">
             <td>
-            <p class="scenario$kind" onclick="showHide('$id', this)">$title</p>
+            <p class="scenario$kind" onclick="showHide('$this->count', this)">$title</p>
             </td>
             </tr>
             <tr class="scenarioRow scenario$kind">
             <td>
-            <div id="stepContainer$id"$hidden>
+            <div id="stepContainer$this->count"$hidden>
             $details</div>
             </td>
             </tr>

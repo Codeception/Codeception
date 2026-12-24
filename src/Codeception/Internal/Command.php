@@ -7,7 +7,6 @@ namespace Codeception\Internal;
 use Codeception\Application;
 use Codeception\Command\Shared\ConfigTrait;
 use Codeception\Command\Shared\FileSystemTrait;
-use Codeception\Command\Shared\StyleTrait;
 use Codeception\Configuration;
 use Symfony\Component\Console\Completion\CompletionInput;
 use Symfony\Component\Console\Completion\CompletionSuggestions;
@@ -20,7 +19,6 @@ abstract class Command extends \Symfony\Component\Console\Command\Command
 {
     use ConfigTrait;
     use FileSystemTrait;
-    use StyleTrait;
 
     protected const int REQUIRED = InputArgument::REQUIRED;
     protected const int OPTIONAL = InputArgument::OPTIONAL;

@@ -31,11 +31,11 @@ class GenerateGroup extends Generator
             {
                 public static \$group = '$group';
 
-                public function _before(TestEvent \$e)
+                public function _before(TestEvent \$e): void
                 {
                 }
 
-                public function _after(TestEvent \$e)
+                public function _after(TestEvent \$e): void
                 {
                 }
             }

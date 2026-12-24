@@ -58,7 +58,7 @@ final class ClassFixtures
 
     private function call(string $class, string $method, string $attribute): ?\Throwable
     {
-        $marked = array_filter(new \ReflectionClass($class)->getMethods(\ReflectionMethod::IS_STATIC), static fn(\ReflectionMethod $reflection) => $reflection->name !== $method && (
+        $marked = array_filter(new \ReflectionClass($class)->getMethods(), static fn(\ReflectionMethod $reflection) => $reflection->name !== $method && (
             $reflection->getAttributes("PHPUnit\\Framework\\Attributes\\$attribute")
             || $reflection->getAttributes("Codeception\\Attribute\\$attribute")
             || preg_match("~@$attribute\\b~i", (string) $reflection->getDocComment())
@@ -75,6 +75,7 @@ final class ClassFixtures
         usort($methods, static fn(\ReflectionMethod $a, \ReflectionMethod $b) => $rank($a) <=> $rank($b));
         try {
             foreach ($methods as $reflection) {
+                $isSetUp && PhpUnit::skipUnlessRequirementsAreMet($class, $reflection->name);
                 $reflection->invoke(null);
             }
             return null;
