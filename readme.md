@@ -51,8 +51,10 @@ composer require "codeception/codeception" --dev
 Codeception 6 requires PHP 8.4 and PHPUnit 12.5 or 13. Modules whose releases only accept Codeception 5 work as well, given an alias:
 
 ```bash
-composer require "codeception/codeception:6.0.0 as 5.4.0" --dev
+composer require --dev "codeception/codeception:6.0.0 as 5.4.0" codeception/module-asserts codeception/module-phpbrowser
 ```
+
+Packages that extend the core itself need a release for version 6, among them wp-browser, Magento's MFTF and Spryker's Testify.
 
 See the [changelog](CHANGELOG-6.x.md) when upgrading.
 

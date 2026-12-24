@@ -10,6 +10,7 @@
  *
  * ECOSYSTEM_SRC  directory holding the clones of github.com/Codeception/* (default: ../codeception)
  * ECOSYSTEM_WORK directory for the workspaces and logs (default: ../ecosystem)
+ * JOBS           number of targets that run at once (default: 4)
  */
 
 declare(strict_types=1);
@@ -64,13 +65,13 @@ function wire(string $file, string $root, string $src, array $target): void
         );
     }
     $modules = $target['modules'] ?? [];
-    $target['require'] = ($target['require'] ?? []) + array_fill_keys(array_map(static fn($module) => json_decode(file_get_contents("$src/$module/composer.json"), true)['name'], $modules), '*@dev');
+    $target['require'] = ($target['require'] ?? []) + array_fill_keys(array_map(static fn(string $module) => json_decode(file_get_contents("$src/$module/composer.json"), true)['name'], $modules), '*@dev');
     $core = ($target['core'] ?? true) ? ['codeception/codeception' => '6.0.x-dev as 5.4.0'] : [];
     $json['require-dev'] = $core + $target['require'] + $json['require-dev'] ?: new stdClass();
     $json['require'] = array_diff_key($json['require'], $target['require']) ?: new stdClass();
     $json['repositories'] = [
         ['type' => 'path', 'url' => $root, 'options' => ['versions' => ['codeception/codeception' => '6.0.x-dev']]],
-        ...array_map(static fn($module) => ['type' => 'path', 'url' => "$src/$module", 'options' => ['symlink' => false]], $modules),
+        ...array_map(static fn(string $module) => ['type' => 'path', 'url' => "$src/$module", 'options' => ['symlink' => false]], $modules),
         ...array_values($json['repositories'] ?? []),
     ];
     // without a version Composer assumes 1.0.0, which our `conflict` rules refuse

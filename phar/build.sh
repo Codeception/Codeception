@@ -7,6 +7,7 @@
 set -euo pipefail
 
 BOX_VERSION=4.7.1
+BOX_CHECKSUM=aedabb38bad96a90868603f118956c3faa662b545c06be66df1b145aba703c0a
 
 TAG=${1:-}
 if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -33,6 +34,7 @@ composer update --no-dev --prefer-dist --optimize-autoloader --no-interaction --
     --ignore-platform-req=ext-phalcon
 
 curl -fsSL -o box.phar "https://github.com/box-project/box/releases/download/$BOX_VERSION/box.phar"
+echo "$BOX_CHECKSUM  box.phar" | sha256sum -c
 php -d phar.readonly=0 box.phar compile --no-interaction
 
 # --no-redirect: otherwise app.php runs the copy in ./vendor instead of the phar

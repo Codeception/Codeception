@@ -1,32 +1,5 @@
-*       text=auto
-
-# Without eol=lf, core.autocrlf might come in effect
-*.html  eol=lf diff=html
-*.css   eol=lf
-*.js    eol=lf
-*.sql   eol=lf
-*.php   eol=lf diff=php
-*.yml   eol=lf
-*.xml   eol=lf
-*.dist  eol=lf
-*.conf  eol=lf
-*.json  eol=lf
-*.lock  eol=lf
-
-*.png   binary
-*.jpg   binary
-*.gif   binary
-*.ico   binary
-*.zip   binary
-*.jar   binary
-*.docx  binary
-*.dot   binary
-*.xls   binary
-*.otf   binary
-*.eot   binary
-*.ttf   binary
-*.woff  binary
-*.phar  binary
+*       text=auto eol=lf
+*.php   diff=php
 
 /tests                  export-ignore
 /tools                  export-ignore
