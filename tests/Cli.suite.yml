@@ -1,0 +1,5 @@
+actor: CliTester
+modules:
+    enabled:
+        - Asserts
+        - Tests\Support\Helper\Codecept

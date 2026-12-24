@@ -1,0 +1,15 @@
+params: [port.php]
+support_namespace: Support
+paths:
+    tests: tests
+    output: tests/_output
+    data: tests/_data
+    support: tests/Support
+bootstrap: ../src/Calculator.php
+env:
+    staging: ~
+groups:
+    listed: [tests/Unit/CalculatorTest.php]
+coverage:
+    enabled: true
+    include: [src/*]

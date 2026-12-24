@@ -1,3 +1,0 @@
-actor: CoverTester
-modules:
-    enabled: [Filesystem, Cli, Tests\Support\Helper\CliHelper, Tests\Support\Helper\CoverHelper]

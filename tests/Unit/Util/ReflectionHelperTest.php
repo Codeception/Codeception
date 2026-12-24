@@ -1,0 +1,105 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Util;
+
+use Codeception\Codecept;
+use Codeception\Util\ReflectionHelper;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\UnitTestCase;
+
+final class ReflectionHelperTest extends UnitTestCase
+{
+    public function testReachesPrivateMembers(): void
+    {
+        $object = new Child();
+        ReflectionHelper::setPrivateProperty($object, 'secret', 'new');
+        $this->assertSame('new', ReflectionHelper::readPrivateProperty($object, 'secret'), 'declared by the parent');
+        $this->assertSame('new', ReflectionHelper::readPrivateProperty($object, 'secret', Guarded::class));
+        $this->assertSame('new!', ReflectionHelper::invokePrivateMethod($object, 'shout', ['!'], Guarded::class));
+
+        $this->expectException(\ReflectionException::class);
+        ReflectionHelper::readPrivateProperty($object, 'missing');
+    }
+
+    public function testNamesClasses(): void
+    {
+        $this->assertSame('Child', ReflectionHelper::getClassShortName(new Child()));
+        $this->assertSame('ReflectionHelper', ReflectionHelper::getClassShortName(new ReflectionHelper()));
+    }
+
+    #[DataProvider('parameters')]
+    public function testDescribesParameters(\Closure $function, ?string $class, string $default): void
+    {
+        $parameter = new \ReflectionParameter($function, 0);
+        $this->assertSame($class, ReflectionHelper::getClassFromParameter($parameter));
+        $this->assertSame($default, ReflectionHelper::getDefaultValue($parameter));
+    }
+
+    public static function parameters(): iterable
+    {
+        yield 'required object' => [static fn(Child $a) => 1, Child::class, 'null'];
+        yield 'required string' => [static fn(string $a) => 1, null, "''"];
+        yield 'required int' => [static fn(int $a) => 1, null, '0'];
+        yield 'required bool' => [static fn(bool $a) => 1, null, 'false'];
+        yield 'required array' => [static fn(array $a) => 1, null, '[]'];
+        yield 'required nullable' => [static fn(?string $a) => 1, null, 'null'];
+        yield 'untyped' => [static fn($a) => 1, null, 'null'];
+        yield 'null' => [static fn(?Child $a = null) => 1, Child::class, 'NULL'];
+        yield 'text that looks like code' => [static fn(string $a = 'it\'s $x {$y} http://a/b ü') => 1, null, '\'it\\\'s $x {$y} http://a/b ü\''];
+        yield 'constant of the class' => [new Child()->withOwnConstant(...), null, '\\' . Guarded::class . '::LEVEL'];
+        yield 'constant of another class' => [static fn(string $a = Codecept::VERSION) => 1, null, '\\' . Codecept::class . '::VERSION'];
+        yield 'global constant' => [static fn(int $a = PHP_INT_MAX) => 1, null, '\PHP_INT_MAX'];
+        yield 'enumeration' => [static fn(Level $a = Level::High) => 1, Level::class, '\\' . Level::class . '::High'];
+    }
+
+    #[DataProvider('values')]
+    public function testWritesValuesAsCode(mixed $value, string $code): void
+    {
+        $this->assertSame($code, ReflectionHelper::phpEncodeValue($value));
+        $this->assertEquals($value, eval("return $code;"));
+    }
+
+    public static function values(): iterable
+    {
+        yield [0, '0'];
+        yield [1.0, '1.0'];
+        yield [false, 'false'];
+        yield [null, 'NULL'];
+        yield ['$a "ü" \\ \'', '\'$a "ü" \\\\ \\\'\''];
+        yield [['a', ['b' => 1, 5 => null]], "['a', ['b' => 1, 5 => NULL]]"];
+        yield [[], '[]'];
+        yield [Level::High, '\\' . Level::class . '::High'];
+    }
+
+    public function testObjectsHaveNoCode(): void
+    {
+        $this->assertSame('null', ReflectionHelper::phpEncodeValue(new Child()));
+    }
+}
+
+enum Level
+{
+    case High;
+}
+
+class Guarded
+{
+    public const int LEVEL = 3;
+
+    private string $secret = 'old';
+
+    private function shout(string $end): string
+    {
+        return $this->secret . $end;
+    }
+
+    public function withOwnConstant(int $level = self::LEVEL): void
+    {
+    }
+}
+
+class Child extends Guarded
+{
+}

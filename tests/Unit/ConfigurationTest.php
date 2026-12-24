@@ -1,0 +1,282 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit;
+
+use Codeception\Configuration;
+use Codeception\Exception\ConfigurationException;
+use Codeception\Util\Fixtures;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Support\UnitTestCase;
+
+final class ConfigurationTest extends UnitTestCase
+{
+    protected function tearDown(): void
+    {
+        Configuration::config(dirname(__DIR__, 2));
+        parent::tearDown();
+    }
+
+    private function load(string $yaml, array $overrides = []): array
+    {
+        return Configuration::config($this->write('codeception.yml', $yaml), $overrides);
+    }
+
+    public function testFillsInDefaults(): void
+    {
+        $config = $this->load('');
+        self::assertSame(['tests/_output', 'tests/_support', 'tests/_data', 'tests/_envs'], array_map(static fn($path) => $config['paths'][$path], ['output', 'support', 'data', 'envs']));
+        self::assertSame([false, true, 'Tester'], [$config['settings']['shuffle'], $config['settings']['colors'], $config['actor_suffix']]);
+        self::assertSame([], Configuration::suites());
+    }
+
+    public function testReadsNamesOfEarlierVersions(): void
+    {
+        $config = $this->load('paths: {tests: checks, log: logs, helpers: checks/Helper}');
+        self::assertSame(['logs', 'checks/Helper', 'checks/_data'], [$config['paths']['output'], $config['paths']['support'], $config['paths']['data']]);
+    }
+
+    public function testFilesBuildUponEachOther(): void
+    {
+        $this->write('shared/base.yml', "extends: root.yml\nactor_suffix: Base\nsettings: {shuffle: true, memory_limit: 1G}");
+        $this->write('shared/root.yml', "actor_suffix: Root\nnamespace: Root");
+        $this->write('codeception.dist.yml', "extends: shared/base.yml\nsettings: {memory_limit: 2G}\ngroups: {slow: [a]}");
+        $config = $this->load("settings: {colors: false}\ngroups: {fast: [b]}", ['settings' => ['shuffle' => false]]);
+        self::assertSame(['Base', 'Root', '2G'], [$config['actor_suffix'], $config['namespace'], $config['settings']['memory_limit']]);
+        self::assertSame([false, false], [$config['settings']['colors'], $config['settings']['shuffle']]);
+        self::assertSame(['slow' => ['a'], 'fast' => ['b']], $config['groups']);
+    }
+
+    public static function mistakes(): iterable
+    {
+        yield 'syntax' => ['paths: {', 'Error loading Yaml config'];
+        yield 'text' => ['paths', 'is invalid'];
+        yield 'parent' => ['extends: missing.yml', 'missing.yml does not exist'];
+        yield 'itself as a parent' => ['extends: codeception.yml', 'extends itself'];
+        yield 'bootstrap' => ['bootstrap: missing.php', 'missing.php'];
+        yield 'params' => ['params: [missing.env]', 'missing.env'];
+    }
+
+    #[DataProvider('mistakes')]
+    public function testExplainsMistakes(string $yaml, string $message): void
+    {
+        $this->expectException(ConfigurationException::class);
+        $this->expectExceptionMessage($message);
+        $this->load($yaml);
+    }
+
+    public function testNeedsAFile(): void
+    {
+        $this->expectException(ConfigurationException::class);
+        $this->expectExceptionMessage('could not be found');
+        Configuration::config($this->directory() . '/missing.yml');
+    }
+
+    public function testAcceptsADirectory(): void
+    {
+        $this->write('codeception.dist.yml', 'namespace: Shop');
+        self::assertSame('Shop', Configuration::config($this->directory())['namespace']);
+        self::assertSame(realpath($this->directory()) . '/', Configuration::projectDir());
+    }
+
+    public function testResolvesDirectories(): void
+    {
+        $this->load("paths: {tests: ./a/../checks, output: /tmp/../var, support: checks/Support/}");
+        $root = realpath($this->directory());
+        self::assertSame(["$root/checks/", '/tmp/../var/', "$root/checks/Support/"], [Configuration::testsDir(), Configuration::outputDir(), Configuration::supportDir()]);
+        self::assertSame("$root/./a/../checks/_data/", str_replace('checks/_data', './a/../checks/_data', Configuration::dataDir()));
+    }
+
+    public function testCreatesTheOutputDirectory(): void
+    {
+        $this->load('paths: {output: deep/output}');
+        self::assertDirectoryExists(Configuration::outputDir());
+        self::assertSame(Configuration::outputDir(), Configuration::logDir());
+        $this->write('file');
+        $this->load('paths: {output: file/output}');
+        $this->expectExceptionMessage("can't be created");
+        Configuration::outputDir();
+    }
+
+    public function testFindsSuites(): void
+    {
+        $this->load('suites: {inline: {path: .}, first: {}}');
+        foreach (['Web.suite.yml', 'api.suite.dist.yml', 'api.suite.yml', 'notes.yml'] as $file) {
+            $this->write("tests/$file");
+        }
+        self::assertSame(['inline', 'first', 'Web', 'api'], Configuration::suites());
+        $this->expectExceptionMessage("Suite 'mobile' could not be found");
+        Configuration::suiteSettings('mobile', Configuration::config());
+    }
+
+    public function testSuitesCombineAllSources(): void
+    {
+        $this->write('tests/web.suite.dist.yml', "actor: DistTester\nshuffle: true\nmodules: {enabled: [Asserts], config: {Db: {user: suite}}}");
+        $this->write('tests/web.suite.yml', "actor: WebTester\npath: pages\nmodules: {enabled: [Db]}\nmemory: '%size%'");
+        $config = $this->load(<<<'YAML'
+            namespace: \Shop\
+            support_namespace: Support
+            params: [{size: 5}]
+            settings: {backup_globals: true, shuffle: false}
+            modules: {enabled: [Filesystem], config: {Db: {user: global, password: global}}}
+            YAML);
+        $settings = Configuration::suiteSettings('web', $config);
+        self::assertSame(['WebTester', true, true, 5], [$settings['actor'], $settings['shuffle'], $settings['backup_globals'], $settings['memory']]);
+        self::assertSame(['user' => 'suite', 'password' => 'global'], $settings['modules']['config']['Db']);
+        self::assertEqualsCanonicalizing(['Asserts', 'Db', 'Filesystem'], Configuration::modules($settings));
+        self::assertSame(realpath($this->directory()) . '/tests/pages/', $settings['path']);
+        self::assertSame(['Shop', 'Support', 'Shop\Web'], [$settings['namespace'], $settings['support_namespace'], $settings['suite_namespace']]);
+        self::assertSame('Shop\Support', Configuration::supportNamespace());
+    }
+
+    #[TestWith(['path: .', 'tests/'])]
+    #[TestWith(['path: a/b/', 'tests/a/b/'])]
+    #[TestWith(['actor: X', 'tests/web/'])]
+    #[TestWith(['path: ""', 'tests/web/'])]
+    public function testLocatesTests(string $suite, string $expected): void
+    {
+        $config = $this->load("suites: {web: {{$suite}}}");
+        self::assertSame(realpath($this->directory()) . "/$expected", Configuration::suiteSettings('web', $config)['path']);
+    }
+
+    public function testSuitesHaveTheirOwnNamespace(): void
+    {
+        $config = $this->load("namespace: Shop\nsuites: {web: {namespace: Other, class_name: Old}}");
+        $settings = Configuration::suiteSettings('web', $config);
+        self::assertSame(['Other', 'Other\Web', 'Old'], [$settings['namespace'], $settings['suite_namespace'], $settings['actor']]);
+    }
+
+    public function testSuitesInheritTheBootstrapFile(): void
+    {
+        $config = $this->load("settings: {bootstrap: _bootstrap.php}\nsuites: {web: {}, api: {}, cli: {bootstrap: own.php}}");
+        $this->write('tests/web/_bootstrap.php');
+        $read = static fn() => array_map(static fn($suite) => Configuration::suiteSettings($suite, $config)['bootstrap'], ['web', 'api', 'cli']);
+        self::assertSame(['_bootstrap.php', '_bootstrap.php', 'own.php'], $read());
+        $this->write('tests/_bootstrap.php');
+        self::assertSame(['_bootstrap.php', Configuration::testsDir() . '_bootstrap.php', 'own.php'], $read());
+    }
+
+    public function testLoadsTheBootstrapFile(): void
+    {
+        $this->write('tests/first.php', '<?php \Codeception\Util\Fixtures::add("bootstrap", "loaded");');
+        $this->load('bootstrap: first.php');
+        self::assertSame('loaded', Fixtures::get('bootstrap'));
+    }
+
+    public function testMergesEnvironments(): void
+    {
+        $this->write('tests/_envs/chrome.dist.yml', "browser: chrome\nsize: small");
+        $this->write('tests/_envs/chrome.yml', 'size: large');
+        $this->write('tests/_envs/remote/cloud.yml', 'host: %host%');
+        $config = $this->load("params: [{host: cloud.test}]\nsuites: {web: {browser: none, env: {dev: {host: localhost}, chrome: {tabs: 2}}}}");
+        $read = static fn(?string $env) => array_map(static fn($key) => Configuration::suiteSettings('web', $config, $env)[$key] ?? null, ['browser', 'size', 'tabs', 'host', 'current_environment']);
+        self::assertSame(['none', null, null, null, null], $read(null));
+        self::assertSame(['chrome', 'large', 2, null, 'chrome'], $read('chrome'));
+        self::assertSame(['chrome', 'large', 2, 'cloud.test', 'chrome,cloud'], $read('chrome,cloud'));
+        self::assertSame('localhost', $read('cloud,dev')[3]);
+        $this->expectExceptionMessage('Environment safari is not defined for suite web');
+        $read('safari');
+    }
+
+    public function testTheCommandLineWins(): void
+    {
+        $config = $this->load('suites: {web: {shuffle: false, env: {slow: {shuffle: false}}}}', ['shuffle' => true]);
+        self::assertTrue(Configuration::suiteSettings('web', $config, 'slow')['shuffle']);
+        $config = Configuration::override(['shuffle' => 'later']);
+        self::assertSame('later', Configuration::suiteSettings('web', $config, 'slow')['shuffle']);
+        self::assertSame('added', Configuration::append(['note' => 'added'])['note']);
+        self::assertSame(['later', 'added'], [Configuration::config()['shuffle'], Configuration::config()['note']]);
+    }
+
+    public function testSettingsOfTheCommandLineWinOverSuites(): void
+    {
+        $config = $this->load('suites: {web: {shuffle: false, env: {slow: {error_level: E_ALL}}}}', ['settings' => ['shuffle' => true, 'error_level' => 'E_ERROR']]);
+        $settings = Configuration::suiteSettings('web', $config, 'slow');
+        self::assertSame([true, 'E_ERROR'], [$settings['shuffle'], $settings['error_level']]);
+    }
+
+    public function testKeepsWhatIsAppendedWhenTheFileIsLoadedAgain(): void
+    {
+        $yaml = 'namespace: Shop';
+        $this->load($yaml);
+        Configuration::append(['modules' => ['config' => ['Db' => ['dsn' => 'x']]]]);
+        self::assertSame('x', $this->load($yaml, ['settings' => ['colors' => false]])['modules']['config']['Db']['dsn']);
+        $this->load('namespace: Shop', []);
+        self::assertSame('Shop', Configuration::config()['namespace']);
+    }
+
+    public function testAllowsPlaceholdersInParents(): void
+    {
+        $this->write('tests/web.suite.yml', 'extends: %preset%.yml');
+        $this->write('tests/base.yml', 'actor: Base');
+        self::assertSame('Base', Configuration::suiteSettings('web', $this->load('params: [{preset: base}]'))['actor']);
+    }
+
+    public function testFindsSuitesInAnyDirectory(): void
+    {
+        $this->write('a[b]/tests/web.suite.yml');
+        Configuration::config($this->write('a[b]/codeception.yml'));
+        self::assertSame(['web'], Configuration::suites());
+    }
+
+    public static function merges(): iterable
+    {
+        yield 'maps' => [['a' => ['b' => 1, 'c' => 2]], ['a' => ['b' => 3]], ['a' => ['b' => 3, 'c' => 2]]];
+        yield 'lists' => [['a' => [1, 2]], ['a' => [3, 2]], ['a' => [3, 2, 1]]];
+        yield 'list instead of a value' => [['a' => 1], ['a' => [2]], ['a' => [2]]];
+        yield 'value instead of a map' => [['a' => ['b' => 1]], ['a' => false], ['a' => false]];
+        yield 'nothing' => [['a' => ['b' => 1]], [], ['a' => ['b' => 1]]];
+    }
+
+    #[DataProvider('merges')]
+    public function testMerges(array $base, array $override, array $expected): void
+    {
+        self::assertSame($expected, Configuration::mergeConfigs($base, $override));
+    }
+
+    #[TestWith([['Db', ['REST' => ['url' => '/']], 'Asserts'], ['Db', 'REST', 'Asserts']])]
+    #[TestWith([['Db', ['Db' => ['dsn' => '']], 'Cli'], ['Db', 'Cli']])]
+    public function testListsModules(array $enabled, array $expected): void
+    {
+        self::assertSame($expected, Configuration::modules(['modules' => ['enabled' => $enabled]]));
+        self::assertNotContains('Db', Configuration::modules(['modules' => ['enabled' => $enabled, 'disabled' => ['Db']]]));
+    }
+
+    public function testKnowsEnabledExtensions(): void
+    {
+        $this->load('extensions: {enabled: [\Shop\Recorder, {Shop\Logger: {level: 1}}]}');
+        self::assertTrue(Configuration::isExtensionEnabled('Shop\Recorder'));
+        self::assertTrue(Configuration::isExtensionEnabled('\Shop\Logger'));
+        self::assertFalse(Configuration::isExtensionEnabled('Shop\Other'));
+    }
+
+    public function testFindsIncludedProjects(): void
+    {
+        foreach (['a/codeception.yml', 'packs/b/codeception.dist.yml', 'packs/b/deep/c/codeception.yml', 'packs/none/readme.md', 'packs/b/vendor/x/codeception.yml', 'packs/b/.cache/codeception.yml'] as $file) {
+            $this->write($file);
+        }
+        $this->load('include: [a, packs/*, missing]');
+        $root = realpath($this->directory());
+        self::assertSame(["$root/a", "$root/packs/b", "$root/packs/b/deep/c", "$root/missing"], Configuration::includes());
+    }
+
+    public function testExplainsThatNoProjectIsIncluded(): void
+    {
+        $this->expectExceptionMessage('could not be found in "packs/*"');
+        $this->load('include: [packs/*]');
+    }
+
+    public function testKeepsWhatIsLoaded(): void
+    {
+        $this->load('namespace: First');
+        Configuration::$lock = true;
+        try {
+            self::assertSame('First', $this->load('namespace: Second')['namespace']);
+        } finally {
+            Configuration::$lock = false;
+        }
+        self::assertTrue(Configuration::exists());
+    }
+}
