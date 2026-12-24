@@ -111,12 +111,12 @@ class GroupManager
             if ($file[0] === '/' && count($pathParts) > 1) {
                 // Take segment before first :
                 $this->checkIfFileExists($pathParts[0], $group);
-                return sprintf('%s:%s', realpath($pathParts[0]), $pathParts[1]);
+                return sprintf('%s:%s', realpath($pathParts[0]), implode(':', array_slice($pathParts, 1)));
             } elseif (count($pathParts) > 2) {
                 // On Windows take segment before second :
                 $fullPath = $pathParts[0] . ':' . $pathParts[1];
                 $this->checkIfFileExists($fullPath, $group);
-                return sprintf('%s:%s', realpath($fullPath), $pathParts[2]);
+                return sprintf('%s:%s', realpath($fullPath), implode(':', array_slice($pathParts, 2)));
             }
 
             $this->checkIfFileExists($file, $group);
@@ -129,7 +129,7 @@ class GroupManager
 
         $dirtyPath = $this->rootDir . $pathParts[0];
         $this->checkIfFileExists($dirtyPath, $group);
-        return sprintf('%s:%s', realpath($dirtyPath), $pathParts[1]);
+        return sprintf('%s:%s', realpath($dirtyPath), implode(':', array_slice($pathParts, 1)));
     }
 
     private function checkIfFileExists(string $path, string $group): void

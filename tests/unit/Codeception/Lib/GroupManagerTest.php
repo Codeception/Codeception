@@ -226,6 +226,31 @@ FEATURE);
         }
     }
 
+    public function testScenarioTitleWithColonMatches()
+    {
+        $feature = tempnam(sys_get_temp_dir(), 'colon');
+        file_put_contents($feature, <<<FEATURE
+Feature: Login
+  Scenario: Login: valid: user
+    Given I have a kettle
+
+  Scenario: Login: wrong password
+    Given I have a kettle
+FEATURE);
+
+        try {
+            $this->manager = new GroupManager(['important' => [$feature . ':Login: valid: user']]);
+            $loader = new GherkinLoader();
+            $loader->loadTests($feature);
+            [$valid, $wrong] = $loader->getTests();
+
+            $this->assertContains('important', $this->manager->groupsForTest($valid));
+            $this->assertNotContains('important', $this->manager->groupsForTest($wrong));
+        } finally {
+            unlink($feature);
+        }
+    }
+
     protected function makeTestCase(string $file, string $name = ''): TestCaseWrapper
     {
         $testcase = new TestCaseWrapper(clone $this);
