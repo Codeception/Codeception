@@ -31,7 +31,7 @@ COMPOSER_ROOT_VERSION=5.4.x-dev composer install
 * `tests/Unit` are test cases of PHPUnit, for classes on their own. PHPUnit itself runs them, so that they tell what is wrong even if the framework doesn't start.
 * `tests/Cli` run `codecept` in a copy of the project in `tests/_data/project`, and look at what a person would see. Most features belong here.
 
-`php tools/coverage.php` measures what all processes of a command execute. It needs the extension pcov.
+`php tools/coverage.php composer test` measures what all processes of this or another command execute. It needs the extension pcov.
 
 ### Modules and extensions
 

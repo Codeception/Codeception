@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 ARG flavor=trixie
-# The images are published for every PHP version that is supported, this is the default one
+# docker.yml publishes images for other versions as well
 ARG PHP_VERSION=8.5
 
 FROM php:${PHP_VERSION}-cli-${flavor}

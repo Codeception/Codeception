@@ -17,7 +17,6 @@ permissions:
 
 env:
   TAG: ${{ github.event.release.tag_name || inputs.tag }}
-  # the repository variable DOCKERHUB_IMAGE sets another image
   IMAGE: ${{ vars.DOCKERHUB_IMAGE || 'codeception/codeception' }}
 
 jobs:
@@ -45,6 +44,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Prepare build context
         run: |
@@ -134,6 +134,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Download digests
         uses: actions/download-artifact@v8

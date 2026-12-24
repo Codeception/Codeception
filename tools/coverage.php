@@ -32,12 +32,12 @@ if ($directory = getenv('COVERAGE_OF_PROCESSES')) {
 require __DIR__ . '/../vendor/autoload.php';
 
 $options = getopt('', ['save:', 'compare:'], $rest);
-$command = implode(' ', array_slice($argv, $rest));
+$command = implode(' ', array_map(escapeshellarg(...), array_slice($argv, $rest)));
 $command !== '' || exit("Usage: php tools/coverage.php [--save=file] [--compare=file] <command>\n");
 $root = dirname(__DIR__);
 
 $directory = sys_get_temp_dir() . '/coverage-' . getmypid();
-mkdir("$directory/php.d", 0700, true) || exit("Can't create $directory\n");
+mkdir($directory, 0700) && mkdir("$directory/php.d") || exit("Can't create $directory\n");
 file_put_contents("$directory/php.d/coverage.ini", 'auto_prepend_file=' . __FILE__ . "\npcov.enabled=1\npcov.directory=$root\npcov.exclude=\"~/vendor/(?!codeception/codeception/)~\"\n");
 passthru('COVERAGE_OF_PROCESSES=' . escapeshellarg($directory) . ' PHP_INI_SCAN_DIR=' . escapeshellarg(getenv('PHP_INI_SCAN_DIR') . ":$directory/php.d") . " $command", $exitCode);
 

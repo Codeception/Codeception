@@ -5,7 +5,7 @@ declare(strict_types=1);
 $codecept = 'php vendor/bin/codecept run';
 
 $serve = static fn(array $roots, string $run) => "trap 'kill \$(jobs -p)' EXIT; "
-    . implode('', array_map(static fn($port, $root) => "php -S 0.0.0.0:$port -t $root >/dev/null 2>&1 & ", array_keys($roots), $roots))
+    . implode('', array_map(static fn(int|string $port, string $root) => "php -S 0.0.0.0:$port -t $root >/dev/null 2>&1 & ", array_keys($roots), $roots))
     . "sleep 0.3; $run";
 
 $anonymizeLines = "sed -i -E 's/#L[0-9]+/#L/' docs/reference/*.md";
@@ -40,7 +40,7 @@ return [
         'module-soap' => ['run' => $codecept],
         // its test cases expect the directory layout that the application had before 2.0.55
         'module-yii2' => ['require' => ['yiisoft/yii2-app-advanced' => '2.0.54'], 'run' => ['php vendor/bin/codecept build', $codecept]],
-        // some of its tests declare the same #[Covers] twice, which PHPUnit warns about
+        // some of its tests declare the same #[CoversMethod] twice, which PHPUnit warns about
         'robo-paracept' => ['run' => 'php vendor/bin/phpunit --bootstrap tests/bootstrap.php tests/ --exclude-group example --stderr --do-not-fail-on-phpunit-warning'],
         'module-webdriver' => [
             'without' => 'testFailedSeeInPopup and testFailedDontSeeInPopup, which expect a message that PHPUnit has reworded',
@@ -50,7 +50,7 @@ return [
             ]],
         'module-playwright' => [
             'lock' => 'port 8000',
-            // the version of playwright that matches the browser installed on this machine
+            // PLAYWRIGHT_VERSION has to match the installed browser
             'install' => ['composer update -n --no-progress', 'npm i --no-save --no-audit --no-fund playwright@${PLAYWRIGHT_VERSION:-1.63.0}'],
             'run' => ['php vendor/bin/codecept build', $serve(
                 [8000 => 'tests/data/app'],
@@ -145,7 +145,7 @@ return [
             ],
             'run' => [
                 'git checkout -q -- docs _includes',
-                ...array_map(static fn($part) => "php vendor/bin/robo build:docs-$part", ['modules', 'utils', 'commands', 'stub', 'api', 'extensions']),
+                ...array_map(static fn(string $part) => "php vendor/bin/robo build:docs-$part", ['modules', 'utils', 'commands', 'stub', 'api', 'extensions']),
                 $anonymizeLines,
                 'git --no-pager diff --exit-code && echo "OK (all pages are the same)"',
             ],
