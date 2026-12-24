@@ -28,7 +28,7 @@ final class Codecept extends Module
     private int $exitCode = 0;
 
     /** @var resource|null */
-    private $server = null;
+    private $server;
 
     public function _beforeSuite(array $settings = []): void
     {

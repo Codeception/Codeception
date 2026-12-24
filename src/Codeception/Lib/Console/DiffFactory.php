@@ -8,9 +8,6 @@ use SebastianBergmann\Comparator\ComparisonFailure;
 
 class DiffFactory
 {
-    /** @var \WeakMap<ComparisonFailure, string>|null */
-    private static ?\WeakMap $diffs = null;
-
     public function createDiff(ComparisonFailure $failure): ?string
     {
         $diff = preg_replace('~^\s*--- .*\n\+\+\+ .*\n~', '', self::diffOf($failure));
@@ -20,7 +17,7 @@ class DiffFactory
     /** The failure compares its values each time it's asked, but several reports print them. */
     public static function diffOf(ComparisonFailure $failure): string
     {
-        self::$diffs ??= new \WeakMap();
-        return self::$diffs[$failure] ??= $failure->getDiff();
+        static $diffs = new \WeakMap();
+        return $diffs[$failure] ??= $failure->getDiff();
     }
 }

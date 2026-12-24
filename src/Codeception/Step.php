@@ -16,7 +16,7 @@ abstract class Step implements \Stringable
 
     protected bool $failed = false;
 
-    private ?\Throwable $failure = null;
+    public private(set) ?\Throwable $failure = null;
 
     protected ?Meta $metaStep = null;
 
@@ -56,11 +56,6 @@ abstract class Step implements \Stringable
     public function hasFailed(): bool
     {
         return $this->failed;
-    }
-
-    public function getFailure(): ?\Throwable
-    {
-        return $this->failure;
     }
 
     public function setFailure(\Throwable $failure): void

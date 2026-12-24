@@ -71,11 +71,6 @@ return [
             'install' => ['composer update -n --no-progress', 'cp .env.testing .env', 'php artisan config:cache', 'touch database/database.sqlite', 'php artisan migrate --seed --env=testing --force'],
             'run' => "$codecept Functional",
         ],
-        'lumen-module-tests' => [
-            'branch' => 'codeception5', 'modules' => ['module-lumen'], 'require' => ['phpunit/phpunit' => '^12.5'],
-            'install' => ['composer update -n --no-progress', 'cp .env.testing .env', 'php artisan cache:clear', 'touch database/database.sqlite', 'php artisan migrate --seed --env=testing --force'],
-            'run' => ['php vendor/bin/codecept build', "$codecept Functional"],
-        ],
         'module-laminas' => [
             'install' => [
                 '[ -d framework-tests ] || git clone -q --depth 1 --recursive -b 5.0 https://github.com/Naktibalda/codeception-laminas-tests framework-tests',
@@ -160,6 +155,7 @@ return [
         'sample-l4-app' => 'Laravel 4, which needs ext-mcrypt',
         'codeception-laravel5-sample' => 'requires fzaninotto/faker, which stops at PHP 7',
         'codeception-lumen-sample' => 'requires fzaninotto/faker, which stops at PHP 7',
+        'lumen-module-tests' => 'module-lumen supports Lumen up to 8, which requires Symfony 5.4',
         'AspectMock' => 'its dependencies (goaop/framework 4, symfony/finder, PHPUnit 9) exclude each other',
         'WordPress-plugin-testing' => 'bundles a WordPress of 2013, which PHP 8 cannot parse',
         'phpunit-wrapper' => 'abandoned adapter for PHPUnit 9, replaced by this package',

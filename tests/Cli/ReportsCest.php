@@ -86,7 +86,7 @@ final class ReportsCest
         $I->seeInOutput('JUNIT XML report generated in file://');
         $xml = simplexml_load_string($I->grabProjectFile('out/report.xml'));
         $suite = $xml->testsuite;
-        $attributes = static fn(\SimpleXMLElement $element, string ...$names) => array_map(static fn($name) => (string) $element[$name], $names);
+        $attributes = static fn(\SimpleXMLElement $element, string ...$names) => array_map(static fn(string $name) => (string) $element[$name], $names);
         $I->assertSame(['Unit', '9', '7', '1', '2', '2', '1'], $attributes($suite, 'name', 'tests', 'assertions', 'errors', 'failures', 'skipped', 'useless'));
         $case = static fn(string $name) => $suite->xpath("testcase[@name='$name']")[0];
         $I->assertCount(2, $suite->xpath("testcase[@name='passes']"));
@@ -127,7 +127,7 @@ final class ReportsCest
         $I->writeProjectFile('tests/Unit/ShopCest.php', "<?php class ShopCest { function shops(UnitTester \$I, Shop \$shop) {\n\$shop->buys();\n\$shop->buys();\n\$shop->pays();\n\$I->comment('out'); } }");
         $I->runCodecept('run', 'Unit', 'ShopCest', '--html');
         $page = \Dom\HTMLDocument::createFromString($I->grabProjectFile('out/report.html'), LIBXML_NOERROR);
-        $steps = array_map(static fn($step) => ($step->closest('.substeps') ? '> ' : '') . trim($step->textContent), iterator_to_array($page->querySelectorAll('.stepName')));
+        $steps = array_map(static fn(\Dom\Element $step) => ($step->closest('.substeps') ? '> ' : '') . trim($step->textContent), iterator_to_array($page->querySelectorAll('.stepName')));
         $I->assertSame(['Shop: buys', '> I see value 1,1', 'Shop: buys', '> I see value 1,1', 'Shop: pays', '> I see value 1,1', '> paid', 'out'], $steps);
     }
 

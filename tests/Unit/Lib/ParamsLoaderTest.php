@@ -63,7 +63,7 @@ final class ParamsLoaderTest extends UnitTestCase
     }
 
     #[TestWith(['params.xml', '<p><parameter key="debug" type="bool">perhaps</parameter></p>', "Invalid boolean value 'perhaps' for parameter 'debug'"])]
-    #[TestWith(['params.xml', '<p>', "isn't valid XML"])]
+    #[TestWith(['params.xml', '<p>', 'not well-formed'])]
     #[TestWith(['params.xml', '<p><debug type="bool">perhaps</debug></p>', "Invalid boolean value 'perhaps' for parameter 'debug'"])]
     #[TestWith(['params.txt', 'a=1', "isn't supported"])]
     #[TestWith(['params.php', '<?php return 5;', "params.php\nIt doesn't contain an array"])]

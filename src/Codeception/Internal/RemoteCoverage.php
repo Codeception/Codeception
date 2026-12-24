@@ -143,9 +143,9 @@ final class RemoteCoverage extends Module
             $this->fetchReports();
             return;
         }
-        $start = microtime(true);
+        $start = hrtime(true);
         while (!$coverage = $this->fetchCoverage()) {
-            if (microtime(true) - $start > self::SECONDS_TO_WAIT) {
+            if (hrtime(true) - $start > self::SECONDS_TO_WAIT * 1e9) {
                 throw new ModuleException($this, 'No code coverage has been received from ' . self::withoutPassword($this->url()) . '. Is c3.php included by the application?');
             }
             usleep(100_000);

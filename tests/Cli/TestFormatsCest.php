@@ -399,9 +399,9 @@ final class TestFormatsCest
         $I->runCodecept('run');
         $I->seeInOutput('Tests: 1, Assertions: 0, Errors: 1.');
         if (method_exists(\PHPUnit\Framework\Attributes\DataProvider::class, 'skipWhenEmpty')) {
-            $I->writeTest('ATest', '#[PHPUnit\Framework\Attributes\DataProvider("none", skipWhenEmpty: true)] function testA($x) {} static function none() { return []; }');
+            $I->writeTest('ATest', '#[PHPUnit\Framework\Attributes\DataProvider("none", skipWhenEmpty: true)] function testA($x) {} #[PHPUnit\Framework\Attributes\DataProvider("none", true, true)] function testB($x) {} static function none() { return []; }');
             $I->runCodecept('run');
-            $I->seeInOutput('Tests: 1, Assertions: 0, Skipped: 1.');
+            $I->seeInOutput('Tests: 2, Assertions: 0, Skipped: 2.');
         }
     }
 }

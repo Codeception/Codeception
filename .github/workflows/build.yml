@@ -69,7 +69,7 @@ jobs:
           - os: ubuntu-latest
             php: '8.4'
             phpunit: '13'
-            flags: --with symfony/console:^6.4 --with symfony/yaml:^6.4 --with symfony/event-dispatcher:^6.4
+            flags: --with symfony/console:^7.4 --with symfony/event-dispatcher:^7.4 --with symfony/var-dumper:^7.4 --with symfony/yaml:^7.4
           - os: windows-latest
             php: '8.5'
             phpunit: '13'

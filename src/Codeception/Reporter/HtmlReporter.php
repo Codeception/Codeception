@@ -149,7 +149,7 @@ class HtmlReporter implements EventSubscriberInterface
             $this->test = $test;
             $this->count++;
         }
-        $fails = [...$test->getMetadata()->getSoftFailures(), ...$event instanceof FailEvent ? [$event->getFail()] : [], ...$test instanceof Cest ? $test->hookFailures : []];
+        $fails = [...$test->getMetadata()->softFailures, ...$event instanceof FailEvent ? [$event->getFail()] : [], ...$test instanceof Cest ? $test->hookFailures : []];
         foreach ($fails as $fail) {
             $this->fails[spl_object_id($fail)] = $fail;
         }

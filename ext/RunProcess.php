@@ -108,8 +108,8 @@ class RunProcess extends Extension
             proc_terminate($process, $signal);
         };
         $signal(15);
-        for ($start = microtime(true); proc_get_status($process)['running']; usleep(10_000)) {
-            if (microtime(true) - $start > self::SECONDS_TO_STOP) {
+        for ($start = hrtime(true); proc_get_status($process)['running']; usleep(10_000)) {
+            if (hrtime(true) - $start > self::SECONDS_TO_STOP * 1e9) {
                 $signal(9);
                 return;
             }

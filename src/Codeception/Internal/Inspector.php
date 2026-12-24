@@ -116,7 +116,7 @@ final readonly class Inspector
             $width = max([0, ...array_map(static fn(array $step) => mb_strlen($step[2]), $steps)]);
             $this->output->line("Steps from $context context:\n", 'bold');
             foreach ($steps as [$class, $method, $pattern]) {
-                $this->output->line('  ' . $pattern . str_repeat(' ', $width - mb_strlen($pattern)) . "  $class::$method");
+                $this->output->line('  ' . mb_str_pad($pattern, $width) . "  $class::$method");
             }
             $steps || $this->output->line('  No steps are defined');
             $this->output->writeln('');

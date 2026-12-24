@@ -128,10 +128,12 @@ final class GenerateCest
     public function extendsCommands(CliTester $I): void
     {
         $I->writeProjectFile('tests/command.php', <<<'PHP'
-            <?php class Specialized extends Codeception\Command\GenerateTest implements Codeception\CustomCommandInterface {
+            <?php #[Symfony\Component\Console\Attribute\AsCommand('generate:special', 'Makes a special test', help: 'Name it well')]
+            class Specialized extends Codeception\Command\GenerateTest implements Codeception\CustomCommandInterface {
                 use Codeception\Lib\Generator\Shared\Classname;
                 private array $settings = ['namespace' => 'Tests', 'support_namespace' => 'Support'];
                 public static function getCommandName(): string { return 'generate:special'; }
+                protected function configure(): void { parent::configure(); $this->addOption('kind', null, 4, suggestedValues: ['smoke']); }
                 protected function execute(Symfony\Component\Console\Input\InputInterface $input, Symfony\Component\Console\Output\OutputInterface $output): int {
                     $output->writeln($this->supportNamespace() . $this->removeSuffix('LoginTest.php', 'Test') . $this->getNamespaceHeader('App/Login'));
                     return parent::execute($input, $output);
@@ -148,6 +150,11 @@ final class GenerateCest
         $I->seeSuccess();
         $I->seeInOutput("Tests\\Support\\Login\nnamespace App;");
         $I->grabProjectFile('tests/Unit/LoginTest.php');
+        $I->runCodecept('help', 'generate:special');
+        $I->seeInOutput('Makes a special test');
+        $I->seeInOutput('Name it well');
+        $I->runCodecept('_complete', '--no-interaction', '-sbash', '-c2', '-icodecept', '-igenerate:special', '-i--kind=');
+        $I->seeInOutput('smoke');
         $I->willAutoload('Template', 'tests/command.php');
         $I->runCodecept('init', '\Template');
         $I->seeSuccess();

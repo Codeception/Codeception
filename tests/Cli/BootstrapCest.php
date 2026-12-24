@@ -6,6 +6,7 @@ namespace Tests\Cli;
 
 use Codeception\Attribute\Examples;
 use Codeception\Example;
+use Codeception\Template\Bootstrap;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\CliTester;
 
@@ -130,7 +131,7 @@ final class BootstrapCest
     }
 
     #[Examples('bootstrap')]
-    #[Examples('Codeception\Template\Bootstrap')]
+    #[Examples(Bootstrap::class)]
     public function bootstrapsFromATemplate(CliTester $I, Example $example): void
     {
         $I->runCodecept('init', $example[0]);

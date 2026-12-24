@@ -129,7 +129,7 @@ final class ModuleContainerTest extends UnitTestCase
         $container = self::container(['config' => [NeedyHelper::class => ['depends' => [ConfiguredHelper::class, 'Asserts']]]]);
         $needy = $container->create(NeedyHelper::class);
         self::assertSame([$container->getModule(ConfiguredHelper::class), $container->getModule('Asserts')], $needy->given);
-        self::assertSame([], $container->getActions(), 'modules for the use of others have no actions, and needn\'t be configured');
+        self::assertSame([], $container->getActions(), "modules for the use of others have no actions, and needn't be configured");
 
         self::assertFalse($container->hasModule('\\' . NeedyHelper::class));
 
@@ -162,7 +162,7 @@ final class ModuleContainerTest extends UnitTestCase
     public function testNeedsFieldsOfModulesThatWereDependenciesBefore(): void
     {
         $container = self::container();
-        $container->create(ConfiguredHelper::class, false);
+        $container->create(ConfiguredHelper::class, active: false);
         $this->expectException(ModuleConfigException::class);
         $container->create(ConfiguredHelper::class);
     }
@@ -209,7 +209,7 @@ final class ModuleContainerTest extends UnitTestCase
     {
         $container = self::container();
         $container->create(RivalHelper::class);
-        $container->create('Asserts', false);
+        $container->create('Asserts', active: false);
         $container->validateConflicts();
         self::assertTrue($container->hasModule('Asserts'));
     }

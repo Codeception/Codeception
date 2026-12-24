@@ -78,7 +78,7 @@ final class ScenarioTest extends UnitTestCase
             $scenario->runStep($step = new Executor(static fn() => throw new \RuntimeException('no')));
             self::fail('The failure should stop the test');
         } catch (\RuntimeException $e) {
-            self::assertSame([$e, true], [$step->getFailure(), $step->hasFailed()]);
+            self::assertSame([$e, true], [$step->failure, $step->hasFailed()]);
         }
         self::assertSame(['step.before', 'step.fail', 'step.after'], array_map(static fn(string $entry) => strtok($entry, ' '), $this->log));
     }
@@ -90,7 +90,7 @@ final class ScenarioTest extends UnitTestCase
         $scenario = $this->scenario($modules);
         $scenario->getMetadata()->getDispatcher()->addSubscriber(new ModuleHooks($modules));
         self::assertNull($scenario->runStep(new ConditionalAssertion('seeNothing')));
-        self::assertCount(1, $scenario->getMetadata()->getSoftFailures());
+        self::assertCount(1, $scenario->getMetadata()->softFailures);
         self::assertTrue($scenario->getSteps()[0]->hasFailed());
         self::assertSame(['before', 'seeNothing', 'after'], LoggingModule::$log);
     }

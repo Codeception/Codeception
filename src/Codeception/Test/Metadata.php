@@ -30,7 +30,7 @@ class Metadata
     private array $reports = [];
 
     /** @var \Throwable[] */
-    private array $softFailures = [];
+    public private(set) array $softFailures = [];
 
     public function getName(): string
     {
@@ -187,12 +187,6 @@ class Metadata
     public function addSoftFailure(\Throwable $failure): void
     {
         $this->softFailures[] = $failure;
-    }
-
-    /** @return \Throwable[] */
-    public function getSoftFailures(): array
-    {
-        return $this->softFailures;
     }
 
     public function __clone()

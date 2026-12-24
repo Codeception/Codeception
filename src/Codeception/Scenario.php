@@ -144,14 +144,12 @@ class Scenario
         return $this->test->getMetadata()->getGroups();
     }
 
-    /** @return never */
-    public function skip(string $message = ''): void
+    public function skip(string $message = ''): never
     {
         Assert::markTestSkipped($message);
     }
 
-    /** @return never */
-    public function incomplete(string $message = ''): void
+    public function incomplete(string $message = ''): never
     {
         Assert::markTestIncomplete($message);
     }

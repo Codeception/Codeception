@@ -8,7 +8,7 @@ use Codeception\Step;
 
 class Meta extends Step
 {
-    public function __construct(string $action, array $arguments = [], private readonly string $subject = '', private readonly bool $isSentence = false)
+    public function __construct(string $action, array $arguments = [], private readonly string $subject = '', public readonly bool $isSentence = false)
     {
         parent::__construct($action, $arguments);
     }
@@ -17,20 +17,15 @@ class Meta extends Step
     {
     }
 
-    public function isSentence(): bool
-    {
-        return $this->isSentence;
-    }
-
     public function getHumanizedAction(): string
     {
-        return $this->isSentence() ? $this->action : parent::getHumanizedAction();
+        return $this->isSentence ? $this->action : parent::getHumanizedAction();
     }
 
     public function getPrefix(): string
     {
         return match (true) {
-            $this->isSentence() => $this->subject === '' ? '' : "$this->subject ",
+            $this->isSentence => $this->subject === '' ? '' : "$this->subject ",
             $this->subject === '' => 'I ',
             default => "$this->subject: ",
         };
@@ -38,21 +33,21 @@ class Meta extends Step
 
     public function toString(int $maxLength): string
     {
-        return $this->isSentence() ? $this->action : parent::toString($maxLength);
+        return $this->isSentence ? $this->action : parent::toString($maxLength);
     }
 
     public function getSentence(): string
     {
-        return $this->isSentence() ? $this->getPrefix() . $this->action : parent::getSentence();
+        return $this->isSentence ? $this->getPrefix() . $this->action : parent::getSentence();
     }
 
     public function getHtml(): string
     {
-        return $this->isSentence() ? htmlspecialchars($this->getSentence()) : parent::getHtml();
+        return $this->isSentence ? htmlspecialchars($this->getSentence()) : parent::getHtml();
     }
 
     public function getPhpCode(int $maxLength): string
     {
-        return $this->isSentence() ? $this->getSentence() : parent::getPhpCode($maxLength);
+        return $this->isSentence ? $this->getSentence() : parent::getPhpCode($maxLength);
     }
 }

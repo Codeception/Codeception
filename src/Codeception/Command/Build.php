@@ -48,7 +48,7 @@ class Build extends Command
             $manager = new SuiteManager(new EventDispatcher(), $suite, $settings);
             $manager->createModules();
             $generator = new ActorGenerator($settings, $manager->getModuleContainer());
-            $this->save($generator->actionsFile(), $generator->actionsCode(), true);
+            $this->save($generator->actionsFile(), $generator->actionsCode(), isForced: true);
             class_exists($actor) || $this->save("{$this->getShortClassName($actor)}.php", $generator->actorCode());
             $output->writeln("<info>{$actor}Actions.php generated successfully.</info> Modules: " . implode(', ', array_keys($manager->getModuleContainer()->all())));
         }

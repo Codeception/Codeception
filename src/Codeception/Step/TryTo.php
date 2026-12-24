@@ -25,7 +25,7 @@ class TryTo extends Assertion implements GeneratedStep
         $action = $template->getVar('action');
 
         return $action === '' || preg_match('~^(?:am|have|wait|grab)~', $action) ? null : $template
-            ->place('doc', '* [!] Test won\'t be stopped on fail. Returns whether the action succeeded')
+            ->place('doc', "* [!] Test won't be stopped on fail. Returns whether the action succeeded")
             ->place('action', 'tryTo' . ucfirst($action))
             ->place('return_type', ': bool')
             ->place('return', 'return ')

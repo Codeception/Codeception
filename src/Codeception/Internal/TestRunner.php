@@ -65,7 +65,7 @@ final readonly class TestRunner
                 $assertions--;
             }
         }
-        $fails = array_values(array_filter([...$test->getMetadata()->getSoftFailures(), $thrown]));
+        $fails = array_values(array_filter([...$test->getMetadata()->softFailures, $thrown]));
         if ($problem = $coverage?->stop(!$fails, $time)) {
             $fails[] = $problem;
         }
@@ -108,13 +108,10 @@ final readonly class TestRunner
     /** @param \Throwable[] $fails */
     private function status(TestInterface $test, array $fails, int $assertions): Status
     {
-        foreach ([Status::Error, Status::Failure, Status::Incomplete, Status::Skipped] as $status) {
-            if (array_any($fails, static fn(\Throwable $fail) => Status::of($fail) === $status)) {
-                return $status;
-            }
-        }
+        $statuses = array_map(Status::of(...), $fails);
         $expectsNone = $test instanceof TestCaseWrapper && $test->getTestCase()->doesNotPerformAssertions();
-        return $this->reportUseless && ($assertions === 0) !== $expectsNone ? Status::Useless : Status::Success;
+        return array_find([Status::Error, Status::Failure, Status::Incomplete, Status::Skipped], static fn(Status $status) => in_array($status, $statuses, true))
+            ?? ($this->reportUseless && ($assertions === 0) !== $expectsNone ? Status::Useless : Status::Success);
     }
 
     /** Listeners of the groups come first. */

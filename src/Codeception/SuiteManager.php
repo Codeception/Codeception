@@ -216,7 +216,7 @@ class SuiteManager
                 if ($result->shouldStop()) {
                     break;
                 }
-                if ($this->suite->backupsGlobals() && $test instanceof Test\TestCaseWrapper) {
+                if ($this->suite->backupsGlobals && $test instanceof Test\TestCaseWrapper) {
                     $test->getTestCase()->setBackupGlobals(true);
                 }
                 $outcome = $runner->run($test, $fixtures->before($test), $coverage);

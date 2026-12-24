@@ -26,14 +26,13 @@ class ParamsLoader
         $file = codecept_absolute_path($source);
         is_file($file) || throw new ConfigurationException("Params file $file can't be found");
         try {
-            $values = match (true) {
-                str_ends_with($file, '.php') => self::$php[$file] ??= require $file,
-                (bool) preg_match('~\.ya?ml$~', $file) => self::parseYaml($file),
-                str_ends_with($file, '.json') => json_decode(Files::read($file), true, flags: JSON_THROW_ON_ERROR),
-                str_ends_with($file, '.ini') => ($values = @parse_ini_file($file)) === false ? throw new \RuntimeException(error_get_last()['message'] ?? 'Its syntax is invalid') : $values,
-                str_ends_with($file, '.xml') => self::parseXml($file),
-                (bool) preg_match('~\.env(?:\.[\w-]+)*$~', $file) => self::loadDotenv($file),
-                default => throw new ConfigurationException("Params can't be loaded from $file, its format isn't supported"),
+            $values = match (pathinfo($file, PATHINFO_EXTENSION)) {
+                'php' => self::$php[$file] ??= require $file,
+                'yml', 'yaml' => self::parseYaml($file),
+                'json' => json_decode(Files::read($file), true, flags: JSON_THROW_ON_ERROR),
+                'ini' => ($values = @parse_ini_file($file)) === false ? throw new \RuntimeException(error_get_last()['message'] ?? 'Its syntax is invalid') : $values,
+                'xml' => self::childrenOf(\Dom\XMLDocument::createFromString(Files::read($file), LIBXML_NOERROR)->documentElement),
+                default => preg_match('~\.env(?:\.[\w-]+)*$~', $file) ? self::loadDotenv($file) : throw new ConfigurationException("Params can't be loaded from $file, its format isn't supported"),
             };
         } catch (ConfigurationException $e) {
             throw $e;
@@ -50,30 +49,24 @@ class ParamsLoader
         return is_array($values) ? $values : throw new ConfigurationException("Params file $file is invalid");
     }
 
-    private static function parseXml(string $file): array
-    {
-        extension_loaded('simplexml') || throw new ConfigurationException('The extension simplexml is required to read ' . $file);
-        return self::childrenOf(@simplexml_load_file($file) ?: throw new ConfigurationException("Params file $file isn't valid XML"));
-    }
-
-    private static function childrenOf(\SimpleXMLElement $parent): array
+    private static function childrenOf(?\Dom\Element $parent): array
     {
         $values = [];
-        foreach ($parent->children() ?? [] as $parameter) {
-            $key = (string) ($parameter['key'] ?? ($parameter->getName() === 'parameter' ? '' : $parameter->getName()));
+        for ($parameter = $parent?->firstElementChild; $parameter; $parameter = $parameter->nextElementSibling) {
+            $key = $parameter->getAttribute('key') ?? ($parameter->localName === 'parameter' ? '' : $parameter->localName);
             $key === '' ? $values[] = self::valueOf($parameter) : $values[$key] = self::valueOf($parameter);
         }
         return $values;
     }
 
-    private static function valueOf(\SimpleXMLElement $parameter): mixed
+    private static function valueOf(\Dom\Element $parameter): mixed
     {
-        $value = (string) $parameter;
-        return match ((string) $parameter['type']) {
+        $value = (string) $parameter->textContent;
+        return match ($parameter->getAttribute('type')) {
             'collection' => self::childrenOf($parameter),
             'constant' => constant($value),
             'bool', 'boolean' => filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)
-                ?? throw new ConfigurationException("Invalid boolean value '$value' for parameter '" . ($parameter['key'] ?? $parameter->getName()) . "'"),
+                ?? throw new ConfigurationException("Invalid boolean value '$value' for parameter '" . ($parameter->getAttribute('key') ?? $parameter->localName) . "'"),
             'int', 'integer' => (int) $value,
             'float', 'double' => (float) $value,
             default => $value,

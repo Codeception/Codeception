@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Codeception\Attribute;
 
 #[\Attribute(\Attribute::TARGET_METHOD | \Attribute::IS_REPEATABLE)]
-final class Given
+final readonly class Given
 {
     public function __construct(string $description)
     {

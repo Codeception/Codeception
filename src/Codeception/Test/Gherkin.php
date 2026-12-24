@@ -28,7 +28,7 @@ class Gherkin extends ScenarioTest
         ?int $index = null,
     ) {
         $metadata = $this->getMetadata();
-        $metadata->setName((string) $scenarioNode->getTitle());
+        $metadata->setName((string) $scenarioNode->getName());
         $metadata->setFeature((string) $featureNode->getTitle());
         $metadata->setFilename((string) $featureNode->getFile());
         $index === null || $metadata->setIndex($index);
