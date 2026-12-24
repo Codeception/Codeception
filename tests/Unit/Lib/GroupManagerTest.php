@@ -33,6 +33,7 @@ final class GroupManagerTest extends UnitTestCase
     #[TestWith(['tests/Unit/Lib/GroupManagerTest.php:buys', true])]
     #[TestWith(['tests/Unit/Lib/GroupManagerTest.php:buy', true])]
     #[TestWith(['tests/Unit/Lib/GroupManagerTest.php:sells', false])]
+    #[TestWith(['tests/Unit/Lib:buys', false])]
     public function testMatchesPaths(string $path, bool $isMember): void
     {
         $manager = new GroupManager(['shop' => [$path]]);
@@ -56,13 +57,15 @@ final class GroupManagerTest extends UnitTestCase
         $loader->loadTests($file);
         $manager = new GroupManager(['shop' => $this->write('group', "$file:übung EINS")]);
         self::assertSame([['shop'], []], array_map($manager->groupsForTest(...), $loader->getTests()));
+        $manager = new GroupManager(['whole' => ["$file:a"]]);
+        self::assertSame([['whole'], ['whole']], array_map($manager->groupsForTest(...), $loader->getTests()));
     }
 
     public function testReadsFiles(): void
     {
         $directory = codecept_relative_path($this->directory());
         $this->write('part_1', self::FILE . "\n\n  tests/Unit/Util  \n");
-        $this->write('part_2', "tests/Unit/Util\r\n");
+        $this->write('part_2', "tests\\Unit\\Util\r\n");
         $this->write('part_empty');
         $manager = new GroupManager(['p*' => "$directory/part_*", 'failed' => "$directory/part_1", 'later' => "$directory/missing"]);
         self::assertSame(['own', 'p1', 'failed'], $manager->groupsForTest(self::cest()));
@@ -70,11 +73,24 @@ final class GroupManagerTest extends UnitTestCase
         self::assertSame([codecept_root_dir('tests/Unit/Util')], $manager->toArray()['p2']);
     }
 
+    public function testKeepsWhatFollowsThePlaceholder(): void
+    {
+        $this->write('part_a.txt', self::FILE);
+        self::assertSame(['x_a.txt'], array_keys(new GroupManager(['x_*' => codecept_relative_path($this->directory()) . '/part_*.txt'])->toArray()));
+    }
+
     public function testNoticesWhatIsMissing(): void
     {
         $this->expectException(ConfigurationException::class);
         $this->expectExceptionMessageMatches('~tests/MissingCest.php.* in shop group does not exist~');
         new GroupManager(['shop' => ['tests/MissingCest.php:buys']]);
+    }
+
+    public function testNoticesWhatIsMissingInFiles(): void
+    {
+        $this->expectException(ConfigurationException::class);
+        $this->expectExceptionMessageMatches('~tests/missing.* in shop group does not exist~');
+        new GroupManager(['shop' => $this->write('group', "tests/Unit\ntests/missing")]);
     }
 
     public function testKnowsGroupsOfPlainTestCases(): void

@@ -83,6 +83,12 @@ final class ReportersTest extends UnitTestCase
         self::assertStringContainsString('ShopCept: 100% %s %d %%', $this->printed);
     }
 
+    public function testShortensLongNames(): void
+    {
+        new ReportPrinter([], $this->console())->testSuccess(new TestEvent(self::cept(str_repeat('x', 100)), 0));
+        self::assertStringContainsString('ShopCept: X' . str_repeat('x', 59) . ".....Ok\n", $this->printed);
+    }
+
     public function testPrintsWhenThereIsNothing(): void
     {
         new ReportPrinter([], $this->console())->afterResult(new PrintResultEvent(new ResultAggregator()));
@@ -111,7 +117,7 @@ final class ReportersTest extends UnitTestCase
             self::assertStringEndsWith(' 1', $page->querySelector("#toolbar-filter a[data-kind=scenario$kind]")->textContent);
             self::assertSame(in_array($kind, ['Failed', 'Error'], true), !$page->querySelector("tr.scenario$kind div[id]")->hasAttribute('hidden'), $kind);
         }
-        // reports are merged by these numbers
+        // robo-paracept renumbers these elements when it merges reports
         self::assertSame(['1', '2', '3', '4', '5', '6'], array_map(static fn($div) => substr($div->id, strlen('stepContainer')), iterator_to_array($page->querySelectorAll('.scenarioRow div[id^=stepContainer]'))));
         self::assertStringContainsString('<failure>', $page->querySelector('.scenarioFailed pre')->textContent);
         self::assertStringContainsString('report.html', $this->printed);

@@ -67,7 +67,9 @@ final class ConsoleTest extends UnitTestCase
         self::assertCount(2, $history->getAll());
         try {
             $history->save();
-            self::assertStringEqualsFile($file, "\$I->see(\"a\")\n\$I->see(\"b\")\n");
+            $history->add('$I->see("c")');
+            $history->save();
+            self::assertStringEqualsFile($file, "\$I->see(\"a\")\n\$I->see(\"b\")\n\$I->see(\"c\")\n");
         } finally {
             $history->clear();
             unlink($file);

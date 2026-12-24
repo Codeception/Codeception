@@ -20,6 +20,14 @@ final class InspectCest
         $I->seeInOutput(' I see "42"');
     }
 
+    public function printsStepsOfEachExample(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/DataCest.php', '<?php class DataCest { #[Codeception\Attribute\Examples("a"), Codeception\Attribute\Examples("b")] function shows(Support\UnitTester $I, Codeception\Example $example) { $I->assertNotEmpty($example[0]); } }');
+        $I->runCodecept('dry-run', 'Unit', 'DataCest');
+        $I->seeInOutput(' I assert not empty "a"');
+        $I->seeInOutput(' I assert not empty "b"');
+    }
+
     public function printsFeaturesWithUndefinedSteps(CliTester $I): void
     {
         $I->runCodecept('dry-run', 'Features', 'checkout.feature');
@@ -62,6 +70,14 @@ final class InspectCest
         $I->assertStringEndsWith('</body></html>', $html);
     }
 
+    public function writesScenariosOfBlockedTests(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/LaterCept.php', "<?php\n// @skip\n\$I = new Support\UnitTester(\$scenario);\n\$I->wantTo('skip it');");
+        $I->runCodecept('g:scenarios', 'Unit', '--single-file');
+        $I->seeInOutput('* Later rendered');
+        $I->assertStringContainsString("I WANT TO SKIP IT\n", $I->grabProjectFile('tests/_data/scenarios/Unit.txt'));
+    }
+
     public function listsStepDefinitions(CliTester $I): void
     {
         $I->runCodecept('gherkin:steps', 'Features');
@@ -91,6 +107,8 @@ final class InspectCest
         $I->seeInOutput("#[\Codeception\Attribute\When('I pay with a cheque')]");
         $I->seeInOutput("#[\Codeception\Attribute\Given('I paid :num1 to :arg1 at :num2::num3')]");
         $I->seeInOutput('public function iPaidToAt($num1, $arg1, $num2, $num3)');
+        $I->seeInOutput('public function itsShippedTo(\Behat\Gherkin\Node\TableNode $table)');
+        $I->seeInOutput('public function iSeeTheNote($arg1)');
         $I->assertSame(1, substr_count($I->grabOutput(), 'function iPaidToAt'));
 
         preg_match('~^ *#\[.*^ *}$~ms', $I->grabOutput(), $snippets);
@@ -167,14 +185,16 @@ final class InspectCest
                 public function grabNamed(): Named { throw new \Exception(); }
                 public function grabBoth(): \Countable&\Traversable { throw new \Exception(); }
                 public function grabEither(): int|string { throw new \Exception(); }
+                public function grabList(): \ArrayObject&\Countable { throw new \Exception(); }
                 public function grabDate(): \DateTime { throw new \Exception(); }
             }
             PHP);
         $I->writeProjectFile('tests/Unit.suite.yml', "actor: UnitTester\nmodules: {enabled: [\\Support\\Helper\\Typed]}");
-        $I->writeProjectFile('tests/Unit/TypedCest.php', '<?php class TypedCest { function all(Support\UnitTester $I) { $I->grabSelf(); $I->grabParent(); $I->grabSealed(); $I->grabNamed(); $I->grabEither(); $I->grabDate(); $I->comment("done"); } }');
+        $I->writeProjectFile('tests/Unit/TypedCest.php', '<?php class TypedCest { function all(Support\UnitTester $I) { $I->grabSelf(); $I->grabParent(); $I->grabSealed(); $I->grabNamed(); $I->grabBoth(); $I->grabEither(); $I->grabDate(); $I->comment("done"); $I->grabList(); } }');
         $I->runCodecept('dry-run', 'Unit', 'TypedCest');
         $I->seeSuccess();
         $I->seeInOutput('done');
+        $I->seeInOutput('The rest depends on real results');
     }
 
     public function suggestsPatternsWithTheSign(CliTester $I): void
@@ -190,5 +210,44 @@ final class InspectCest
         $I->runCodecept('gherkin:snippets', 'Features', 'ru.feature');
         $I->seeInOutput("#[\Codeception\Attribute\Given('я написал сценарий на языке :arg1')]");
         $I->seeInOutput('public function step_62e20dc62($arg1)');
+    }
+
+    public function preparesTestsForADryRun(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/InjectedCest.php', '<?php class InjectedCest { private ArrayObject $list; protected function _inject(ArrayObject $list) { $this->list = $list; } function a(Support\UnitTester $I) { $I->assertCount(0, $this->list); } }');
+        $I->runCodecept('dry-run', 'Unit', 'InjectedCest');
+        $I->seeInOutput('I assert count 0,"ArrayObject"');
+        $I->runCodecept('dry-run', 'Unit', 'CalculatorTest');
+        $I->seeInOutput('Suite Unit has no scenarios to show');
+    }
+
+    public function callsNoModuleInADryRun(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [\\Shop]}, step_decorators: [Quietly]}}");
+        $I->writeProjectFile('classes.php', '<?php class Shop extends Codeception\Module { function buy() { echo "[bought]"; } }
+            class Quietly extends Codeception\Step\Action implements Codeception\Step\GeneratedStep { static function getTemplate(Codeception\Util\Template $t): ?Codeception\Util\Template { return $t->place("action", "quietly" . ucfirst($t->getVar("action")))->place("step", "Quietly"); } function run(?Codeception\Lib\ModuleContainer $c = null) { $c->getModule("\\Shop")->buy(); return parent::run($c); } }
+            class_alias("Quietly", "Codeception\\Step\\Quietly");');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function a(UnitTester $I) { $I->quietlyBuy(); $I->comment("goes on"); } }');
+        $I->runCodecept('dry-run', 'Unit');
+        $I->seeInOutput('goes on');
+        $I->dontSeeInOutput('[bought]');
+    }
+
+    public function suggestsPatternsForNumbersWithUnits(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Features/unit.feature', "Feature: A\n Scenario: B\n  When I weigh 3.5kg and 4 lb\n");
+        $I->runCodecept('gherkin:snippets', 'Features', 'unit.feature');
+        $I->seeInOutput("'I weigh 3.5kg and :num1 lb'");
+        $I->seeInOutput('\PHPUnit\Framework\Assert::markTestIncomplete(');
+    }
+
+    public function describesActionsWithAliases(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [\\Shop]}}}");
+        $I->writeProjectFile('classes.php', '<?php class Shop extends Codeception\Module { static array $aliases = ["buy" => "order"]; function order(): int { return 5; } }');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function a(UnitTester $I) { $I->comment("got " . json_encode($I->buy())); } }');
+        $I->runCodecept('dry-run', 'Unit');
+        $I->seeSuccess();
+        $I->seeInOutput('got 0');
     }
 }

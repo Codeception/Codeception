@@ -23,13 +23,14 @@ final class FormatsCest
             $I->execute(function () { echo '[executed]'; });
             $I->assertSame('shop', $scenario->getGroups()[0]);
             PHP);
-        $I->runCodecept('run', 'Unit', 'ShopCept', '--steps', '--xml');
+        $I->runCodecept('run', 'Unit', 'ShopCept', '--steps', '--xml', '--phpunit-xml');
         $I->seeSuccess();
         foreach (['ShopCept: Buy books', 'As a customer', 'As an admin', 'So that I read', 'I expect a shop', '[executed]'] as $text) {
             $I->seeInOutput($text);
         }
         $case = simplexml_load_string($I->grabProjectFile('tests/_output/report.xml'))->testsuite->testcase;
         $I->assertSame(['Shop', 'buy books', ''], [(string) $case['name'], (string) $case['feature'], (string) $case['class']]);
+        $I->assertSame('Shop', (string) simplexml_load_string($I->grabProjectFile('tests/_output/phpunit-report.xml'))->testsuite->testsuite['name']);
         $I->runCodecept('run', 'Unit', '-g', 'shop');
         $I->seeInOutput('OK (1 test,');
     }
@@ -66,7 +67,7 @@ final class FormatsCest
         $I->writeProjectFile('tests/Unit/OtherTest.php', '<?php class OtherTest extends PHPUnit\Framework\TestCase { function testMade() { $this->assertTrue(true); return 7; } }');
         $I->writeProjectFile('tests/Unit/PlainTest.php', <<<'PHP'
             <?php
-            use PHPUnit\Framework\Attributes\{BackupGlobals, Before, DataProvider, DataProviderExternal, Depends, DependsExternal, DependsUsingDeepClone, Group, Large, TestDox, TestWith};
+            use PHPUnit\Framework\Attributes\{Before, DataProvider, DataProviderExternal, Depends, DependsExternal, DependsUsingDeepClone, Group, Large, TestDox, TestWith};
 
             class Rows { static function all() { return ['external' => [3]]; } }
 
@@ -76,13 +77,15 @@ final class FormatsCest
                 static $shared;
                 static function setUpBeforeClass(): void { self::$shared = 'ready'; }
                 static function tearDownAfterClass(): void { echo '[class is done]'; }
-                #[Before] function prepare(): void { $GLOBALS['changed'] ??= 0; }
+                private $isPrepared = false;
+                #[Before] function prepare(): void { $this->isPrepared = true; }
                 static function rows() { yield 'one' => [1]; yield [2]; }
                 #[DataProvider('rows'), DataProviderExternal(Rows::class, 'all')] function testData($n) { $this->assertGreaterThan(0, $n); }
                 #[TestWith([1, 2])] #[TestWith([2, 3])] function testWith($a, $b) { $this->assertSame($a + 1, $b); }
-                function testProducer() { $this->assertSame('ready', self::$shared); return new ArrayObject(['a']); }
+                function testProducer() { $this->assertSame(['ready', true], [self::$shared, $this->isPrepared]); return new ArrayObject(['a']); }
                 #[Depends('testProducer'), DependsExternal(OtherTest::class, 'testMade')] function testConsumer(ArrayObject $list, int $made) { $list[] = 'b'; $this->assertSame([2, 7], [count($list), $made]); }
-                #[DependsUsingDeepClone('testProducer')] function testClone(ArrayObject $list) { $this->assertContains('a', $list); }
+                #[DependsUsingDeepClone('testProducer')] function testClone(ArrayObject $list) { $list[] = 'c'; $this->assertContains('a', $list); }
+                #[Depends('testProducer'), Depends('testClone')] function testOriginal(ArrayObject $list) { $this->assertNotContains('c', $list); }
                 /** @depends testFails */ function testNever($x) { $this->fail('It should be skipped'); }
                 function testFails() { $this->assertTrue(false); }
                 function testMock() { $m = $this->createMock(Countable::class); $m->expects($this->once())->method('count')->willReturn(5); $this->assertSame(5, $m->count()); }
@@ -92,7 +95,7 @@ final class FormatsCest
             }
             PHP);
         $I->runCodecept('run', 'Unit', '--filter', 'PlainTest|OtherTest');
-        $I->seeInOutput('Tests: 15,');
+        $I->seeInOutput('Tests: 16,');
         $I->seeInOutput('Failures: 2, Skipped: 1.');
         foreach (['Data | "one"', 'Data | "external"', 'With | #1', 'Consumer', 'Clone', 'Mock', 'Prints', 'Exception'] as $name) {
             $I->seeInOutput("✔ PlainTest: $name");
@@ -150,6 +153,7 @@ modules: {enabled: [\Support\Helper\Chat]}');
         $I->runCodecept('run', 'Unit', 'ChatCest', '--steps');
         $I->seeSuccess();
         $I->seeInOutput('nick does');
+        $I->seeInOutput('OK (1 test, 3 assertions)');
     }
 
     public function acceptsFormatsOfOtherPackages(CliTester $I): void
@@ -172,9 +176,11 @@ modules: {enabled: [\Support\Helper\Chat]}');
         $I->writeProjectFile('tests/Unit.suite.yml', "actor: UnitTester\nformats: [\\Support\\Notes]");
         $I->writeProjectFile('tests/Unit/a.note', "true\n");
         $I->writeProjectFile('tests/Unit/b.note', "false\n");
-        $I->runCodecept('run', 'Unit', '--filter', 'Note', '--xml');
+        $I->runCodecept('run', 'Unit', '--filter', 'Note', '--xml', '--ext', 'RunFailed');
         $I->seeInOutput('✔ Note a.note');
         $I->seeInOutput('✖ Note b.note');
+        $I->runCodecept('run', 'Unit', '-g', 'failed', '--ext', 'RunFailed');
+        $I->seeInOutput('Tests: 1, Assertions: 1, Failures: 1.');
         $I->runCodecept('run', 'Unit', 'a.note');
         $I->seeInOutput('OK (1 test, 1 assertion)');
     }

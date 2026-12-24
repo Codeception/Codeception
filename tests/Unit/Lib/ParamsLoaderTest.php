@@ -23,6 +23,7 @@ final class ParamsLoaderTest extends UnitTestCase
         yield 'empty INI' => ['params.ini', '', []];
         yield 'INI' => ['params.ini', "[database]\nhost = db\n[cache]\nttl = 5\n", ['host' => 'db', 'ttl' => '5']];
         yield 'environment file' => ['.env', "HOST=db\n", ['HOST' => 'db']];
+        yield 'environment file with references' => ['.env', "SHOP=\"books\"\n\n# comment\nSHOP_URL=\"\${SHOP}.test\"\n", ['SHOP' => 'books', 'SHOP_URL' => 'books.test']];
         yield 'environment file of a stage' => ['shop.env.testing', "HOST=db\n", ['HOST' => 'db']];
     }
 
@@ -62,6 +63,8 @@ final class ParamsLoaderTest extends UnitTestCase
     }
 
     #[TestWith(['params.xml', '<p><parameter key="debug" type="bool">perhaps</parameter></p>', "Invalid boolean value 'perhaps' for parameter 'debug'"])]
+    #[TestWith(['params.xml', '<p>', "isn't valid XML"])]
+    #[TestWith(['params.xml', '<p><debug type="bool">perhaps</debug></p>', "Invalid boolean value 'perhaps' for parameter 'debug'"])]
     #[TestWith(['params.txt', 'a=1', "isn't supported"])]
     #[TestWith(['params.php', '<?php return 5;', "params.php\nIt doesn't contain an array"])]
     #[TestWith(['params.json', '{', 'params.json'])]

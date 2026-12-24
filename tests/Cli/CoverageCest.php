@@ -32,6 +32,7 @@ final class CoverageCest
         foreach (['coverage/index.html', 'coverage.txt', 'crap4j.xml', 'cobertura.xml', 'coverage-phpunit/index.xml', 'coverage.serialized'] as $file) {
             $I->assertStringContainsString($file === 'crap4j.xml' ? 'add' : 'Calculator', $I->grabProjectFile("tests/_output/$file"), $file);
         }
+        $I->assertMatchesRegularExpression('~<test name="CalculatorTest:adds" [^>]*time="0\.0*[1-9]~', $I->grabProjectFile('tests/_output/coverage-phpunit/index.xml'));
         $I->seeInOutput('Code Coverage Report');
         $I->seeInOutput("Calculator\n  Methods: 100.00%");
         $I->seeInOutput('Serialized report generated in coverage.serialized');
@@ -130,7 +131,7 @@ final class CoverageCest
     public function fetchesReportsOfRemoteApplications(CliTester $I): void
     {
         $this->startApplication($I);
-        $I->writeProjectFile('codeception.yml', str_replace('coverage:', "coverage:\n    remote_context_options: {http: {header: 'Authorization: secret'}}", $I->grabProjectFile('codeception.yml')));
+        $I->writeProjectFile('codeception.yml', str_replace('coverage:', "coverage:\n    remote_context_options: {http: {header: \"Authorization: secret\\r\\n\"}}", $I->grabProjectFile('codeception.yml')));
         $I->runCodecept('run', 'Web', '--coverage-xml', '--coverage-html', '-o', 'coverage: remote: true', '-o', 'coverage: remote_config: other.yml');
         $I->seeSuccess();
         $I->assertSame('<coverage/>', $I->grabProjectFile('tests/_output/Web.remote.coverage.xml'));
@@ -147,6 +148,17 @@ final class CoverageCest
         );
     }
 
+    public function sendsTheCookieToOtherHosts(CliTester $I): void
+    {
+        $this->startApplication($I);
+        $I->writeProjectFile('tests/Web/HostCest.php', '<?php class HostCest { function visits(Support\WebTester $I) { $I->amOnUrl("http://localhost:" . (include "port.php")["port"]); } }');
+        $I->runCodecept('run', 'Web', 'HostCest', '--coverage-xml', '-o', 'coverage: remote: true');
+        $I->seeSuccess();
+        $request = json_decode(explode("\n", $I->grabProjectFile('requests.log'))[1], true);
+        $I->assertStringStartsWith('localhost', $request[1]['host']);
+        $I->assertStringContainsString('HostCest:visits', $request[2]['CODECEPTION_CODECOVERAGE']);
+    }
+
     public function reportsProblemsOfRemoteApplications(CliTester $I): void
     {
         $this->startApplication($I);
@@ -160,15 +172,22 @@ final class CoverageCest
         $I->runCodecept('run', 'Web', '--coverage-xml', '-o', "coverage: c3_url: 'http://127.0.0.1:1'");
         $I->seeFailure();
         $I->seeInOutput('Remote coverage is not available at http://127.0.0.1:1/c3/report/serialized');
+        $I->dontSeeInOutput('/c3/report/clear');
     }
 
     public function translatesPathsOfAContainer(CliTester $I): void
     {
-        $I->startServer();
-        $I->runCodecept('run', 'Web', '--coverage-xml', '-vvv', '-o', 'coverage: work_dir: ' . codecept_root_dir());
+        foreach (['src', 'container/src'] as $directory) {
+            $I->writeProjectFile("$directory/answer.php", "<?php\nfunction answer()\n{\n    return 42;\n}\n");
+        }
+        $I->writeProjectFile('codeception.yml', str_replace('[src/*]', "['*src/*']", $I->grabProjectFile('codeception.yml')));
+        $I->writeProjectFile('index.php', '<?php require getenv("AUTOLOAD"); require __DIR__ . "/c3.php"; require __DIR__ . "/container/src/answer.php"; echo answer();');
+        [$container] = $I->grabProjectFiles('container');
+        $I->startServer('-d', "pcov.directory=$container");
+        $I->runCodecept('run', 'Web', '--coverage-xml', '-o', "coverage: work_dir: $container");
         $I->seeSuccess();
-        $I->seeInOutput('Replacing all instances of ' . codecept_root_dir());
-        $I->assertSame('none', $this->covered($I, 'Calculator'));
+        $files = simplexml_load_string($I->grabProjectFile('tests/_output/coverage.xml'))->xpath('//file[metrics/@coveredstatements="1"]/@name');
+        $I->assertSame($I->grabProjectFiles('src/answer.php'), array_map(strval(...), $files));
     }
 
     public function mergesTheCoverageOfSuites(CliTester $I): void
@@ -214,5 +233,58 @@ final class CoverageCest
         $I->runCodecept('run', '--coverage');
         $I->seeFailure();
         $I->seeInOutput('set `coverage: include:`');
+    }
+
+    public function warnsAboutTargetsThatAreNotCovered(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/ForeignTest.php', '<?php #[PHPUnit\Framework\Attributes\CoversClass(ArrayObject::class)] class ForeignTest extends PHPUnit\Framework\TestCase { function testA() { $this->assertCount(0, new ArrayObject()); } }');
+        $I->runCodecept('run', 'Unit', 'ForeignTest', '--coverage-xml');
+        $I->seeSuccess();
+        $I->seeInOutput('WARNING: Class ArrayObject is not a valid target for code coverage in ForeignTest:testA');
+    }
+
+    public function asksTheBrowserForItsAddressWhenTestsStart(CliTester $I): void
+    {
+        $this->startApplication($I);
+        $I->writeProjectFile('tests/Support/Helper/Address.php', '<?php namespace Support\Helper; class Address extends \Codeception\Module { function _beforeSuite(array $settings = []) { $this->getModule("PhpBrowser")->_reconfigure(["url" => "http://127.0.0.1:' . $I->grabPort() . '"]); } }');
+        $I->writeProjectFile('tests/Web.suite.yml', "actor: WebTester\nmodules: {enabled: [{PhpBrowser: {url: 'http://127.0.0.1:1'}}, \\Support\\Helper\\Address]}");
+        $I->runCodecept('run', 'Web', '--coverage-xml', '-o', 'coverage: remote: true');
+        $I->seeSuccess();
+        $I->assertSame('<coverage/>', $I->grabProjectFile('tests/_output/Web.remote.coverage.xml'));
+    }
+
+    public function trustsOnlyTheFileOfALocalServer(CliTester $I): void
+    {
+        $I->writeProjectFile('index.php', '<?php require getenv("AUTOLOAD"); $coverage = Codeception\Coverage\PhpCodeCoverageFactory::create([]); echo str_contains($_SERVER["REQUEST_URI"], "serialized") ? serialize($coverage) : 42;');
+        $I->startServer();
+        $I->runCodecept('run', 'Web', '--coverage-xml');
+        $I->seeFailure();
+        $I->seeInOutput('No code coverage has been received');
+    }
+
+    public function showsUncoveredFilesOfASuite(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {coverage: {enabled: true, include: [src/*], show_uncovered: true}}}');
+        $I->writeProjectFile('src/idle.php', "<?php\nfunction idle()\n{\n    return 1;\n}\n");
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run', '--coverage-text', '--coverage-phpunit');
+        $I->assertMatchesRegularExpression('~Lines:\s+0.00% \(0/1\)~', $I->grabOutput());
+    }
+
+    public function measuresOnlySuitesThatAskForIt(CliTester $I): void
+    {
+        $I->amInAProject("coverage: {enabled: true, include: [src/*]}\nsuites: {First: {}, Second: {coverage: {enabled: false}}}");
+        foreach (['First', 'Second'] as $name) {
+            $I->writeProjectFile("src/$name.php", "<?php\nfunction $name()\n{\n    return 1;\n}\n");
+            $I->writeTest("{$name}Test", "function testIt() { require_once codecept_root_dir('src/$name.php'); \$this->assertSame(1, $name()); }", $name);
+        }
+        $I->runCodecept('run', '--coverage-text');
+        $I->assertMatchesRegularExpression('~Lines:\s+100.00% \(1/1\)~', $I->grabOutput());
+    }
+
+    public function ratesTheCoverage(CliTester $I): void
+    {
+        $I->runCodecept('run', 'Unit', 'CalculatorTest', '--coverage-html', '-o', 'coverage: low_limit: 20', '-o', 'coverage: high_limit: 50');
+        $I->assertStringContainsString('20% to 50%', html_entity_decode(strip_tags($I->grabProjectFile('tests/_output/coverage/index.html'))));
     }
 }

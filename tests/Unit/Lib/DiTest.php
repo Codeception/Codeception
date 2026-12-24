@@ -44,6 +44,8 @@ final class DiTest extends UnitTestCase
     {
         yield 'cycle' => [Chicken::class, "cyclic dependencies for class '" . Chicken::class . "'"];
         yield 'missing class' => ['Shop\Missing', '"Shop\Missing" does not exist'];
+        yield 'missing dependency' => [NeedsMissing::class, '"Shop\Missing" does not exist'];
+        yield 'dependency of a dependency' => [NeedsFactory::class, "Failed to resolve dependency '" . Factory::class . "'"];
         yield 'interface' => [NeedsInterface::class, "Failed to resolve dependency 'Countable'"];
         yield 'scalar' => [NeedsText::class, NeedsText::class . "::__construct(): Parameter 'text' must have default value"];
     }
@@ -117,6 +119,27 @@ class Egg
 class NeedsInterface
 {
     public function __construct(\Countable $list)
+    {
+    }
+}
+
+class NeedsMissing
+{
+    public function _inject(\Shop\Missing $missing): void
+    {
+    }
+}
+
+class Factory
+{
+    private function __construct()
+    {
+    }
+}
+
+class NeedsFactory
+{
+    public function _inject(Factory $factory): void
     {
     }
 }

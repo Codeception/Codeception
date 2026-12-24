@@ -12,6 +12,7 @@ use Codeception\Exception\ModuleRequireException;
 use Codeception\Lib\Interfaces\ConflictsWithModule;
 use Codeception\Lib\Interfaces\DependsOnModule;
 use Codeception\Lib\Interfaces\PartedModule;
+use Codeception\Lib\ModuleContainer;
 use Codeception\Module;
 use Codeception\Module\Asserts;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -23,14 +24,14 @@ final class ModuleContainerTest extends UnitTestCase
     {
         $container = self::container();
         $asserts = $container->create('Asserts');
-        $this->assertInstanceOf(Asserts::class, $asserts);
-        $this->assertSame($asserts, $container->create(Asserts::class));
-        $this->assertSame($asserts, $container->getModule('Asserts'));
-        $this->assertSame($asserts, $container->getModule(Asserts::class));
-        $this->assertSame(['Asserts' => $asserts], $container->all());
-        $this->assertSame($asserts, $container->moduleForAction('assertSame'));
-        $this->assertNull($container->moduleForAction('unknownAction'));
-        $this->assertFalse($container->hasModule('Db'));
+        self::assertInstanceOf(Asserts::class, $asserts);
+        self::assertSame($asserts, $container->create(Asserts::class));
+        self::assertSame($asserts, $container->getModule('Asserts'));
+        self::assertSame($asserts, $container->getModule(Asserts::class));
+        self::assertSame(['Asserts' => $asserts], $container->all());
+        self::assertSame($asserts, $container->moduleForAction('assertSame'));
+        self::assertNull($container->moduleForAction('unknownAction'));
+        self::assertFalse($container->hasModule('Db'));
     }
 
     public function testSuggestsWhatMayHaveBeenMeant(): void
@@ -71,8 +72,8 @@ final class ModuleContainerTest extends UnitTestCase
         }
         $actions = array_keys($container->getActions());
         sort($actions);
-        $this->assertSame($expected, $actions);
-        $this->assertSame($expected ? [ShopHelper::class] : [], array_values(array_unique($container->getActions())));
+        self::assertSame($expected, $actions);
+        self::assertSame($expected ? [ShopHelper::class] : [], array_values(array_unique($container->getActions())));
     }
 
     public static function actionRules(): iterable
@@ -86,6 +87,7 @@ final class ModuleContainerTest extends UnitTestCase
         yield 'a part, no matter the case' => [[], ['part' => 'ITEMS'], ['addItem', 'seeItem']];
         yield 'several parts' => [[], ['part' => ['items', 'orders']], ['addItem', 'payOrder', 'seeItem']];
         yield 'all parts' => [[], ['part' => 'all'], ['addItem', 'payOrder', 'seeItem']];
+        yield 'no part' => [[], ['part' => ''], ['addItem', 'payOrder', 'seeItem']];
         yield 'unknown part' => [[], ['part' => 'other'], []];
     }
 
@@ -93,9 +95,9 @@ final class ModuleContainerTest extends UnitTestCase
     {
         $class = ConfiguredHelper::class;
         $create = static fn(array $modules) => self::container($modules)->create($class)->_getConfig();
-        $this->assertEquals(['url' => 'a', 'port' => 80], $create(['config' => [$class => ['url' => 'a']]]));
-        $this->assertEquals(['url' => 'a', 'port' => 81], $create(['enabled' => [['\\' . $class => ['url' => 'a', 'port' => 81]]]]));
-        $this->assertEquals(['url' => 'b', 'port' => 81], $create(['enabled' => [[$class => ['url' => 'a', 'port' => 81]]], 'config' => [$class => ['url' => 'b']]]));
+        self::assertEquals(['url' => 'a', 'port' => 80], $create(['config' => [$class => ['url' => 'a']]]));
+        self::assertEquals(['url' => 'a', 'port' => 81], $create(['enabled' => [['\\' . $class => ['url' => 'a', 'port' => 81]]]]));
+        self::assertEquals(['url' => 'b', 'port' => 81], $create(['enabled' => [[$class => ['url' => 'a', 'port' => 81]]], 'config' => [$class => ['url' => 'b']]]));
     }
 
     public function testRequiresSettings(): void
@@ -110,30 +112,36 @@ final class ModuleContainerTest extends UnitTestCase
         $module = self::container(['config' => [ConfiguredHelper::class => ['url' => 'a']]])->create(ConfiguredHelper::class);
         $module->_reconfigure(['port' => 1]);
         $module->_reconfigure(['url' => 'b']);
-        $this->assertEquals(['url' => 'b', 'port' => 80], $module->_getConfig(), 'based on the original settings');
-        $this->assertSame(2, $module->reconfigured);
+        self::assertEquals(['url' => 'b', 'port' => 80], $module->_getConfig(), 'based on the original settings');
+        self::assertSame(2, $module->reconfigured);
         $module->_resetConfig();
-        $this->assertEquals(['url' => 'a', 'port' => 80], $module->_getConfig());
+        self::assertEquals(['url' => 'a', 'port' => 80], $module->_getConfig());
+    }
+
+    public function testGivesHelpersTheContainer(): void
+    {
+        $container = self::container();
+        self::assertSame($container, $container->create(AwareHelper::class)->container);
     }
 
     public function testGivesModulesTheOnesTheyDependOn(): void
     {
         $container = self::container(['config' => [NeedyHelper::class => ['depends' => [ConfiguredHelper::class, 'Asserts']]]]);
         $needy = $container->create(NeedyHelper::class);
-        $this->assertSame([$container->getModule(ConfiguredHelper::class), $container->getModule('Asserts')], $needy->given);
-        $this->assertSame([], $container->getActions(), 'modules for the use of others have no actions, and needn\'t be configured');
+        self::assertSame([$container->getModule(ConfiguredHelper::class), $container->getModule('Asserts')], $needy->given);
+        self::assertSame([], $container->getActions(), 'modules for the use of others have no actions, and needn\'t be configured');
 
-        $this->assertFalse($container->hasModule('\\' . NeedyHelper::class));
+        self::assertFalse($container->hasModule('\\' . NeedyHelper::class));
 
         $container->create('Asserts');
-        $this->assertSame($needy->given[1], $container->getModule('Asserts'));
-        $this->assertArrayHasKey('assertSame', $container->getActions(), 'it has been enabled later on');
+        self::assertSame($needy->given[1], $container->getModule('Asserts'));
+        self::assertArrayHasKey('assertSame', $container->getActions(), 'it has been enabled later on');
     }
 
     public function testDependsOnASingleModule(): void
     {
         $needy = self::container(['enabled' => [[NeedsOneHelper::class => ['depends' => 'Asserts']]]])->create(NeedsOneHelper::class);
-        $this->assertInstanceOf(Asserts::class, $needy->given[0]);
+        self::assertInstanceOf(Asserts::class, $needy->given[0]);
     }
 
     #[DataProvider('incompleteDependencies')]
@@ -169,10 +177,10 @@ final class ModuleContainerTest extends UnitTestCase
     {
         $container = self::container();
         $helper = $container->create(CuriousHelper::class);
-        $this->assertSame($container->getModule('Asserts'), $helper->asserts);
-        $this->assertInstanceOf(\ArrayObject::class, $helper->object);
-        $this->assertNull($helper->optional, 'optional modules have to be enabled');
-        $this->assertArrayNotHasKey('assertSame', $container->getActions());
+        self::assertSame($container->getModule('Asserts'), $helper->asserts);
+        self::assertInstanceOf(\ArrayObject::class, $helper->object);
+        self::assertNull($helper->optional, 'optional modules have to be enabled');
+        self::assertArrayNotHasKey('assertSame', $container->getActions());
     }
 
     #[DataProvider('conflicts')]
@@ -183,7 +191,7 @@ final class ModuleContainerTest extends UnitTestCase
         $container->create('Asserts');
         $isConflict && $this->expectException(ModuleConflictException::class);
         $container->validateConflicts();
-        $this->assertTrue($container->hasModule('Asserts'));
+        self::assertTrue($container->hasModule('Asserts'));
     }
 
     public static function conflicts(): iterable
@@ -192,6 +200,8 @@ final class ModuleContainerTest extends UnitTestCase
         yield 'with a class' => [RivalOfClassHelper::class, [], true];
         yield 'none' => [ShopHelper::class, [], false];
         yield 'parts keep out of the way' => [PartedRivalHelper::class, ['part' => 'items'], false];
+        yield 'several parts, too' => [PartedRivalHelper::class, ['part' => ['', 'items']], false];
+        yield 'an empty part does not' => [PartedRivalHelper::class, ['part' => ''], true];
         yield 'all parts do not' => [PartedRivalHelper::class, ['part' => 'all'], true];
     }
 
@@ -201,7 +211,7 @@ final class ModuleContainerTest extends UnitTestCase
         $container->create(RivalHelper::class);
         $container->create('Asserts', false);
         $container->validateConflicts();
-        $this->assertTrue($container->hasModule('Asserts'));
+        self::assertTrue($container->hasModule('Asserts'));
     }
 }
 
@@ -260,6 +270,16 @@ class ConfiguredHelper extends Module
     protected function onReconfigure()
     {
         $this->reconfigured++;
+    }
+}
+
+class AwareHelper extends Module
+{
+    public ?ModuleContainer $container = null;
+
+    public function _inject(ModuleContainer $container)
+    {
+        $this->container = $container;
     }
 }
 

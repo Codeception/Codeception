@@ -26,6 +26,7 @@ final class ParserTest extends UnitTestCase
     #[TestWith(["\$I->wantTo('sign in');", 'sign in'])]
     #[TestWith(['$I->wantTo( "sign in" );', 'sign in'])]
     #[TestWith(["\$I->wantToTest('login');", 'test login'])]
+    #[TestWith(["\$I->wantTo('see it\\'s \"open\"');", 'see it\\\'s "open"'])]
     #[TestWith(["\$I = new Tester(\$scenario);\n\$I->wantTo('sign in');\n\$I->see('x');", 'sign in'])]
     #[TestWith(["// \$I->wantTo('old');\n/* \$I->wantTo('older'); */\n\$I->wantTo('new');", 'new'])]
     #[TestWith(["\$I->see('x');", ''])]

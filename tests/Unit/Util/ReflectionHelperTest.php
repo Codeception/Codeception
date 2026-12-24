@@ -16,11 +16,11 @@ final class ReflectionHelperTest extends UnitTestCase
     {
         $object = new Child();
         ReflectionHelper::setPrivateProperty($object, 'secret', 'new');
-        $this->assertSame('new', ReflectionHelper::readPrivateProperty($object, 'secret'), 'declared by the parent');
-        $this->assertSame('new', ReflectionHelper::readPrivateProperty($object, 'secret', Guarded::class));
-        $this->assertSame('new!', ReflectionHelper::invokePrivateMethod($object, 'shout', ['!'], Guarded::class));
+        self::assertSame('new', ReflectionHelper::readPrivateProperty($object, 'secret'), 'declared by the parent');
+        self::assertSame('new', ReflectionHelper::readPrivateProperty($object, 'secret', Guarded::class));
+        self::assertSame('new!', ReflectionHelper::invokePrivateMethod($object, 'shout', ['!'], Guarded::class));
 
-        $this->assertSame('old!', ReflectionHelper::invokePrivateMethod(new Guarded(), 'shout', ['!']));
+        self::assertSame('old!', ReflectionHelper::invokePrivateMethod(new Guarded(), 'shout', ['!']));
     }
 
     #[TestWith(['missing', null])]
@@ -31,18 +31,24 @@ final class ReflectionHelperTest extends UnitTestCase
         ReflectionHelper::readPrivateProperty(new Child(), $property, $class);
     }
 
+    public function testRejectsMethodsOfUnknownClasses(): void
+    {
+        $this->expectException(\ReflectionException::class);
+        ReflectionHelper::invokePrivateMethod(new Guarded(), 'shout', ['!'], '');
+    }
+
     public function testNamesClasses(): void
     {
-        $this->assertSame('Child', ReflectionHelper::getClassShortName(new Child()));
-        $this->assertSame('ReflectionHelper', ReflectionHelper::getClassShortName(new ReflectionHelper()));
+        self::assertSame('Child', ReflectionHelper::getClassShortName(new Child()));
+        self::assertSame('ReflectionHelper', ReflectionHelper::getClassShortName(new ReflectionHelper()));
     }
 
     #[DataProvider('parameters')]
     public function testDescribesParameters(\Closure $function, ?string $class, string $default): void
     {
         $parameter = new \ReflectionParameter($function, 0);
-        $this->assertSame($class, ReflectionHelper::getClassFromParameter($parameter));
-        $this->assertSame($default, ReflectionHelper::getDefaultValue($parameter));
+        self::assertSame($class, ReflectionHelper::getClassFromParameter($parameter));
+        self::assertSame($default, ReflectionHelper::getDefaultValue($parameter));
     }
 
     public static function parameters(): iterable
@@ -66,8 +72,8 @@ final class ReflectionHelperTest extends UnitTestCase
     #[DataProvider('values')]
     public function testWritesValuesAsCode(mixed $value, string $code): void
     {
-        $this->assertSame($code, ReflectionHelper::phpEncodeValue($value));
-        $this->assertEquals($value, eval("return $code;"));
+        self::assertSame($code, ReflectionHelper::phpEncodeValue($value));
+        self::assertEquals($value, eval("return $code;"));
     }
 
     public static function values(): iterable
@@ -84,7 +90,7 @@ final class ReflectionHelperTest extends UnitTestCase
 
     public function testObjectsHaveNoCode(): void
     {
-        $this->assertSame('null', ReflectionHelper::phpEncodeValue(new Child()));
+        self::assertSame('null', ReflectionHelper::phpEncodeValue(new Child()));
     }
 }
 

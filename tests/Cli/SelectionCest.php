@@ -69,8 +69,14 @@ final class SelectionCest
     {
         $I->amInAProject('suites: {Unit: {}}');
         $I->writeTest('ATest', '/** @dataProvider data */ function testA($x) { $this->assertTrue($x); } static function data() { return [[false], [true], [true], [false]]; }');
-        $I->runCodecept('run', 'Unit', 'ATest:testA#1-2');
-        $I->seeInOutput('OK (2 tests, 2 assertions)');
+        foreach (['ATest:testA#1-2', 'ATest:#1-2'] as $range) {
+            $I->runCodecept('run', 'Unit', $range);
+            $I->seeInOutput('OK (2 tests, 2 assertions)');
+        }
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { #[Codeception\Attribute\Examples("a"), Codeception\Attribute\Examples("b")] function shows() {} }');
+        $I->runCodecept('run', 'Unit', 'ACest:shows#1');
+        $I->seeInOutput('Shows | "b"');
+        $I->seeInOutput('OK (1 test');
     }
 
     public function shufflesTheSameWayForASeed(CliTester $I): void
@@ -129,10 +135,12 @@ final class SelectionCest
     public function addsGroupsOfAttributesAndAnnotations(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {env: {a: ~, b: ~}}}');
-        $I->writeTest('ATest', '/** @group abc
+        $I->writeTest('ATest', '/** @group abc def
             * @env a
             * @before twice */ #[C\Group("x"), C\Env("b"), C\Before("twice")] function testA() ' . Codecept::PASS);
-        $I->runCodecept('run', '-g', 'abc', '--env', 'a');
+        $I->runCodecept('run', '-g', 'def', '--env', 'a');
+        $I->seeInOutput('OK (1 test');
+        $I->runCodecept('run', '--env', 'b');
         $I->seeInOutput('OK (1 test');
         $I->runCodecept('run', '-x', 'x', '--env', 'b');
         $I->seeInOutput('No tests executed');
@@ -167,7 +175,7 @@ final class SelectionCest
         $I->seeInOutput('Tests: 3, Assertions: 2, Failures: 1.');
     }
 
-    public function missesTestsOfIncludedProjects(CliTester $I): void
+    public function noticesMissingTestsOfIncludedProjects(CliTester $I): void
     {
         $I->amInAProject("include: [part]\nsuites: {Unit: {}}");
         $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
@@ -211,6 +219,8 @@ final class SelectionCest
         $I->writeTest('ATest', 'function testB() ' . Codecept::PASS);
         $I->linkProjectFile('shared.php', 'tests/Unit/LinkedTest.php');
         $I->linkProjectFile('deleted.php', 'tests/Unit/DanglingTest.php');
+        $I->linkProjectFile('tests/Unit', 'tests/Unit/one');
+        $I->linkProjectFile('tests', 'tests/Unit/two');
         $I->runCodecept('run', 'Unit');
         $I->seeInOutput('OK (2 tests');
         $I->runCodecept('run', 'tests/Unit/LinkedTest.php');
@@ -464,5 +474,86 @@ final class SelectionCest
         $I->seeInOutput('Deep Tests (1)');
         $I->runCodecept('run', '--skip', 'deep');
         $I->dontSeeInOutput('Deep Tests');
+    }
+
+    #[Examples(['--filter', '^User'], 1)]
+    #[Examples(['--filter', 'signsIn$'], 3)]
+    #[Examples(['tests/Unit/pay.feature:Fixes bug #12'], 1)]
+    #[Examples(['tests/Unit/pay.feature:mail to a@b.c'], 1)]
+    #[Examples(['tests/Unit/OtherTest.php:testData@x#1'], 1)]
+    public function findsTestsByTheirNames(CliTester $I, Example $example): void
+    {
+        $I->amInAProject('suites: {Unit: {actor: UnitTester}}');
+        $I->writeTest('UserTest', 'function testSignsIn() ' . Codecept::PASS);
+        $I->writeTest('OtherTest', 'function testUserSignsIn() ' . Codecept::PASS . ' #[C\DataProvider("rows")] function testData($x) { $this->assertTrue($x); } static function rows() { return ["x" => [true], "x#1" => [true]]; }');
+        $I->writeTest('ThirdTest', 'function testSignsIn() ' . Codecept::PASS);
+        $I->writeProjectFile('tests/Unit/pay.feature', "Feature: Pay\n Scenario: Fixes bug #12\n Scenario: mail to a@b.c\n Scenario: other\n");
+        $I->runCodecept('run', ...$example[0]);
+        $I->seeInOutput("OK ($example[1] test");
+    }
+
+    #[Examples('tests/Unit/ATest.php', 'tests/Unit/BTest.php')]
+    #[Examples('Unit:testA', 'BTest')]
+    public function refusesTestsBehindAPath(CliTester $I, Example $example): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        foreach (['ATest', 'BTest'] as $class) {
+            $I->writeTest($class, 'function testA() ' . Codecept::PASS);
+        }
+        $I->runCodecept('run', ...$example);
+        $I->seeFailure();
+        $I->seeInOutput("'$example[1]' can only be given after the name of a suite, not after $example[0]");
+    }
+
+    public function rerunsAllDependenciesOfFailedTests(CliTester $I): void
+    {
+        $I->amInAProject("extensions: {enabled: [Codeception\\Extension\\RunFailed]}\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testA() { $this->assertTrue(true); } function testB() ' . Codecept::PASS . ' /** @depends testA */ function testC() ' . Codecept::PASS . ' #[Codeception\Attribute\Depends("testC", "testB")] function testD() { $this->fail(); } function testE() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->runCodecept('run', '-g', 'failed');
+        $I->seeInOutput('Tests: 4, Assertions: 3, Failures: 1.');
+    }
+
+    public function warnsOnlyAboutUnknownEnvironments(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {env: {phone: {}, chrome: {}}}}');
+        $I->writeTest('ATest', '/** @env phone, chrome */ function testA() ' . Codecept::PASS . ' /** @env mars */ function testB() ' . Codecept::PASS);
+        $I->runCodecept('run', '--env', 'phone,chrome');
+        $I->seeInOutput('OK (1 test');
+        $I->seeInOutput('Environment mars was not configured');
+        $I->dontSeeInOutput('Environment phone was not configured');
+    }
+
+    public function findsTheSuiteBehindALink(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS, '../real');
+        $I->writeProjectFile('tests/.gitkeep', '');
+        $I->linkProjectFile('real', 'tests/Unit');
+        $I->runCodecept('run', 'real/ATest.php');
+        $I->seeInOutput('OK (1 test');
+    }
+
+    public function readsGroupFilesOfSeveralDirectories(CliTester $I): void
+    {
+        $I->amInAProject("groups: {part_*: 'parts/*/part_*'}\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS . ' function testB() ' . Codecept::PASS . ' function testC() ' . Codecept::PASS);
+        $I->writeProjectFile('parts/a/part_1', 'tests/Unit/ATest.php:testA');
+        $I->writeProjectFile('parts/b/part_2', 'tests/Unit/ATest.php:testB');
+        $I->runCodecept('run', '-g', 'part_1', '-g', 'part_2');
+        $I->seeInOutput('OK (2 tests');
+    }
+
+    #[Examples('Shop\Unit\ATest')]
+    #[Examples('unit\ATest:testA')]
+    #[Examples('Shop\\\\Unit\\\\ATest:testA')]
+    public function filtersByTheNameOfAClass(CliTester $I, Example $example): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        foreach (['Shop', 'Other'] as $namespace) {
+            $I->writeProjectFile("tests/Unit/$namespace/ATest.php", "<?php namespace $namespace\\" . ($namespace === 'Shop' ? 'Unit' : 'Web') . '; class ATest extends \PHPUnit\Framework\TestCase { function testA() ' . Codecept::PASS . ' }');
+        }
+        $I->runCodecept('run', '--filter', $example[0]);
+        $I->seeInOutput('OK (1 test');
     }
 }

@@ -32,7 +32,11 @@ final class DescriptorTest extends UnitTestCase
         yield 'example' => [self::cest(1, ['a', '/b']), SignInCest::class . ':signInWithURL', "$file:signInWithURL#1", 'SignInCest: Sign in with url | "a","/b"'];
         yield 'named example' => [self::cest('admin', ['a']), SignInCest::class . ':signInWithURL', "$file:signInWithURL@admin", 'SignInCest: Sign in with url | "a"'];
         yield 'Cept' => [new Cept('SignIn', __FILE__), 'SignInCept', $file, 'SignInCept'];
+        $cept = new Cept('SignIn', __FILE__);
+        $cept->getMetadata()->setFeature('öffnen');
+        yield 'Cept with a feature' => [$cept, 'SignInCept', $file, 'SignInCept: Öffnen'];
         $case = new SignInTest('testSignIn');
+        yield 'test case with another name' => [new TestCaseWrapper(new SignInTest('testimonials')), SignInTest::class . ':testimonials', "$file:testimonials", 'SignInTest: Testimonials'];
         yield 'test case' => [new TestCaseWrapper($case), SignInTest::class . ':testSignIn', "$file:testSignIn", 'SignInTest: Sign in'];
         yield 'plain test case' => [new self('names'), self::class . ':names', "$file:names", self::class . '::names'];
         $case = new SignInTest('testSignIn');
@@ -85,6 +89,8 @@ final class DescriptorTest extends UnitTestCase
     #[TestWith(['test_sign_in', 'Sign in'])]
     #[TestWith(['signsIn', 'Signs in'])]
     #[TestWith(['testimonials', 'Testimonials'])]
+    #[TestWith(['testÜberprüftÄmter', 'Überprüft ämter'])]
+    #[TestWith(['überprüft', 'Überprüft'])]
     public function testTurnsNamesIntoWords(string $name, string $expected): void
     {
         self::assertSame($expected, Descriptor::getTestCaseNameAsString($name));
@@ -92,12 +98,15 @@ final class DescriptorTest extends UnitTestCase
 
     public function testShortensExamples(): void
     {
-        self::assertLessThan(90, mb_strlen(Descriptor::exampleSuffix(self::cest(0, [str_repeat('ä', 200)])->getMetadata())));
+        $suffix = Descriptor::exampleSuffix(self::cest(0, [str_repeat('ä', 200), 1, true])->getMetadata());
+        self::assertLessThan(90, mb_strlen($suffix));
+        self::assertStringEndsWith(',1,true', $suffix);
     }
 
     public function testMetadata(): void
     {
         $metadata = new Metadata();
+        self::assertSame([[], [], []], [$metadata->getParam('group'), $metadata->getParam('env'), $metadata->getParam('depends')]);
         self::assertSame([[], [], [], null, false], [$metadata->getGroups(), $metadata->getEnv(), $metadata->getDependencies(), $metadata->getSkip(), $metadata->isBlocked()]);
         $metadata->setParams(['Group' => ['a', 'b'], 'depends' => ['x'], 'custom' => [1]]);
         $metadata->setParams(['group' => ['b', 'c']]);
@@ -124,6 +133,10 @@ final class SignInCest
 
 final class SignInTest extends Unit
 {
+    public function testimonials(): void
+    {
+    }
+
     public function testSignIn(): void
     {
     }

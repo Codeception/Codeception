@@ -59,6 +59,15 @@ final class ShellCest
         $I->assertStringContainsString('sleeps', $I->grabProjectFile('tests/_output/report.xml'));
     }
 
+    public function keepsTheResultWhenTestsAreStillBeingLoaded(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/SlowCest.php', '<?php touch(codecept_output_dir("started")); sleep(20); class SlowCest {}');
+        $I->interruptCodecept(15, 'tests/_output/started', 'run', 'Unit');
+        $I->seeFailure();
+        $I->seeInOutput('TESTS EXECUTION TERMINATED');
+        $I->dontSeeInOutput("Couldn't parse");
+    }
+
     public function completesCommandsAndSuites(CliTester $I): void
     {
         $I->runCodecept('completion', 'bash');
@@ -67,6 +76,8 @@ final class ShellCest
         $I->runCodecept(...$complete('codecept', 'run'));
         $I->seeSuccess();
         $I->seeInOutput("Features\nSteps\nUnit\nWeb");
+        $I->runCodecept('_complete', '--no-interaction', '-sbash', ...$version, ...['-c2', '-icodecept', '-irun', '-i--con']);
+        $I->seeInOutput('--config');
         $I->runCodecept(...$complete('codecept'));
         $I->seeInOutput('generate:cest');
         $I->runCodecept('_completion', '--generate-hook', '--shell-type', 'bash');
@@ -96,5 +107,26 @@ final class ShellCest
         $I->runCodecept('my:thing');
         $I->seeFailure();
         $I->seeInOutput('Command class Missing not found');
+    }
+
+    public function leavesTheConsoleWhenItIsInterrupted(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/PauseCest.php', '<?php class PauseCest { function _after() { touch("cleaned"); } function test() { codecept_pause(); } }');
+        $I->willType('touch("started"); sleep(20);', 'touch("late");', 'exit');
+        $I->interruptCodecept(15, 'started', 'run', 'Unit', 'PauseCest', '--debug');
+        $I->seeFailure();
+        $I->seeInOutput('Tests: 1, Assertions: 0, Errors: 1.');
+        $I->grabProjectFile('cleaned');
+        $I->dontSeeProjectFile('late');
+    }
+
+    public function ignoresTheConfigurationOfPsysh(CliTester $I): void
+    {
+        $I->writeProjectFile('.psysh.php', '<?php return ["usePcntl" => true];');
+        $I->writeProjectFile('tests/Unit/PauseCest.php', '<?php class PauseCest { function test() { codecept_pause(); echo getenv("CHANGE"); } }');
+        $I->willType('putenv("CHANGE=it " . "lasts");', 'exit');
+        $I->runCodecept('run', 'Unit', 'PauseCest', '--debug');
+        $I->seeInOutput('it lasts');
+        $I->dontSeeInOutput('Trust');
     }
 }
