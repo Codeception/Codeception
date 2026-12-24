@@ -42,7 +42,7 @@ final class DiTest extends UnitTestCase
 
     public static function impossible(): iterable
     {
-        yield 'cycle' => [Chicken::class, 'cyclic dependencies'];
+        yield 'cycle' => [Chicken::class, "cyclic dependencies for class '" . Chicken::class . "'"];
         yield 'missing class' => ['Shop\Missing', '"Shop\Missing" does not exist'];
         yield 'interface' => [NeedsInterface::class, "Failed to resolve dependency 'Countable'"];
         yield 'scalar' => [NeedsText::class, NeedsText::class . "::__construct(): Parameter 'text' must have default value"];

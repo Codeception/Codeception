@@ -54,7 +54,6 @@ class Gherkin implements LoaderInterface
 
     public function loadTests(string $filename): void
     {
-        class_exists(Parser::class) || throw new ConfigurationException('Feature files need a parser, install it with: composer require --dev behat/gherkin');
         $this->parser ??= new Parser(new Lexer(new CucumberDialectProvider()));
         try {
             $feature = $this->parser->parse(file_get_contents($filename), $filename);
@@ -62,8 +61,10 @@ class Gherkin implements LoaderInterface
             throw new TestParseException($filename, $e->getMessage());
         }
         foreach ($feature?->getScenarios() ?? [] as $scenario) {
+            $steps = [];
             foreach ($scenario instanceof OutlineNode ? $scenario->getExamples() : ['' => $scenario] as $index => $example) {
-                $test = new GherkinTest($feature, $example, $this->stepsFor($feature, $scenario), $index === '' ? null : $index);
+                $steps[implode(' ', $example->getTags())] ??= $this->stepsFor($feature, $example);
+                $test = new GherkinTest($feature, $example, $steps[implode(' ', $example->getTags())], $index === '' ? null : $index);
                 $example instanceof ExampleNode && $test->getMetadata()->setName($scenario->getTitle() . ' | ' . implode(', ', $example->getTokens()));
                 $test->preload();
                 $this->tests[] = $test;

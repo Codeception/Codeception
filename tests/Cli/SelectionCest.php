@@ -379,4 +379,90 @@ final class SelectionCest
         $I->seeFailure();
         $I->seeInOutput($example[1]);
     }
+
+    public function tellsThatTheSuiteIsSkipped(CliTester $I): void
+    {
+        foreach (['Unit', 'Unit:Calculator'] as $target) {
+            $I->runCodecept('run', $target, '--skip', 'Unit');
+            $I->seeFailure();
+            $I->seeInOutput("Suite 'Unit' is skipped");
+        }
+    }
+
+    public function choosesARandomSeed(CliTester $I): void
+    {
+        $seeds = [];
+        foreach ([1, 2] as $_) {
+            $I->runCodecept('run', 'Unit', 'BrokenCest:passes', '-o', 'settings: shuffle: true');
+            preg_match('~^\[Seed\] (\d+)$~m', $I->grabOutput(), $match);
+            $seeds[] = $match[1];
+        }
+        $I->assertNotSame($seeds[0], $seeds[1]);
+        $I->runCodecept('run', 'Unit', 'BrokenCest:passes');
+        $I->dontSeeInOutput('[Seed]');
+    }
+
+    public function findsASuiteNextToADirectoryOfItsName(CliTester $I): void
+    {
+        $I->writeProjectFile('Unit/readme.md', '');
+        $I->runCodecept('run', 'Unit', 'CalculatorTest');
+        $I->seeInOutput('OK (3 tests');
+    }
+
+    public function selectsDataSetsByNameAndEnvironmentsInAnyOrder(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {env: {chrome: ~, firefox: ~}}}');
+        $I->writeTest('ATest', '#[C\Env("chrome, firefox")] function testBoth() ' . Codecept::PASS . ' /** @dataProvider sets */ function testD() ' . Codecept::PASS . ' static function sets() { return ["real one" => [], "other" => []]; }');
+        $I->runCodecept('run', '--env', 'firefox,chrome', '--filter', 'Both');
+        $I->seeInOutput('OK (1 test');
+        $I->runCodecept('run', 'Unit:@real.*');
+        $I->seeInOutput('OK (1 test');
+    }
+
+    public function readsListsOfGroupsAndGroupsOfSuites(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {groups: {listed: [tests/Unit/CTest.php]}}}');
+        $I->writeTest('ATest', '#[C\Group("a")] function testA() ' . Codecept::PASS);
+        $I->writeTest('BTest', '#[C\Group("b")] function testB() ' . Codecept::PASS);
+        $I->writeTest('CTest', 'function testC() ' . Codecept::PASS);
+        $I->runCodecept('run', '-x', 'a,b');
+        $I->seeInOutput('OK (1 test,');
+        $I->runCodecept('run', '-g', 'listed');
+        $I->seeInOutput('OK (1 test,');
+    }
+
+    public function keepsTestsOfAClassTogether(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        foreach (['A', 'B', 'C', 'D'] as $class) {
+            $I->writeTest("{$class}Test", implode(' ', array_map(static fn(int $i) => "function test$i() " . Codecept::PASS, range(1, 4))));
+        }
+        $classes = static function (string ...$options) use ($I): string {
+            $I->runCodecept('run', ...$options);
+            preg_match_all('~(\w)Test: ~', $I->grabOutput(), $match);
+            return preg_replace('~(.)\1+~', '$1', implode($match[1]));
+        };
+        $I->assertSame('ABCD', $classes());
+        $I->assertSame(4, strlen($classes('--seed', '5', '-o', 'settings: shuffle: true')));
+    }
+
+    public function followsLinks(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->writeProjectFile('shared/BTest.php', '<?php class BTest extends PHPUnit\Framework\TestCase { function testB() ' . Codecept::PASS . ' }');
+        $I->linkProjectFile('shared', 'tests/Unit/linked');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (2 tests');
+    }
+
+    public function findsTheClosestSuiteOfAFile(CliTester $I): void
+    {
+        $I->amInAProject('suites: {All: {path: .}, Deep: {path: Deep}}');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS, 'Deep');
+        $I->runCodecept('run', 'tests/Deep/ATest.php');
+        $I->seeInOutput('Deep Tests (1)');
+        $I->runCodecept('run', '--skip', 'deep');
+        $I->dontSeeInOutput('Deep Tests');
+    }
 }

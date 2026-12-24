@@ -57,7 +57,6 @@ final class ModuleContainerTest extends UnitTestCase
         yield 'helper' => ['\Helper\Missing', 'Check that the class is autoloadable'];
     }
 
-    /** @param array<string, mixed> $static */
     #[DataProvider('actionRules')]
     public function testSelectsActions(array $static, array $settings, array $expected): void
     {
@@ -124,9 +123,17 @@ final class ModuleContainerTest extends UnitTestCase
         $this->assertSame([$container->getModule(ConfiguredHelper::class), $container->getModule('Asserts')], $needy->given);
         $this->assertSame([], $container->getActions(), 'modules for the use of others have no actions, and needn\'t be configured');
 
+        $this->assertFalse($container->hasModule('\\' . NeedyHelper::class));
+
         $container->create('Asserts');
         $this->assertSame($needy->given[1], $container->getModule('Asserts'));
         $this->assertArrayHasKey('assertSame', $container->getActions(), 'it has been enabled later on');
+    }
+
+    public function testDependsOnASingleModule(): void
+    {
+        $needy = self::container(['enabled' => [[NeedsOneHelper::class => ['depends' => 'Asserts']]]])->create(NeedsOneHelper::class);
+        $this->assertInstanceOf(Asserts::class, $needy->given[0]);
     }
 
     #[DataProvider('incompleteDependencies')]
@@ -135,6 +142,21 @@ final class ModuleContainerTest extends UnitTestCase
         $this->expectException(ModuleRequireException::class);
         $this->expectExceptionMessage($message);
         self::container(['config' => [NeedyHelper::class => ['depends' => $depends]]])->create(NeedyHelper::class);
+    }
+
+    public function testOptionalArgumentsDontMakeADependencyOptional(): void
+    {
+        $this->expectException(ModuleRequireException::class);
+        $this->expectExceptionMessage('set the first');
+        self::container()->create(NeedsOneHelper::class);
+    }
+
+    public function testNeedsFieldsOfModulesThatWereDependenciesBefore(): void
+    {
+        $container = self::container();
+        $container->create(ConfiguredHelper::class, false);
+        $this->expectException(ModuleConfigException::class);
+        $container->create(ConfiguredHelper::class);
     }
 
     public static function incompleteDependencies(): iterable
@@ -253,6 +275,19 @@ class NeedyHelper extends Module implements DependsOnModule
     public function _inject(Module $first, Module $second)
     {
         $this->given = [$first, $second];
+    }
+}
+
+class NeedsOneHelper extends NeedyHelper
+{
+    public function _depends(): array
+    {
+        return ['First' => 'set the first'];
+    }
+
+    public function _inject(?Module $first = null, ?Module $second = null)
+    {
+        $this->given = [$first];
     }
 }
 

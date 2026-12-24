@@ -31,8 +31,13 @@ final class StepTest extends UnitTestCase
         yield 'comment' => [new Comment('I expect that'), 'I expect that'];
         yield 'page object' => [new Meta('signIn', ['davert'], 'Page\Login'), 'Page\Login: sign in "davert"'];
         yield 'step object' => [new Meta('signIn', ['davert']), 'I sign in "davert"'];
-        yield 'step of a feature' => [new Meta('The User signs in', [], 'Given'), 'Given The User signs in'];
-        yield 'sentence' => [new Meta('User signs in'), 'User signs in'];
+        yield 'step of a feature' => [new Meta('The User signs in', [], 'Given', true), 'Given The User signs in'];
+        yield 'step of a feature in one word' => [new Meta('PayeTout', [], 'Quand', true), 'Quand PayeTout'];
+    }
+
+    public function testWritesNegationsAsText(): void
+    {
+        self::assertSame('don\'t see "x"', (string) new Action('dontSee', ['x']));
     }
 
     #[DataProvider('sentences')]
@@ -53,6 +58,7 @@ final class StepTest extends UnitTestCase
         yield 'text object' => [[new Action('see', ['x'])], '"see "x""'];
         yield 'enumeration' => [[\RoundingMode::HalfEven], '"RoundingMode::HalfEven"'];
         yield 'closure in an array' => [[['wait' => static fn() => 1]], '{"wait":"Closure"}'];
+        yield 'quotes and line breaks' => [["it's\nhere"], '"it\'s\nhere"'];
         yield 'constraint' => [[self::equalTo(5)], '"is equal to 5"'];
     }
 
@@ -81,7 +87,8 @@ final class StepTest extends UnitTestCase
 
     public function testLimitsTheWholeText(): void
     {
-        self::assertLessThanOrEqual(40, mb_strlen(new Action('fillField', [str_repeat('a', 50), str_repeat('b', 50)])->toString(40)));
+        self::assertSame('fill field "' . str_repeat('a', 9) . '...","' . str_repeat('b', 9) . '..."', new Action('fillField', [str_repeat('a', 50), str_repeat('b', 50)])->toString(40));
+        self::assertSame('see "..."', new Action('see', [str_repeat('a', 300)])->toString(4));
         self::assertStringContainsString(str_repeat('a', 300), new Action('see', [str_repeat('a', 300)])->getHtml());
     }
 
@@ -90,7 +97,7 @@ final class StepTest extends UnitTestCase
         yield 'action' => [new Action('see', ['x', 1]), '$I->see("x",1)'];
         yield 'conditional' => [new ConditionalAssertion('see', ['x']), '$I->canSee("x")'];
         yield 'comment' => [new Comment('note'), '// note'];
-        yield 'step of a feature' => [new Meta('User signs in', [], 'When'), 'When User signs in'];
+        yield 'step of a feature' => [new Meta('User signs in', [], 'When', true), 'When User signs in'];
         yield 'step object' => [new Meta('signIn', ['x']), '$I->signIn("x")'];
     }
 
@@ -105,7 +112,7 @@ final class StepTest extends UnitTestCase
         yield 'action' => [new Action('see', ['<b>']), 'I see <span style="color: #732E81">&quot;&lt;b&gt;&quot;</span>'];
         yield 'no arguments' => [new Action('dontSeeErrors'), 'I don&#039;t see errors'];
         yield 'comment' => [new Comment('a < b'), 'a &lt; b'];
-        yield 'step of a feature' => [new Meta('Price < 5', [], 'Then'), 'Then Price &lt; 5'];
+        yield 'step of a feature' => [new Meta('Price < 5', [], 'Then', true), 'Then Price &lt; 5'];
         yield 'step object' => [new Meta('signIn'), 'I sign in'];
     }
 
@@ -142,7 +149,8 @@ final class StepTest extends UnitTestCase
 
     public function testRepeatsUntilItSucceeds(): void
     {
-        self::assertSame('OK pressed', $this->perform(new Retry('press', ['OK'], 2, 0), 2));
+        self::assertSame('OK pressed', $this->perform($step = new Retry('press', ['OK'], 2, 0), 2));
+        self::assertFalse($step->hasFailed());
         $this->expectException(AssertionFailedError::class);
         $this->perform(new Retry('press', ['OK'], 2, 0), 3);
     }
@@ -150,7 +158,9 @@ final class StepTest extends UnitTestCase
     public function testTellsWhetherItSucceeded(): void
     {
         self::assertTrue($this->perform(new TryTo('press', ['OK'])));
-        self::assertFalse($this->perform(new TryTo('press', ['OK']), 1));
+        self::assertFalse($this->perform($step = new TryTo('press', ['OK']), 1));
+        self::assertFalse($step->hasFailed());
+        self::assertFalse($this->perform(new TryTo('fly')));
     }
 
     public function testLetsTheTestGoOn(): void

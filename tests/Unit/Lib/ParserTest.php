@@ -41,6 +41,13 @@ final class ParserTest extends UnitTestCase
         self::assertSame([['chrome'], 'not yet'], [$scenario->getMetadata()->getEnv(), $scenario->getMetadata()->getSkip()]);
     }
 
+    #[TestWith(['// @incomplete not ready'])]
+    #[TestWith(['/** @skip */'])]
+    public function testReadsReasonsNotToRun(string $code): void
+    {
+        self::assertTrue(self::parse("<?php\n$code", 'parseScenarioOptions')->getMetadata()->isBlocked());
+    }
+
     public static function code(): iterable
     {
         yield 'actions' => ["\$I->amOnPage('/');\n\$I->see('Hello, \"you\"', '#title');", ['I am on page "/"', 'I see "Hello, "you"","#title"']];
@@ -65,7 +72,7 @@ final class ParserTest extends UnitTestCase
         yield 'several' => ['<?php class A {} final class B extends A {}', ['A', 'B']];
         yield 'namespaces' => ['<?php namespace X\Y; class A {} namespace Z; class B {}', ['X\Y\A', 'Z\B']];
         yield 'braces' => ['<?php namespace X { class A {} } namespace { class B {} }', ['X\A', 'B']];
-        yield 'things that only look like classes' => ['<?php class A { function f() { return [B::class, new class {}, "class C", $a->class]; } } // class D', ['A']];
+        yield 'things that only look like classes' => ['<?php class A { function f() { return [B::class, new class {}, new #[A] class {}, new readonly class {}, f(class: 1), "class C", $a->class]; } } // class D', ['A']];
         yield 'other declarations' => ['<?php interface I {} trait T {} enum E {} abstract class A {}', ['A']];
     }
 

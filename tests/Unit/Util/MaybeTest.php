@@ -61,8 +61,7 @@ final class MaybeTest extends UnitTestCase
             ->fromArray(['click' => 'Next', 'fill' => ['name', 'x']])
             ->fromArray([['click' => 'A'], ['click' => 'B']]);
         self::assertSame("click: 'OK', see: 'Done','#title', click: 'Next', fill: 'name','x', click: 'A', click: 'B'", (string) $sequence);
-        self::assertContainsOnlyInstancesOf(Action::class, $sequence->toArray());
-        self::assertSame($sequence->toArray(), $sequence->getActions());
+        self::assertContainsOnlyInstancesOf(Action::class, $sequence->getActions());
     }
 
     public function testPerformsActions(): void

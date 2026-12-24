@@ -6,6 +6,7 @@ namespace Tests\Cli;
 
 use Codeception\Attribute\Examples;
 use Tests\Support\CliTester;
+use Tests\Support\Helper\Codecept;
 
 final class RunCest
 {
@@ -188,5 +189,23 @@ final class RunCest
         $I->runCodecept('run', 'Unit', 'PageCest');
         $I->seeInOutput('Step  Assert same "davert","other"');
         $I->seeInOutput('5. $I->assertSame("davert","other") at tests/Support/Login.php:1');
+    }
+
+    public function findsTestsFromTheCurrentDirectory(CliTester $I): void
+    {
+        $I->amInAnEmptyProject();
+        $I->writeProjectFile('some/where/codeception.yml', "paths: {tests: ../../tests, output: ../../out}\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run', '-c', 'some/where/codeception.yml', 'tests/Unit/ATest.php');
+        $I->seeInOutput('OK (1 test, 1 assertion)');
+    }
+
+    public function findsTestsNextToTheConfiguration(CliTester $I): void
+    {
+        $I->amInAnEmptyProject();
+        $I->writeProjectFile('codeception.yml', "paths: {tests: ., output: out}\nsuites: {Unit: {path: .}}");
+        $I->writeProjectFile('ATest.php', '<?php class ATest extends PHPUnit\Framework\TestCase { function testA() ' . Codecept::PASS . ' }');
+        $I->runCodecept('run', 'ATest.php');
+        $I->seeInOutput('OK (1 test, 1 assertion)');
     }
 }

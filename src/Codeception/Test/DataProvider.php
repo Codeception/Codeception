@@ -7,6 +7,7 @@ namespace Codeception\Test;
 use Codeception\Actor;
 use Codeception\Exception\InvalidTestException;
 use Codeception\Internal\Attributes;
+use Codeception\Internal\Terminated;
 use Codeception\Lib\Di;
 use Codeception\Lib\Notification;
 
@@ -17,19 +18,24 @@ class DataProvider
     {
         $class ??= $method->getDeclaringClass();
         $params = Attributes::ofMethod($method->class, $method->name);
-        $providers = $params['dataprovider'] ?? [];
         $data = $params['example'] ?? null;
-        foreach ($providers as $annotation) {
-            [$providerClass, $name] = self::parseDataProviderAnnotation($annotation, $class->name, $method->name);
-            $provider = class_exists($providerClass) ? new \ReflectionClass($providerClass) : null;
-            if (!$provider?->hasMethod($name)) {
-                throw new InvalidTestException("DataProvider '$annotation' for {$class->name}::{$method->name} is invalid or not callable");
-            }
+        foreach ($params['dataprovider'] ?? [] as $annotation) {
+            $isClosure = $annotation instanceof \Closure;
+            $title = 'DataProvider' . ($isClosure ? 'Closure' : " '$annotation'") . " for {$class->name}::{$method->name}";
+            [$providerClass, $name] = $isClosure ? [null, null] : self::parseDataProviderAnnotation($annotation, $class->name, $method->name);
+            $provider = !$isClosure && class_exists($providerClass) ? new \ReflectionClass($providerClass) : null;
+            $isClosure || $provider?->hasMethod($name) || throw new InvalidTestException("$title is invalid or not callable");
             $data ??= [];
-            $sets = self::call($provider->getMethod($name), $providerClass, $I);
-            is_iterable($sets) || throw new InvalidTestException("DataProvider '$annotation' for {$class->name}::{$method->name} must return iterable data, got " . gettype($sets));
-            foreach ($sets as $key => $value) {
-                is_string($key) && !array_key_exists($key, $data) ? $data[$key] = $value : $data[] = $value;
+            try {
+                $sets = $isClosure ? $annotation() : self::call($provider->getMethod($name), $providerClass, $I);
+                is_iterable($sets) || throw new InvalidTestException("$title must return iterable data, got " . gettype($sets));
+                foreach ($sets as $key => $value) {
+                    is_string($key) && !array_key_exists($key, $data) ? $data[$key] = $value : $data[] = $value;
+                }
+            } catch (InvalidTestException | Terminated $e) {
+                throw $e;
+            } catch (\Throwable $e) {
+                throw new InvalidTestException("$title has failed: {$e->getMessage()}", previous: $e);
             }
         }
         $data === [] && Notification::warning('Data providers returned nothing', "$class->name::$method->name");
@@ -62,7 +68,7 @@ class DataProvider
         $parts = explode('::', $annotation);
         return match (count($parts)) {
             1 => [$class, $annotation],
-            2 => [ltrim($parts[0], '\\'), $parts[1]],
+            2 => [ltrim($parts[0], '\\') ?: $class, $parts[1]],
             default => throw new InvalidTestException("Data provider \"$annotation\" specified for $class::$method is invalid"),
         };
     }

@@ -73,8 +73,13 @@ final class Codecept extends Module
 
     public function willAutoload(string $class, string $file): void
     {
-        file_put_contents("$this->project/autoload.php", "<?php spl_autoload_register(static fn(string \$class) => \$class === '$class' && require '$this->project/$file');");
-        $this->phpOptions = ['-d', "auto_prepend_file=$this->project/autoload.php"];
+        $this->willPrepend("<?php spl_autoload_register(static fn(string \$class) => \$class === '$class' && require '$this->project/$file');");
+    }
+
+    public function willPrepend(string $code): void
+    {
+        file_put_contents("$this->project/prepend.php", $code);
+        $this->phpOptions = ['-d', "auto_prepend_file=$this->project/prepend.php"];
     }
 
     public function haveProgram(string $name, string $script): void
@@ -108,11 +113,11 @@ final class Codecept extends Module
     private function execute(array $arguments, ?callable $meanwhile = null): void
     {
         $process = proc_open(
-            [PHP_BINARY, ...$this->phpOptions, dirname(__DIR__, 3) . '/bin/codecept', ...$arguments, '--no-colors'],
+            [PHP_BINARY, ...$this->phpOptions, dirname(__DIR__, 3) . '/codecept', ...$arguments, ...in_array('--colors', $arguments, true) ? [] : ['--no-colors']],
             [['pipe', 'r'], ['pipe', 'w'], ['redirect', 1]],
             $pipes,
             $this->project,
-            $this->environment + getenv(),
+            ['SHELL_VERBOSITY' => '0'] + $this->environment + getenv(),
         );
         fwrite($pipes[0], $this->input);
         fclose($pipes[0]);
@@ -145,6 +150,11 @@ final class Codecept extends Module
     public function seeFailure(): void
     {
         $this->assertNotSame(0, $this->exitCode, $this->output);
+    }
+
+    public function seeExitCode(int $code): void
+    {
+        $this->assertSame($code, $this->exitCode, $this->output);
     }
 
     public function seeInOutput(string $text): void

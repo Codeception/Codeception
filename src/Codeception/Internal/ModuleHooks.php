@@ -32,7 +32,7 @@ final class ModuleHooks implements EventSubscriberInterface
 
     private bool $isSuiteFinished = false;
 
-    private ?Module $coverage = null;
+    public ?Module $coverage = null;
 
     public function __construct(private readonly ModuleContainer $container)
     {
@@ -51,11 +51,6 @@ final class ModuleHooks implements EventSubscriberInterface
             Events::STEP_BEFORE => 'beforeStep',
             Events::STEP_AFTER => 'afterStep',
         ]);
-    }
-
-    public function setCoverage(?Module $coverage): void
-    {
-        $this->coverage = $coverage;
     }
 
     /** @return \Throwable[] */

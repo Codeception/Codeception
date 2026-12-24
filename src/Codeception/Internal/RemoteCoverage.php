@@ -29,7 +29,7 @@ final class RemoteCoverage extends Module
 
     private static ?self $active = null;
 
-    private string $url;
+    private readonly string $url;
 
     private bool $isCleared = false;
 

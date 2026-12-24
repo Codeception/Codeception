@@ -8,6 +8,7 @@ use Codeception\Attribute\ExampleRow;
 use Codeception\Attribute\Examples;
 use Codeception\Example;
 use Tests\Support\CliTester;
+use Tests\Support\Helper\Codecept;
 
 final class IncludeCest
 {
@@ -115,5 +116,52 @@ final class IncludeCest
         $I->runCodecept('run');
         $I->seeFailure();
         $I->seeInOutput('packages/shopp');
+    }
+
+    public function reportsIncludedProjects(CliTester $I): void
+    {
+        $I->amInAProject("include: [part]\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->writeProjectFile('part/codeception.yml', "namespace: Shop\nsuites: {Unit: {actor: UnitTester}}");
+        $I->writeProjectFile('part/tests/Unit/BTest.php', '<?php class BTest extends PHPUnit\Framework\TestCase { function testB() ' . Codecept::PASS . ' }');
+        $I->runCodecept('run', '--xml', '--html');
+        $I->seeInOutput('Shop.Unit Tests (1)');
+        $xml = simplexml_load_string($I->grabProjectFile('out/report.xml'));
+        $I->assertSame(['Unit', 'Shop.Unit'], array_map(static fn($suite) => (string) $suite['name'], $xml->xpath('testsuite')));
+        $I->assertStringContainsString('Shop.Unit Tests', $I->grabProjectFile('out/report.html'));
+        $I->runCodecept('build');
+        $I->seeInOutput('Shop\UnitTesterActions.php generated successfully');
+        $I->runCodecept('clean');
+        $I->seeInOutput('part/tests/_output');
+        $I->seeInOutput('Done');
+    }
+
+    public function ignoresMissingProjectsForAFile(CliTester $I): void
+    {
+        $I->amInAProject("include: [missing]\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run', 'tests/Unit/ATest.php');
+        $I->seeInOutput('OK (1 test');
+    }
+
+    public function runsProjectsWithTwoConfigurationFilesOnce(CliTester $I): void
+    {
+        $I->amInAProject('include: [packs/*, packs/a]');
+        foreach (['codeception.yml', 'codeception.dist.yml'] as $file) {
+            $I->writeProjectFile("packs/a/$file", 'suites: {Unit: {}}');
+        }
+        $I->writeProjectFile('packs/a/tests/Unit/ATest.php', '<?php class ATest extends PHPUnit\Framework\TestCase { function testA() ' . Codecept::PASS . ' }');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (1 test,');
+    }
+
+    public function runsProjectsOnlyOnce(CliTester $I): void
+    {
+        $I->amInAProject("include: [a, b]\nsuites: {}");
+        $I->writeProjectFile('a/codeception.yml', "include: [../b]\nsuites: {}");
+        $I->writeProjectFile('b/codeception.yml', 'suites: {Unit: {}}');
+        $I->writeProjectFile('b/tests/Unit/BTest.php', '<?php class BTest extends PHPUnit\Framework\TestCase { function testB() ' . Codecept::PASS . ' }');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (1 test');
     }
 }

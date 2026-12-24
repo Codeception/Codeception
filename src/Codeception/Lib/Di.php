@@ -6,6 +6,7 @@ namespace Codeception\Lib;
 
 use Codeception\Exception\InjectionException;
 use Codeception\Module;
+use Codeception\Util\ReflectionHelper;
 
 class Di
 {
@@ -71,13 +72,7 @@ class Di
     {
         $arguments = [];
         foreach ($function->getParameters() as $i => $parameter) {
-            $type = $parameter->getType();
-            $class = $type instanceof \ReflectionNamedType && !$type->isBuiltin() ? $type->getName() : null;
-            $class = match (true) {
-                $class === 'self' => $function->getDeclaringClass()->name,
-                $class === 'parent' => $function->getDeclaringClass()->getParentClass()->name,
-                default => $class,
-            };
+            $class = ReflectionHelper::getClassFromParameter($parameter);
             if ($parameter->isVariadic()) {
                 break;
             }

@@ -47,7 +47,7 @@ class ResultAggregator
         if ($outcome->status !== Status::Success) {
             $this->outcomes[] = $outcome;
         }
-        if ($this->maxDefects && count($this->failed()) >= $this->maxDefects) {
+        if ($this->maxDefects && $outcome->status->isDefect() && count($this->failed()) >= $this->maxDefects) {
             $this->stop();
         }
     }

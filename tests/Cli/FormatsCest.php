@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Cli;
 
+use PHPUnit\Framework\SkippedWithMessageException;
 use Tests\Support\CliTester;
 
 final class FormatsCest
@@ -180,7 +181,7 @@ modules: {enabled: [\Support\Helper\Chat]}');
 
     public function keepsHelpersNextToTests(CliTester $I): void
     {
-        $I->writeProjectFile('tests/Unit/MixedCest.php', '<?php class Helper {} abstract class BaseCest { function inherited() {} } class MixedCest extends BaseCest { static function make() {} private function hidden() {} function _after($I) {} function own() {} }');
+        $I->writeProjectFile('tests/Unit/MixedCest.php', '<?php class Helper {} class ClosedCest { private function __construct() {} function never() {} } abstract class BaseCest { function inherited() {} } class MixedCest extends BaseCest { static function make() {} private function hidden() {} function _after($I) {} function own() {} }');
         $I->runCodecept('run', 'Unit', 'MixedCest');
         $I->seeInOutput('OK (2 tests,');
     }
@@ -190,5 +191,14 @@ modules: {enabled: [\Support\Helper\Chat]}');
         $I->writeProjectFile('tests/Unit/TwiceCest.php', '<?php class TwiceCest { function _after() { throw new Exception("clean up"); } function fails() { throw new Exception("test"); } }');
         $I->runCodecept('run', 'Unit', 'TwiceCest');
         $I->assertMatchesRegularExpression('~1\) .*\[Exception\] test.*2\) .*\[Exception\] clean up~s', $I->grabOutput());
+    }
+
+    public function readsProvidersThatAreClosures(CliTester $I): void
+    {
+        PHP_VERSION_ID >= 80500 && class_exists(\PHPUnit\Framework\Attributes\DataProviderClosure::class) || throw new SkippedWithMessageException('Needs PHP 8.5 and PHPUnit 13');
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', '#[PHPUnit\Framework\Attributes\DataProviderClosure(static function () { return [[1], "two" => [2]]; })] function testA($x) { $this->assertGreaterThan(0, $x); }');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (2 tests, 2 assertions)');
     }
 }

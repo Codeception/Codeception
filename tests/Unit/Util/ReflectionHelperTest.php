@@ -7,6 +7,7 @@ namespace Tests\Unit\Util;
 use Codeception\Codecept;
 use Codeception\Util\ReflectionHelper;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\UnitTestCase;
 
 final class ReflectionHelperTest extends UnitTestCase
@@ -19,8 +20,15 @@ final class ReflectionHelperTest extends UnitTestCase
         $this->assertSame('new', ReflectionHelper::readPrivateProperty($object, 'secret', Guarded::class));
         $this->assertSame('new!', ReflectionHelper::invokePrivateMethod($object, 'shout', ['!'], Guarded::class));
 
+        $this->assertSame('old!', ReflectionHelper::invokePrivateMethod(new Guarded(), 'shout', ['!']));
+    }
+
+    #[TestWith(['missing', null])]
+    #[TestWith(['secret', ''])]
+    public function testRejectsUnknownMembers(string $property, ?string $class): void
+    {
         $this->expectException(\ReflectionException::class);
-        ReflectionHelper::readPrivateProperty($object, 'missing');
+        ReflectionHelper::readPrivateProperty(new Child(), $property, $class);
     }
 
     public function testNamesClasses(): void
@@ -40,6 +48,7 @@ final class ReflectionHelperTest extends UnitTestCase
     public static function parameters(): iterable
     {
         yield 'required object' => [static fn(Child $a) => 1, Child::class, 'null'];
+        yield 'own class' => [new Child()->compare(...), Child::class, 'null'];
         yield 'required string' => [static fn(string $a) => 1, null, "''"];
         yield 'required int' => [static fn(int $a) => 1, null, '0'];
         yield 'required bool' => [static fn(bool $a) => 1, null, 'false'];
@@ -102,4 +111,7 @@ class Guarded
 
 class Child extends Guarded
 {
+    public function compare(self $other): void
+    {
+    }
 }

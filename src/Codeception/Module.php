@@ -45,7 +45,7 @@ abstract class Module
 
     protected array $requiredFields = [];
 
-    protected ?array $backupConfig = null;
+    protected array $backupConfig = [];
 
     /**
      * Module constructor.
@@ -54,6 +54,7 @@ abstract class Module
      */
     public function __construct(protected ModuleContainer $moduleContainer, ?array $config = null)
     {
+        $this->backupConfig = $this->config;
         if ($config !== null) {
             $this->_setConfig($config);
         }
@@ -160,7 +161,6 @@ abstract class Module
      */
     public function _reconfigure(array $config): void
     {
-        $this->backupConfig ??= $this->config;
         $this->config = array_merge($this->backupConfig, $config);
         $this->validateConfig();
         $this->onReconfigure();
@@ -171,7 +171,7 @@ abstract class Module
      */
     public function _resetConfig(): void
     {
-        $this->config = $this->backupConfig ?? $this->config;
+        $this->config = $this->backupConfig;
     }
 
     /**

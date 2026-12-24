@@ -14,11 +14,12 @@ final class SelfUpdateTest extends UnitTestCase
 {
     private const string URL = 'https://github.com/Codeception/Codeception/releases/download/6.99.0/codecept.phar';
 
-    private function update(string $archive, string $version = '6.99.0', ?string $checksum = null): string
+    private function update(string $archive, string $version = '6.99.0', ?string $checksum = null, array $pending = []): string
     {
         $files = [
             'https://repo.packagist.org/p2/codeception/codeception.json' => json_encode(['packages' => ['codeception/codeception' => [
                 ['version' => '7.0.0', 'require' => ['php' => '^8.4']],
+                ...array_map(static fn(string $version) => ['version' => $version], $pending),
                 ['version' => $version],
             ]]]),
             self::URL => 'new archive',
@@ -54,6 +55,12 @@ final class SelfUpdateTest extends UnitTestCase
         clearstatcache();
         self::assertSame(0755, fileperms($archive) & 0777);
         self::assertFileDoesNotExist("$archive.new");
+    }
+
+    public function testSkipsReleasesWhoseArchiveIsNotBuiltYet(): void
+    {
+        $archive = $this->write('codecept.phar', 'old archive');
+        self::assertStringContainsString('has been updated to version 6.99.0', $this->update($archive, pending: ['6.100.0']));
     }
 
     public function testKeepsTheArchiveIfTheDownloadIsDamaged(): void

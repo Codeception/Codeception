@@ -66,7 +66,7 @@ abstract class Snapshot
     {
         $file = $this->getFileName();
         is_dir(dirname($file)) || mkdir(dirname($file), 0777, true);
-        file_put_contents($file, $this->saveAsJson ? json_encode($this->dataSet, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : $this->dataSet);
+        file_put_contents($file, $this->saveAsJson ? json_encode($this->dataSet, JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : $this->dataSet);
     }
 
     protected function assertData(array|string $data): void

@@ -48,7 +48,7 @@ final class JUnitReport
             return ['error', '', 'Useless Test'];
         }
         $title = str_replace(':', '::', Descriptor::getTestSignature($outcome->test));
-        $text = "$title\n" . ConsoleReport::describe($fail) . "\n\n" . implode("\n", ConsoleReport::trace($fail));
+        $text = "$title\n" . ConsoleReport::describe($fail);
         return [$status->isDefect() ? $status->value : 'skipped', $fail::class, $text];
     }
 
@@ -107,7 +107,7 @@ final class JUnitReport
 
     private static function printable(string $text): string
     {
-        return preg_replace('~[^\x09\x0A\x0D\x20-\x{D7FF}\x{E000}-\x{FFFD}]~u', '?', mb_scrub($text, 'UTF-8'));
+        return preg_replace('~[^\x09\x0A\x0D\x20-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]~u', '?', mb_scrub($text, 'UTF-8'));
     }
 
     private static function setAttributes(\DOMElement $element, array $attributes): void

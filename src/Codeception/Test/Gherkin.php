@@ -15,6 +15,9 @@ use Codeception\Step\Meta;
 
 class Gherkin extends ScenarioTest
 {
+    /** @var array<int, array<string, array{class-string, string, list<string>}>> */
+    private array $matches = [];
+
     /** @param array<string, array{class-string, string}> $steps */
     public function __construct(
         private readonly FeatureNode $featureNode,
@@ -78,7 +81,7 @@ class Gherkin extends ScenarioTest
 
     private static function describe(StepNode $step): Meta
     {
-        return new Meta($step->getText() . self::argumentsAsText($step), [], $step->getKeyword());
+        return new Meta($step->getText() . self::argumentsAsText($step), [], $step->getKeyword(), isSentence: true);
     }
 
     private static function argumentsAsText(StepNode $step): string
@@ -106,6 +109,9 @@ class Gherkin extends ScenarioTest
     /** @return array<string, array{class-string, string, list<string>}> */
     private function match(StepNode $step): array
     {
+        if (isset($this->matches[$id = spl_object_id($step)])) {
+            return $this->matches[$id];
+        }
         $matches = [];
         $strings = array_values(array_filter($step->getArguments(), static fn($argument) => $argument instanceof PyStringNode));
         $text = self::textOf($step);
@@ -116,7 +122,7 @@ class Gherkin extends ScenarioTest
                 $matches[$regex] = [$class, $method, array_values($arguments)];
             }
         }
-        return $matches;
+        return $this->matches[$id] = $matches;
     }
 
     public function getFeature(): string

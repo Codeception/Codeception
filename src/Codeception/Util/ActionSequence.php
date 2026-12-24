@@ -35,12 +35,6 @@ class ActionSequence implements \Stringable
     }
 
     /** @return Action[] */
-    public function toArray(): array
-    {
-        return $this->actions;
-    }
-
-    /** @return Action[] */
     public function getActions(): array
     {
         return $this->actions;

@@ -8,7 +8,7 @@ use Codeception\Step;
 
 class Meta extends Step
 {
-    public function __construct(string $action, array $arguments = [], private readonly string $subject = '')
+    public function __construct(string $action, array $arguments = [], private readonly string $subject = '', private readonly bool $isSentence = false)
     {
         parent::__construct($action, $arguments);
     }
@@ -19,7 +19,7 @@ class Meta extends Step
 
     public function isSentence(): bool
     {
-        return in_array($this->subject, ['Given', 'When', 'Then', 'And', 'But'], true) || str_contains($this->action, ' ');
+        return $this->isSentence;
     }
 
     public function getHumanizedAction(): string

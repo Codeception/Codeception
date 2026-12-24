@@ -135,7 +135,7 @@ class Parser
             if ($token->is(T_NAMESPACE)) {
                 $next = $tokens[$i + 1];
                 $namespace = $next->is([T_STRING, T_NAME_QUALIFIED]) ? "$next->text\\" : '';
-            } elseif ($token->is(T_CLASS) && $tokens[$i + 1]->is(T_STRING) && !($tokens[$i - 1] ?? null)?->is([T_DOUBLE_COLON, T_NEW])) {
+            } elseif ($token->is(T_CLASS) && $tokens[$i + 1]->is(T_STRING)) {
                 $classes[] = $namespace . $tokens[$i + 1]->text;
             }
         }

@@ -7,6 +7,7 @@ namespace Codeception\Subscriber;
 use Codeception\Event\SuiteEvent;
 use Codeception\Events;
 use Codeception\Exception;
+use Codeception\Internal\PhpUnit;
 use Codeception\Lib\Notification;
 use Symfony\Bridge\PhpUnit\DeprecationErrorHandler;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -33,7 +34,13 @@ class ErrorHandler implements EventSubscriberInterface
         $this->throwDeprecations = (bool) ($event->getSettings()['convert_deprecations_to_exceptions'] ?? false);
         $mode = getenv('SYMFONY_DEPRECATIONS_HELPER');
         $isBridged = $mode !== 'disabled' && class_exists(DeprecationErrorHandler::class);
-        $isBridged && DeprecationErrorHandler::register($mode);
+        if ($isBridged) {
+            $current = set_error_handler(null);
+            restore_error_handler();
+            // the bridge doesn't register itself on top of the handler of an application
+            is_array($current) && $current[0] instanceof \Symfony\Component\ErrorHandler\ErrorHandler && restore_error_handler();
+            DeprecationErrorHandler::register($mode);
+        }
         $previous = set_error_handler($this->errorHandler(...));
         $this->bridge = $isBridged && $previous ? $previous(...) : null;
     }
@@ -46,6 +53,7 @@ class ErrorHandler implements EventSubscriberInterface
 
     public function errorHandler(int $level, string $message, string $file, int $line): bool
     {
+        $level === E_USER_DEPRECATED && PhpUnit::addDeprecation($message);
         $isDeprecation = (bool) ($level & (E_DEPRECATED | E_USER_DEPRECATED));
         if (!(($isDeprecation ? $this->level : $this->level & error_reporting()) & $level)) {
             return false;
@@ -72,7 +80,7 @@ class ErrorHandler implements EventSubscriberInterface
             return (int) $setting;
         }
         $setting = preg_replace('~\bE_STRICT\b~', '0', $setting);
-        preg_match('~^[\w\s|&^\~()]+$~', $setting) || throw new Exception\ConfigurationException("Invalid error_level: $setting");
+        preg_match('~^(?:\bE_[A-Z_]+\b|[\d\s|&^\~()])+$~', $setting) || throw new Exception\ConfigurationException("Invalid error_level: $setting");
         return (int) eval("return $setting;");
     }
 }

@@ -36,7 +36,7 @@ trait ConfigTrait
 
     protected function getSuiteConfig(string $suite): array
     {
-        return Configuration::suiteSettings(Runner::matchSuites([$suite])[0], $this->getGlobalConfig());
+        return Configuration::suiteSettings(Runner::suiteNamed($suite), $this->getGlobalConfig());
     }
 
     /** @return string[] */

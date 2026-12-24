@@ -18,7 +18,6 @@ use Codeception\Reporter\HtmlReporter;
 use Codeception\Reporter\ReportPrinter;
 use Codeception\ResultAggregator;
 use Codeception\Subscriber\ErrorHandler;
-use Codeception\Suite;
 use Codeception\SuiteManager;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
@@ -42,37 +41,7 @@ final class Runner
     {
         $this->result = new ResultAggregator($options->failFast);
         $this->dispatcher = new EventDispatcher();
-        self::preparePhpUnit();
-    }
-
-    /** Assertions and test cases of PHPUnit rely on its configuration. */
-    public static function preparePhpUnit(): void
-    {
-        self::silencePhpUnit();
-        \PHPUnit\TextUI\Configuration\Registry::init(
-            new \PHPUnit\TextUI\CliArguments\Builder(...self::emitterArguments(\PHPUnit\TextUI\CliArguments\Builder::class))->fromParameters([]),
-            \PHPUnit\TextUI\XmlConfiguration\DefaultConfiguration::create(),
-            ...self::emitterArguments(\PHPUnit\TextUI\Configuration\Registry::class, 'init', 2),
-        );
-    }
-
-    private static function silencePhpUnit(): void
-    {
-        $facade = \PHPUnit\Event\Facade::instance();
-        if (property_exists($facade, 'emitter')) {
-            $methods = array_map(
-                static fn(\ReflectionMethod $method) => "public function $method->name(...\$_): {$method->getReturnType()} {}",
-                new \ReflectionClass(\PHPUnit\Event\Emitter::class)->getMethods(),
-            );
-            $emitter = eval('return new class implements \PHPUnit\Event\Emitter {' . implode($methods) . '};');
-            new \ReflectionProperty($facade, 'emitter')->setValue($facade, $emitter);
-        }
-    }
-
-    /** PHPUnit 13 passes its event emitter around, whereas PHPUnit 12 looks it up. */
-    private static function emitterArguments(string $class, string $method = '__construct', int $position = 0): array
-    {
-        return method_exists($class, $method) && new \ReflectionMethod($class, $method)->getNumberOfParameters() > $position ? [\PHPUnit\Event\Facade::emitter()] : [];
+        PhpUnit::prepare();
     }
 
     public function run(): ResultAggregator
@@ -103,9 +72,11 @@ final class Runner
         }
         $problem ??= Terminated::$last;
         $isAborted = $problem && !$problem instanceof Terminated;
-        $isAborted && $this->result->wasSuccessful() || $this->report->finish($this->result);
+        if (!$isAborted || !$this->result->wasSuccessful()) {
+            $this->report->finish($this->result);
+        }
         $errorHandler = new ErrorHandler();
-        $errorHandler->handle($event = new SuiteEvent(new Suite($this->dispatcher), $config['settings']));
+        $errorHandler->handle($event = new SuiteEvent(settings: $config['settings']));
         $defects = $this->result->defects();
         try {
             $this->writeReports($outputDir);
@@ -125,8 +96,8 @@ final class Runner
         $file = self::locate((string) $path);
         $isProject = preg_match('~^[^:]*::~', $target) && !(preg_match('~[./\\\\]~', (string) $path) && is_file((string) $file));
         $names = array_filter(explode(',', $isProject ? $target : (string) $path), strlen(...));
-        $areSuites = $isProject || $target === '' || $file === null && count($names) > 1 || $filter === null && self::findSuite($target) !== null;
-        $areSuites ? $this->runSuites($names, $isProject ? null : $filter) : $this->runPath($target);
+        $areSuites = $isProject || $target === '' || $file === null && count($names) > 1 || self::findSuite((string) $path) !== null;
+        $areSuites ? $this->runSuites($names, $isProject ? null : $filter) : $this->runPath($path, $filter);
     }
 
     private function prepareReports(string $outputDir, bool $isStrict): void
@@ -174,7 +145,7 @@ final class Runner
         $root = Configuration::projectDir();
         foreach ($this->projects() as $include => $config) {
             if ($include === null) {
-                $executed += $this->runProject($own ? self::matchSuites($own) : ($foreign ? [] : Configuration::suites()), $path, $filter);
+                $executed += $this->runProject($own ? array_map(self::suiteNamed(...), $own) : ($foreign ? [] : Configuration::suites()), $path, $filter);
                 if ($own && !$foreign) {
                     break;
                 }
@@ -191,7 +162,7 @@ final class Runner
             }
         }
         $missing && throw new ConfigurationException("Suite '" . implode("', '", array_map(static fn(array $pair) => implode('::', $pair), $missing)) . "' could not be found");
-        $executed || throw new ConfigurationException($names ? "Suite '" . implode(', ', $names) . "' could not be found" : 'There are no suites to run');
+        $executed || throw new ConfigurationException($names ? "Suite '" . implode("', '", $names) . "' is skipped" : 'There are no suites to run');
     }
 
     /** @return iterable<string|null, array> the project that is run and the ones it includes, which know its groups */
@@ -201,13 +172,8 @@ final class Runner
         return Projects::load($this->options->config, $this->options->overrides, $groups ? ['groups' => $groups] : []);
     }
 
-    private function runPath(string $target): void
+    private function runPath(?string $path, ?string $filter): void
     {
-        [$path, $filter] = self::splitFilter($target);
-        if ($path !== null && $suite = self::findSuite($path)) {
-            $this->runProject([$suite], null, $filter) || throw new ConfigurationException("Suite '$suite' is skipped");
-            return;
-        }
         $given = $path === null ? Configuration::testsDir() : self::locate($path);
         $full = (string) realpath((string) $given);
         $given || throw new ConfigurationException(preg_match('~[/\\\\.]~', $path) ? "File or path not found: $path" : "Suite '$path' could not be found");
@@ -263,10 +229,9 @@ final class Runner
         return in_array($name, $known, true) ? $name : array_find($known, static fn(string $suite) => strcasecmp($suite, $name) === 0);
     }
 
-    /** @return string[] */
-    public static function matchSuites(array $names): array
+    public static function suiteNamed(string $name): string
     {
-        return array_map(static fn(string $name) => self::findSuite($name) ?? throw new ConfigurationException("Suite '$name' could not be found"), $names);
+        return self::findSuite($name) ?? throw new ConfigurationException("Suite '$name' could not be found");
     }
 
     /** @param string[] $suites */

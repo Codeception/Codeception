@@ -49,6 +49,19 @@ final class InspectCest
         $I->assertStringContainsString('&quot;42&quot;</span><br/>', $I->grabProjectFile('doc/Web/Home.shows_The_Answer.html'));
     }
 
+    public function writesScenariosOfCepts(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/FileExistsCept.php', "<?php\n\$I = new Support\UnitTester(\$scenario);\n\$I->wantTo('check config');\n\$I->assertFileExists(\$path);");
+        $I->runCodecept('g:scenarios', 'Unit');
+        $I->seeInOutput('* File_Exists generated');
+        $I->assertSame("I WANT TO CHECK CONFIG\n\nI assert file exists \"\$path\"\n\n", $I->grabProjectFile('tests/_data/scenarios/Unit/File_Exists.txt'));
+        $I->runCodecept('g:scenarios', 'Unit', '--single-file', '--format', 'html');
+        $I->seeInOutput('* File_Exists rendered');
+        $html = $I->grabProjectFile('tests/_data/scenarios/Unit.html');
+        $I->assertStringStartsWith('<html><body><h3>', $html);
+        $I->assertStringEndsWith('</body></html>', $html);
+    }
+
     public function listsStepDefinitions(CliTester $I): void
     {
         $I->runCodecept('gherkin:steps', 'Features');
@@ -92,10 +105,12 @@ final class InspectCest
 
     public function limitsSnippetsToAPath(CliTester $I): void
     {
-        $I->writeProjectFile('tests/Features/more.feature', "Feature: more\n  Scenario: another\n    Given I am new here\n");
-        $I->runCodecept('gherkin:snippets', 'Features', 'more.feature');
-        $I->seeInOutput('I am new here');
-        $I->dontSeeInOutput('I pay with a cheque');
+        $I->writeProjectFile('tests/Features/deep/more.feature', "Feature: more\n  Scenario: another\n    Given I am new here\n");
+        foreach (['deep', 'deep/more.feature'] as $path) {
+            $I->runCodecept('gherkin:snippets', 'Features', $path);
+            $I->seeInOutput('public function iAmNewHere()');
+            $I->dontSeeInOutput('I pay with a cheque');
+        }
     }
 
     public function validatesConfiguration(CliTester $I): void
@@ -160,5 +175,20 @@ final class InspectCest
         $I->runCodecept('dry-run', 'Unit', 'TypedCest');
         $I->seeSuccess();
         $I->seeInOutput('done');
+    }
+
+    public function suggestsPatternsWithTheSign(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Features/sign.feature', "Feature: A\n Scenario: B\n  When it is -5 on 2020-10-11\n");
+        $I->runCodecept('gherkin:snippets', 'Features');
+        $I->seeInOutput("'it is :num1 on :num2-:num3-:num4'");
+    }
+
+    public function namesSnippetsOfOtherAlphabets(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Features/ru.feature', "#language: ru\nФункционал: Сниппеты\n  Сценарий: Русский\n    Допустим я написал сценарий на языке \"RU_ru\"\n");
+        $I->runCodecept('gherkin:snippets', 'Features', 'ru.feature');
+        $I->seeInOutput("#[\Codeception\Attribute\Given('я написал сценарий на языке :arg1')]");
+        $I->seeInOutput('public function step_62e20dc62($arg1)');
     }
 }

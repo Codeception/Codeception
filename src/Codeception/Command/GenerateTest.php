@@ -31,12 +31,11 @@ class GenerateTest extends Generator
             {$namespace}{$import}
             class $class extends \\Codeception\\Test\\Unit
             {
-            $property    protected function _before()
+            $property    protected function _before(): void
                 {
                 }
 
-                // tests
-                public function testSomeFeature()
+                public function testSomeFeature(): void
                 {
                 }
             }

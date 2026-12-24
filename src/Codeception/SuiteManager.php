@@ -44,7 +44,8 @@ class SuiteManager
 
     public function __construct(private readonly EventDispatcher $dispatcher, string $name, array $settings, Options|array $options = [])
     {
-        $this->options = $options instanceof Options ? $options : new Options();
+        $options && !$options instanceof Options && throw new \InvalidArgumentException('Options of a suite have to be instances of ' . Options::class);
+        $this->options = $options ?: new Options();
         $this->settings = $settings + ['name' => $name, 'namespace' => '', 'current_environment' => null] + Configuration::$defaultSuiteSettings;
         $this->actor = ActorGenerator::actorClass($this->settings);
         $this->di = new Di();
@@ -185,7 +186,7 @@ class SuiteManager
     {
         $errorHandler = new Subscriber\ErrorHandler();
         $errorHandler->handle($event = new SuiteEvent($this->suite, $this->settings));
-        $this->hooks->setCoverage(RemoteCoverage::create($this->moduleContainer, $this->settings, $coverage));
+        $this->hooks->coverage = RemoteCoverage::create($this->moduleContainer, $this->settings, $coverage);
         $failure = null;
         try {
             $this->dispatcher->dispatch($event, Events::SUITE_BEFORE);

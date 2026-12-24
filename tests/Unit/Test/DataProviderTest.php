@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Test;
 
 use Codeception\Attribute\DataProvider as Source;
+use Codeception\Attribute\ExampleRow;
 use Codeception\Attribute\Examples;
 use Codeception\Exception\InvalidTestException;
 use Codeception\Test\DataProvider;
@@ -24,12 +25,18 @@ final class DataProviderTest extends UnitTestCase
         self::assertSame([['a', 1], ['b', 2]], self::read('examples'));
         self::assertSame([['a'], 'first' => [1], ['static'], ['other']], self::read('everything'));
         self::assertSame([], self::read('nothing'));
+        self::assertSame([['a', 5], ['b', 6], [1]], self::read('annotated'));
+        self::assertSame([['name' => 'a', 'value' => null]], self::read('namedExample'));
+        self::assertSame([['a', 1], ['b', 2], ['name' => 'c']], self::read('list'));
+        self::assertSame([['a', 1]], self::read('listOfOne'));
+        self::assertSame([[1]], self::read('own'));
         self::assertSame([['made']], self::read('inherited', ChildCest::class));
     }
 
     #[TestWith(['missing', "DataProvider 'unknown'"])]
+    #[TestWith(['failing', "DataProvider 'offline' for Tests\Unit\Test\ParametrizedCest::failing has failed: No connection"])]
     #[TestWith(['wrong', 'must return iterable data, got string'])]
-    #[TestWith(['malformed', 'Data provider "a::b::c"'])]
+    #[TestWith(['malformed', 'Data provider "a::b::c" specified for Tests\Unit\Test\ParametrizedCest::malformed is invalid'])]
     public function testExplainsMistakes(string $method, string $message): void
     {
         $this->expectException(InvalidTestException::class);
@@ -55,6 +62,41 @@ class ParametrizedCest
     #[Source('fixed')]
     #[Source('Tests\Unit\Test\OtherData::rows')]
     public function everything(): void
+    {
+    }
+
+    /**
+     * @example ["a", 5]
+     * @example ["b", 6]
+     * @dataProvider numbers
+     */
+    public function annotated(): void
+    {
+    }
+
+    #[Source('::numbers')]
+    public function own(): void
+    {
+    }
+
+    #[Source('offline')]
+    public function failing(): void
+    {
+    }
+
+    #[Examples(name: 'a', value: null)]
+    public function namedExample(): void
+    {
+    }
+
+    #[Examples(['a', 1], ['b', 2])]
+    #[ExampleRow(name: 'c')]
+    public function list(): void
+    {
+    }
+
+    #[Examples(['a', 1])]
+    public function listOfOne(): void
     {
     }
 
@@ -93,6 +135,17 @@ class ParametrizedCest
         return [['static']];
     }
 
+    protected function numbers(): array
+    {
+        return [[1]];
+    }
+
+    protected function offline(): iterable
+    {
+        yield [1];
+        throw new \RuntimeException('No connection');
+    }
+
     protected function none(): array
     {
         return [];
@@ -115,7 +168,7 @@ final class ChildCest extends ParametrizedCest
 
 final class OtherData
 {
-    public static function rows(): array
+    private function rows(): array
     {
         return [['other']];
     }

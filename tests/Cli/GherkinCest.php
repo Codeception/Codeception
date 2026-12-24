@@ -41,4 +41,40 @@ final class GherkinCest
         $case = simplexml_load_string($I->grabProjectFile('tests/_output/report.xml'))->testsuite->testcase;
         $I->assertSame(['Cart: Books', 'Cart'], [(string) $case['name'], (string) $case['feature']]);
     }
+
+    public function selectsContextsByTagsOfTables(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Features: {actor: null, gherkin: {contexts: {default: [Usual], tag: {special: [Special]}}}, bootstrap: ../contexts.php}}');
+        $I->writeProjectFile('tests/contexts.php', '<?php class Usual { /** @When I pay :n */ function pay($n) { echo "[usual $n]"; } } class Special { /** @When I pay :n */ function pay($n) { echo "[special $n]"; } }');
+        $I->writeProjectFile('tests/Features/a.feature', "Feature: A\n Scenario Outline: B\n  When I pay <n>\n  Examples:\n   | n |\n   | 1 |\n  @special\n  Examples:\n   | n |\n   | 2 |\n");
+        $I->runCodecept('run');
+        $I->seeInOutput('[usual 1]');
+        $I->seeInOutput('[special 2]');
+    }
+
+    public function printsWhatFeaturesSay(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Features/wrong.feature', "Feature: Wrong\n  Scenario: total\n    Then my order amount is 5\n");
+        $I->runCodecept('run', 'Features', '--steps');
+        $I->seeInOutput(" In order to buy products\n As a customer\n");
+        $I->seeInOutput(" Given i have products in my cart\n   | name | price |\n   | Book | 5     |\n");
+        $I->seeInOutput(" Step  My order amount is 5\n Fail  Failed asserting that 0.0 matches expected 5.0.");
+    }
+
+    public function passesTextOfAnyLength(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {gherkin: {contexts: {default: [Steps]}}}}");
+        $I->writeProjectFile('classes.php', '<?php class Steps { /** @Given I print :text */ function prints($text) { echo "[$text]"; } }');
+        $I->writeProjectFile('tests/Unit/a.feature', "Feature: A\n Scenario: B\n  Given I print \"one line\"\n  And I print\n   \"\"\"\n   First line\n   Second line\n   \"\"\"\n");
+        $I->runCodecept('run');
+        $I->seeInOutput('[one line]');
+        $I->seeInOutput("[First line\nSecond line]");
+    }
+
+    public function showsStepsThatNeedText(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Features/note.feature', "Feature: Note\n  Scenario: Text\n    Given I have a note\n      \"\"\"\n      Thanks\n      \"\"\"\n");
+        $I->runCodecept('run', 'Features', 'note.feature', '-v');
+        $I->seeInOutput('Step definition for `I have a note ""` not found in contexts');
+    }
 }

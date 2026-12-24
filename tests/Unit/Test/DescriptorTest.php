@@ -73,6 +73,14 @@ final class DescriptorTest extends UnitTestCase
         self::assertSame($signatures[2], Descriptor::getTestSignatureUnique(self::cest(3, ['a'])), 'The order of examples should not matter');
     }
 
+    #[TestWith([['string' => 'test value'], '5cf307a'])]
+    #[TestWith([['enum' => \RoundingMode::HalfEven], '5df6988'])]
+    #[TestWith([['enum' => \Dom\AdjacentPosition::BeforeBegin, 'list' => ['a', 'b' => \RoundingMode::HalfOdd]], '0e2e50b'])]
+    public function testUniqueSignaturesStayTheSame(array $example, string $hash): void
+    {
+        self::assertSame(SignInCest::class . ":signInWithURL:$hash", Descriptor::getTestSignatureUnique(self::cest(0, $example)));
+    }
+
     #[TestWith(['testSignIn', 'Sign in'])]
     #[TestWith(['test_sign_in', 'Sign in'])]
     #[TestWith(['signsIn', 'Signs in'])]

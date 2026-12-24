@@ -86,7 +86,7 @@ final class Descriptor
         $index = $metadata->getIndex();
         $example = $metadata->getCurrent('example');
         return match (true) {
-            $example !== null => ' | ' . mb_strimwidth(implode(',', array_map(Step::export(...), (array) $example)), 0, 80, '...'),
+            $example !== null => ' | ' . mb_strimwidth(implode(',', array_map(static fn(mixed $value) => Step::export(is_array($value) ? array_slice($value, 0, 80, true) : $value), (array) $example)), 0, 80, '...'),
             is_string($index) => " | \"$index\"",
             $index !== null => " | #$index",
             default => '',

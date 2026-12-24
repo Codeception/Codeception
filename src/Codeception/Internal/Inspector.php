@@ -35,14 +35,14 @@ final readonly class Inspector
     {
         $this->output = $output instanceof Output ? $output : new Output();
         $this->dispatcher = new EventDispatcher();
-        Runner::preparePhpUnit();
+        PhpUnit::prepare();
         $config = Configuration::config($input->getOption('config'), Options::overrides($input->getOption('override')));
         [$suite, $path] = [$input->getArgument('suite'), $input->hasArgument('test') ? $input->getArgument('test') : null];
         if ($path === null && !in_array(strtolower($suite), array_map(strtolower(...), Configuration::suites()), true)) {
             [$suite, $path] = self::locate($suite, $config);
         }
         ini_set('memory_limit', (string) $config['settings']['memory_limit']);
-        $this->settings = Configuration::suiteSettings(Runner::matchSuites([$suite])[0], $config);
+        $this->settings = Configuration::suiteSettings(Runner::suiteNamed($suite), $config);
         $this->path = $path;
     }
 
@@ -156,7 +156,7 @@ final readonly class Inspector
     {
         $parameters = [];
         $counts = ['arg' => 0, 'num' => 0];
-        $pattern = preg_replace_callback('~"[^"]*"|(?<!\w)\p{Sc}?\d+(?:[.,]\d+)*\p{Sc}?(?!\w)~u', static function (array $match) use (&$parameters, &$counts): string {
+        $pattern = preg_replace_callback('~"[^"]*"|(?<!\w)(?:-(?=\d)|\p{Sc})?\d+(?:[.,]\d+)*\p{Sc}?(?!\w)~u', static function (array $match) use (&$parameters, &$counts): string {
             $kind = $match[0][0] === '"' ? 'arg' : 'num';
             $name = $kind . ++$counts[$kind];
             $parameters[] = "\$$name";

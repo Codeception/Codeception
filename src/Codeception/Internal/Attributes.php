@@ -11,10 +11,16 @@ final class Attributes
     private const array ALIASES = [
         'examplerow' => 'example',
         'testwith' => 'example',
+        'testwithjson' => 'example',
         'dataproviderexternal' => 'dataprovider',
+        'dataproviderclosure' => 'dataprovider',
         'small' => 'group',
         'medium' => 'group',
         'large' => 'group',
+        'ticket' => 'group',
+        'dependsonclass' => 'depends',
+        'dependsonclassusingdeepclone' => 'depends',
+        'dependsonclassusingshallowclone' => 'depends',
         'dependsexternal' => 'depends',
         'dependsusingdeepclone' => 'depends',
         'dependsusingshallowclone' => 'depends',
@@ -50,7 +56,10 @@ final class Attributes
                 continue;
             }
             $key = self::ALIASES[$name] ?? $name;
-            $params[$key] = [...$params[$key] ?? [], ...self::values($name, $attribute->getArguments())];
+            $params[$key] ??= [];
+            foreach (self::values($name, $attribute->getArguments()) as $index => $value) {
+                is_string($index) && !array_key_exists($index, $params[$key]) ? $params[$key][$index] = $value : $params[$key][] = $value;
+            }
         }
         $examples = array_values(array_filter($examples));
         if (count($examples) === 1 && array_is_list($examples[0]) && array_all($examples[0], static fn(mixed $argument) => is_array($argument))) {
@@ -72,9 +81,11 @@ final class Attributes
         $values = array_values($arguments);
         return match ($attribute) {
             'examplerow' => [$arguments],
-            'testwith' => [$arguments['data'] ?? $values[0]],
+            'testwith' => [$arguments['name'] ?? $arguments[1] ?? 0 => $arguments['data'] ?? $arguments[0]],
+            'testwithjson' => [$arguments['name'] ?? $arguments[1] ?? 0 => json_decode($arguments['json'] ?? $arguments[0], true, flags: JSON_THROW_ON_ERROR)],
             'dataprovider' => [$arguments['methodName'] ?? $values[0]],
             'dataproviderexternal' => [($arguments['className'] ?? $arguments[0]) . '::' . ($arguments['methodName'] ?? $arguments[1])],
+            'dependsonclass', 'dependsonclassusingdeepclone', 'dependsonclassusingshallowclone' => ["$values[0]::class"],
             'dependsexternal' => [($arguments['className'] ?? $arguments[0]) . ':' . ($arguments['methodName'] ?? $arguments[1])],
             'dependsusingdeepclone' => ["clone $values[0]"],
             'dependsusingshallowclone' => ["shallow clone $values[0]"],

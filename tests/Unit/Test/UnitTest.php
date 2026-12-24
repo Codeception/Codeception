@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Test;
 
+use Codeception\Attribute\Depends;
+use Codeception\Attribute\Group;
 use Codeception\Exception\TestRuntimeException;
 use Codeception\Scenario;
 use Codeception\Test\Cept;
@@ -41,6 +43,20 @@ final class UnitTest extends UnitTestCase
         self::assertSame($expected, TestCaseWrapper::dependencyName($dependency, ExampleTest::class));
     }
 
+    public function testCollectsAttributes(): void
+    {
+        $test = new TestCaseWrapper(new ExampleTest('testMore'));
+        self::assertSame(['all', 'more'], $test->getMetadata()->getGroups());
+        self::assertSame([ExampleTest::class . ':testIt', 'Other:testA', 'Other:testB'], $test->fetchDependencies());
+    }
+
+    public function testAcceptsSingleValuesAsParameters(): void
+    {
+        $metadata = new Metadata();
+        $metadata->setParams(['group' => 'shop']);
+        self::assertSame(['shop'], $metadata->getGroups());
+    }
+
     public function testGivesAccessToTheCode(): void
     {
         $test = new Cest($object = new ExampleCest(), 'works', __FILE__);
@@ -62,8 +78,16 @@ final class UnitTest extends UnitTestCase
     }
 }
 
+#[Group('all')]
 final class ExampleTest extends Unit
 {
+    #[Group('more')]
+    #[Depends('testIt')]
+    #[Depends('Other:testA', 'Other:testB')]
+    public function testMore(): void
+    {
+    }
+
     public function testIt(): void
     {
     }

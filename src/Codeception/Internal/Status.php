@@ -57,7 +57,7 @@ enum Status: string
 
     public function noun(int $count): string
     {
-        $noun = in_array($this, [self::Failure, self::Error], true) ? $this->value : "$this->value test";
+        $noun = $this->isDefect() ? $this->value : "$this->value test";
         return $count === 1 ? $noun : "{$noun}s";
     }
 

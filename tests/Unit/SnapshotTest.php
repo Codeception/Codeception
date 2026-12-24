@@ -39,6 +39,12 @@ final class SnapshotTest extends UnitTestCase
         new PricesSnapshot(['tea' => 6])->assert();
     }
 
+    public function testKeepsTypesOfNumbers(): void
+    {
+        new PricesSnapshot([1.0, 1])->assert();
+        new PricesSnapshot([1.0, 1])->assert();
+    }
+
     public function testMayBeUpdated(): void
     {
         new PricesSnapshot(['old'])->assert();

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Cli;
 
+use Codeception\Attribute\Examples;
+use Codeception\Example;
 use Tests\Support\CliTester;
 
 final class CommandsCest
@@ -102,5 +104,42 @@ final class CommandsCest
         $I->seeSuccess();
         $I->seeInOutput("Composer couldn't install the modules");
         $I->seeInOutput(' as 5.4.0"');
+    }
+
+    public function listsInstalledModules(CliTester $I): void
+    {
+        $I->runCodecept('--version');
+        $I->seeSuccess();
+        $I->assertMatchesRegularExpression('~Installed modules:\n(?:  .*\n)*  codeception/module-asserts +\S+$~m', $I->grabOutput());
+        $I->runCodecept('list');
+        $I->dontSeeInOutput('Installed modules:');
+    }
+
+    #[Examples('--config', 'app/codeception.yml')]
+    #[Examples('--config=app/codeception.yml')]
+    #[Examples('-c', 'app/codeception.yml')]
+    #[Examples('-capp/codeception.yml')]
+    public function findsCustomCommandsOfAnotherProject(CliTester $I, Example $example): void
+    {
+        $I->amInAnEmptyProject();
+        $I->writeProjectFile('app/tests/commands.php', '<?php class Thing extends Symfony\Component\Console\Command\Command implements Codeception\CustomCommandInterface { static function getCommandName(): string { return "generate:thing"; } }');
+        $I->writeProjectFile('app/codeception.yml', "bootstrap: commands.php\nextensions: {commands: [Thing]}");
+        $I->runCodecept(...$example);
+        $I->seeSuccess();
+        $I->seeInOutput('generate:thing');
+        $I->runCodecept('-c', 'missing/codeception.yml');
+        $I->seeFailure();
+        $I->seeInOutput('`missing/codeception.yml` could not be found');
+    }
+
+    public function usesTheAutoloaderOfTheInstalledVersion(CliTester $I): void
+    {
+        $I->amInAnEmptyProject();
+        $I->writeProjectFile('vendor/codeception/codeception/app.php', '<?php echo $GLOBALS["_composer_autoload_path"];');
+        $I->willPrepend('<?php $GLOBALS["_composer_autoload_path"] = "/global/vendor/autoload.php";');
+        $I->runCodecept('list');
+        $I->seeInOutput('/project-');
+        $I->seeInOutput('/vendor/autoload.php');
+        $I->dontSeeInOutput('/global/');
     }
 }

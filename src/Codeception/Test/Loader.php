@@ -13,7 +13,7 @@ class Loader
     /** @var LoaderInterface[] */
     private array $formats;
 
-    private string $path;
+    private readonly string $path;
 
     /** @param array{path: string, formats?: list<class-string<LoaderInterface>>} $suiteSettings */
     public function __construct(array $suiteSettings)

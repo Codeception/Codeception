@@ -114,4 +114,29 @@ final class BootstrapCest
         $I->seeFailure();
         $I->seeInOutput('Unknown');
     }
+
+    public function ignoresGeneratedFiles(CliTester $I): void
+    {
+        $I->amInAnEmptyProject();
+        $I->runCodecept('bootstrap', '-s', 'Shop');
+        foreach (['tests/_output', 'tests/Support/_generated'] as $directory) {
+            $I->assertSame("*\n!.gitignore\n", $I->grabProjectFile("$directory/.gitignore"));
+        }
+        $I->grabProjectFile('tests/Support/Data/.gitkeep');
+        $I->assertStringContainsString("namespace: Shop\n", $I->grabProjectFile('codeception.yml'));
+        $I->runCodecept('clean');
+        $I->grabProjectFile('tests/_output/.gitignore');
+    }
+
+    #[Examples('bootstrap')]
+    #[Examples('Codeception\Template\Bootstrap')]
+    public function bootstrapsFromATemplate(CliTester $I, Example $example): void
+    {
+        $I->amInAnEmptyProject();
+        $I->runCodecept('init', $example[0]);
+        $I->seeSuccess();
+        foreach (['Acceptance', 'Functional', 'Unit'] as $suite) {
+            $I->grabProjectFile("tests/$suite.suite.yml");
+        }
+    }
 }

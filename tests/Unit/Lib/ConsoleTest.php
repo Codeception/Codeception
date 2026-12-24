@@ -19,7 +19,7 @@ final class ConsoleTest extends UnitTestCase
     public function testBuildsMessages(): void
     {
         self::assertSame('Hello, you!', (string) new Message('Hello, %s%s')->with('you', '!'));
-        self::assertSame('ab', new Message('abc')->cut(2)->getMessage());
+        self::assertSame('äb', new Message('äbc')->cut(2)->getMessage());
         self::assertSame('ä....', new Message('ä')->width(5, '.')->getMessage());
         self::assertSame('abcdef', new Message('abcdef')->width(3)->getMessage());
         self::assertSame('<info>a</info>', new Message('a')->style('info')->getMessage());

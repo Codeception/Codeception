@@ -24,8 +24,18 @@ class SimpleReporter extends Extension implements ConsolePrinter
         Events::TEST_SUCCESS => 'success',
         Events::TEST_FAIL => 'fail',
         Events::TEST_ERROR => 'error',
+        Events::TEST_INCOMPLETE => 'incomplete',
+        Events::TEST_SKIPPED => 'skipped',
+        Events::TEST_USELESS => 'useless',
         Events::RESULT_PRINT_AFTER => 'printResult',
     ];
+
+    private Console $standardReporter;
+
+    public function _initialize(): void
+    {
+        $this->standardReporter = new Console($this->options, $this->output);
+    }
 
     public function beforeSuite(SuiteEvent $event): void
     {
@@ -47,9 +57,24 @@ class SimpleReporter extends Extension implements ConsolePrinter
         $this->writeln("[E] {$this->nameOf($event)}");
     }
 
+    public function incomplete(TestEvent $event): void
+    {
+        $this->writeln("[I] {$this->nameOf($event)}");
+    }
+
+    public function skipped(TestEvent $event): void
+    {
+        $this->writeln("[S] {$this->nameOf($event)}");
+    }
+
+    public function useless(TestEvent $event): void
+    {
+        $this->writeln("[U] {$this->nameOf($event)}");
+    }
+
     public function printResult(PrintResultEvent $event): void
     {
-        new Console($this->options, $this->output)->afterResult($event);
+        $this->standardReporter->afterResult($event);
     }
 
     private function nameOf(TestEvent $event): string

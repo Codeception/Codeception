@@ -7,9 +7,7 @@ namespace Codeception\Test;
 use Codeception\Internal\Attributes;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\Util\ReflectionHelper;
-use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\AssertionFailedError;
-use PHPUnit\Framework\Constraint\Constraint;
 use PHPUnit\Framework\TestCase;
 
 class TestCaseWrapper extends Test
@@ -54,40 +52,35 @@ class TestCaseWrapper extends Test
             }
         }
         $case->setDependencyInput($input);
-        try {
-            // renamed in PHPUnit 13.4
-            (self::$hasLifecycleMethod ??= method_exists($case, 'runLifecycle')) ? $case->runLifecycle() : $case->runBare();
-            self::$results[$this->getSignature()] = $case->result();
-            // PHPUnit doesn't throw exceptions of the types that a test registers as failures
-            $case->status()->isFailure() && throw new AssertionFailedError($case->status()->message());
-        } finally {
-            $this->countAssertions($case->numberOfAssertionsPerformed());
-        }
+        $this->configureBackups();
+        // renamed in PHPUnit 13.4
+        (self::$hasLifecycleMethod ??= method_exists($case, 'runLifecycle')) ? $case->runLifecycle() : $case->runBare();
+        self::$results[$this->getSignature()] = $case->result();
+        // PHPUnit doesn't throw exceptions of the types that a test registers as failures
+        $case->status()->isFailure() && throw new AssertionFailedError($case->status()->message());
     }
 
-    /** Adds assertions that are only known to the test case, such as expectations of mocks. */
-    private function countAssertions(int $number): void
+    private function configureBackups(): void
     {
-        Assert::assertThat(null, new class ($number) extends Constraint {
-            public function __construct(private readonly int $number)
-            {
-            }
+        $params = $this->metadata->getParam();
+        $setters = ['backupglobals' => $this->testCase->setBackupGlobals(...), 'backupstaticproperties' => $this->testCase->setBackupStaticProperties(...)];
+        foreach ($setters as $name => $set) {
+            // annotations of these names, whose values are texts, have no effect since PHPUnit 12
+            $values = array_filter($params[$name] ?? [], is_bool(...));
+            $values && $set(end($values));
+        }
+        $this->testCase->setBackupGlobalsExcludeList($params['excludeglobalvariablefrombackup'] ?? []);
+        $properties = [];
+        foreach (array_chunk($params['excludestaticpropertyfrombackup'] ?? [], 2) as [$class, $property]) {
+            $properties[$class][] = $property;
+        }
+        $this->testCase->setBackupStaticPropertiesExcludeList($properties);
+    }
 
-            public function count(): int
-            {
-                return $this->number;
-            }
-
-            protected function matches(mixed $other): bool
-            {
-                return true;
-            }
-
-            public function toString(): string
-            {
-                return '';
-            }
-        });
+    /** Some assertions are only known to the test case, such as expectations of mocks. */
+    public function getNumAssertions(): int
+    {
+        return parent::getNumAssertions() + $this->testCase->numberOfAssertionsPerformed();
     }
 
     public function getOutput(): string
@@ -108,7 +101,7 @@ class TestCaseWrapper extends Test
 
     private static function deepClone(object $result): object
     {
-        // PHPUnit 13 has a class of its own
+        // earlier releases of PHPUnit 12.5 and 13 require this library
         return class_exists(\PHPUnit\Util\DeepCloner::class) ? \PHPUnit\Util\DeepCloner::clone($result) : new \DeepCopy\DeepCopy()->copy($result);
     }
 

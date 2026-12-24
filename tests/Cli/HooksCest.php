@@ -30,6 +30,7 @@ final class HooksCest
         $I->writeTest('BTest', 'function testFails() { $this->fail("second"); }', 'Two');
         $I->runCodecept('run');
         $I->seeFailure();
+        $I->seeInOutput("\nF\n");
         $I->seeInOutput('Two Tests (1)');
         $I->seeInOutput('There were 2 failures');
     }
@@ -126,7 +127,7 @@ final class HooksCest
         $I->dontSeeInOutput('[testB]');
     }
 
-    public function tellsModulesOnlyOnceAboutAFailure(CliTester $I): void
+    public function callsNoFailedHookWhenOnlyAModuleFails(CliTester $I): void
     {
         $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {modules: {enabled: [\\Closes]}}}");
         $I->writeProjectFile('classes.php', '<?php class Closes extends Codeception\Module { function _after(Codeception\TestInterface $t) { throw new Exception("already closed"); } function _failed(Codeception\TestInterface $t, $e) { echo "[failed hook]"; } }');
@@ -146,5 +147,70 @@ final class HooksCest
         $I->seeFailure();
         $I->seeInOutput('[still open]');
         $I->assertMatchesRegularExpression('~ATest: A\.+ERROR~', $I->grabOutput());
+    }
+
+    public function injectsModulesIntoPreparations(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/PreparedCest.php', '<?php class PreparedCest { private $module; protected function configure(Codeception\Module\Asserts $module) { $this->module = $module; } #[Codeception\Attribute\Prepare("configure")] function a() { $this->module->assertTrue(true); } }');
+        $I->runCodecept('run', 'Unit', 'PreparedCest');
+        $I->seeInOutput('OK (1 test, 1 assertion)');
+    }
+
+    public function wrapsHooksInHooks(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile('tests/Unit/NestedCest.php', '<?php use Codeception\Attribute as C; class NestedCest {
+            #[C\Before("b"), C\After("c")] protected function a() { echo "a"; } protected function b() { echo "b"; } protected function c() { echo "c"; }
+            #[C\Before("a"), C\After("a")] public function works() { echo "-test-"; }
+            #[C\Before("b"), C\After("c")] public function fails() { echo "-fail-"; throw new Exception("done"); }
+            protected function _after() { echo "protected"; } }');
+        $I->runCodecept('run');
+        $I->seeInOutput('bac-test-bac');
+        $I->seeInOutput("b-fail-E");
+        $I->dontSeeInOutput('protected');
+    }
+
+    public function executesNoTestThatAModuleCannotPrepare(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [\\Broken]}}}");
+        $I->writeProjectFile('classes.php', '<?php class Broken extends Codeception\Module { function _before(Codeception\TestInterface $t) { throw new Exception("in before"); } /** @Given it runs */ function runs() { throw new Exception("has run"); } }');
+        $I->writeProjectFile('tests/Unit/ACept.php', '<?php throw new Exception("has run");');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function a() { throw new Exception("has run"); } }');
+        $I->writeProjectFile('tests/Unit/ATest.php', '<?php class ATest extends Codeception\Test\Unit { function testA() { throw new Exception("has run"); } }');
+        $I->writeProjectFile('tests/Unit/a.feature', "Feature: A\n Scenario: B\n  Given it runs\n");
+        $I->runCodecept('run');
+        $I->seeInOutput('[Exception] in before');
+        $I->dontSeeInOutput('has run');
+        $I->seeInOutput('Tests: 4, Assertions: 0, Errors: 4.');
+    }
+
+    public function forgetsModulesOfFormerSuites(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {First: {modules: {enabled: [\\Noisy]}}, Second: {}}");
+        $I->writeProjectFile('classes.php', '<?php class Noisy extends Codeception\Module { function _before(Codeception\TestInterface $t) { echo "[noisy]"; } }');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS, 'First');
+        $I->writeTest('BTest', 'function testB() ' . Codecept::PASS, 'Second');
+        $I->runCodecept('run');
+        $I->assertSame(1, substr_count($I->grabOutput(), '[noisy]'));
+    }
+
+    public function letsModulesSkipTests(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {modules: {enabled: [\\Needs]}}}");
+        $I->writeProjectFile('classes.php', '<?php class Needs extends Codeception\Module { function _before(Codeception\TestInterface $t) { $t->getMetadata()->setSkip("no server"); } }');
+        $I->writeTest('ATest', 'function testA() { $this->fail("has run"); }');
+        $I->runCodecept('run');
+        $I->seeSuccess();
+        $I->seeInOutput('Skipped: 1');
+    }
+
+    public function announcesErrorsOfModulesAfterATest(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {modules: {enabled: [\\Closes]}, extensions: {enabled: [Hears]}}}");
+        $I->writeProjectFile('classes.php', '<?php class Closes extends Codeception\Module { function _after(Codeception\TestInterface $t) { throw new Exception("already closed"); } }
+            class Hears extends Codeception\Extension { static $events = ["test.error" => "hear"]; function hear($e) { echo "[{$e->getFail()->getMessage()}]"; } }');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeInOutput('[already closed]');
     }
 }
