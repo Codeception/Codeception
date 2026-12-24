@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to build the images for, e.g. 5.4.0'
+        description: 'Release tag to build the images for, e.g. 6.0.0'
         required: true
 
 name: docker
@@ -17,7 +17,7 @@ permissions:
 
 env:
   TAG: ${{ github.event.release.tag_name || inputs.tag }}
-  # set the repository variable DOCKERHUB_IMAGE to push to another image, e.g. on a fork
+  # the repository variable DOCKERHUB_IMAGE sets another image
   IMAGE: ${{ vars.DOCKERHUB_IMAGE || 'codeception/codeception' }}
 
 jobs:
@@ -30,7 +30,7 @@ jobs:
       # an image which fails to build must not prevent the others from being published
       fail-fast: false
       matrix:
-        php: ['8.2', '8.3', '8.4', '8.5']
+        php: ['8.4', '8.5']
         flavor: [trixie, alpine]
         platform: [amd64, arm64]
         include:
@@ -40,7 +40,7 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       # The Dockerfile comes from the checked out ref: the release tag for release events, the selected
-      # branch for workflow_dispatch. The Codeception sources always come from the tag.
+      # branch for workflow_dispatch. The sources always come from the tag.
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -49,7 +49,7 @@ jobs:
       - name: Prepare build context
         run: |
           if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Invalid tag '$TAG', expected a release tag like 5.4.0" >&2
+            echo "Invalid tag '$TAG', expected a release tag like 6.0.0" >&2
             exit 1
           fi
           mkdir "$RUNNER_TEMP/codeception"
@@ -76,6 +76,7 @@ jobs:
           PHP: ${{ matrix.php }}
         run: |
           docker run --rm codeception-smoke-test --version | grep -F "$TAG"
+          docker run --rm --entrypoint sh codeception-smoke-test -c 'cd "$(mktemp -d)" && codecept bootstrap -n && codecept g:test Unit Smoke && codecept run Unit'
           docker run --rm --entrypoint php codeception-smoke-test -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;' | grep -Fx "$PHP"
 
       - name: Log in to Docker Hub
@@ -121,7 +122,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.2', '8.3', '8.4', '8.5']
+        php: ['8.4', '8.5']
         flavor: [trixie, alpine]
         include:
           - flavor: trixie
@@ -150,8 +151,8 @@ jobs:
             exit 1
           fi
 
-      # Every image is tagged with its PHP version, e.g. 5.4.0-php8.4-alpine. The images of the default
-      # PHP version of the Dockerfile are additionally tagged without it, e.g. 5.4.0-alpine.
+      # Every image is tagged with its PHP version, e.g. 6.0.0-php8.4-alpine. The images of the default
+      # PHP version of the Dockerfile are additionally tagged without it, e.g. 6.0.0-alpine.
       # latest is only moved for the highest release version, so backfills and patch releases
       # of older majors don't overwrite it
       - name: Determine image tags

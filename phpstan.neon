@@ -2,26 +2,23 @@ parameters:
     level: 1
 
     paths:
+        - ext
         - src
 
-    excludePaths:
-        analyseAndScan:
-            - src/Codeception/Test/Cest.php
-            - src/Codeception/Test/Test.php
-            - src/Codeception/Test/Unit.php
-            - src/Codeception/Coverage/Subscriber/Printer.php
-            - src/PHPUnit/Wrapper/PhpUnit9/Test.php
-            - src/PHPUnit/Wrapper/PhpUnit9/TestCaseHooks.php
-            - src/PHPUnit/Wrapper/PhpUnit10/TestCaseHooks.php
-
     ignoreErrors:
+        # packages that aren't required, and versions of the libraries of PHPUnit other than the installed one
+        - '#Doctrine\\ORM\\EntityManagerInterface#'
+        - '#unknown class Dotenv\\Repository\\RepositoryBuilder#'
+        - '#unknown class Symfony\\Bridge\\PhpUnit\\DeprecationErrorHandler#'
+        - '#Facebook\\WebDriver\\WebDriverBy not found#'
+        - '#Codeception\\Module\\WebDriver not found#'
+        - '#DeepCopy\\DeepCopy not found#'
+        - '#SebastianBergmann\\CodeCoverage\\(Report\\PHP|Test\\TestStatus\\TestStatus|Test\\TestStatus)#'
+        # each generator has parameters of its own
+        - '#undefined method Codeception\\Internal\\Generator::generate\(\)#'
+        # earlier versions of symfony/console
+        - '#undefined method Codeception\\Application::add\(\)#'
+        # subclasses keep the constructor
         -
-            rawMessages:
-                - 'Class PHPUnit\TextUI\CliArguments\Builder does not have a constructor and must be instantiated without any parameters.'
-                - 'Static method PHPUnit\TextUI\Configuration\Registry::init() invoked with 3 parameters, 2 required.'
-            path: src/Codeception/Suite.php
-
-    parallel:
-        maximumNumberOfProcesses: 8
-        minimumNumberOfJobsPerProcess: 2
-        jobSize: 20
+            identifier: new.static
+            path: src/Codeception/Util/ActionSequence.php
