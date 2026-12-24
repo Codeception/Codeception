@@ -6,6 +6,7 @@ namespace Codeception\Subscriber;
 
 use Codeception\Event\SuiteEvent;
 use Codeception\Events;
+use Codeception\Suite;
 use Codeception\Test\Test;
 use Codeception\Test\TestCaseWrapper;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -27,16 +28,36 @@ class BeforeAfterTest implements EventSubscriberInterface
 
     public function beforeClass(SuiteEvent $event): void
     {
-        foreach ($event->getSuite()->getTests() as $test) {
+        foreach ($this->getOneTestPerClass($event->getSuite()) as $test) {
             $this->executeMethods($test, $test->getMetadata()->getBeforeClassMethods());
         }
     }
 
     public function afterClass(SuiteEvent $event): void
     {
-        foreach ($event->getSuite()->getTests() as $test) {
+        foreach ($this->getOneTestPerClass($event->getSuite()) as $test) {
             $this->executeMethods($test, $test->getMetadata()->getAfterClassMethods());
         }
+    }
+
+    /**
+     * All tests of a class hold its before/after class methods, because any of them can be filtered out.
+     * The methods must be executed only once, so only the first test of each class in the suite is returned.
+     *
+     * @return Test[]
+     */
+    private function getOneTestPerClass(Suite $suite): array
+    {
+        $tests = [];
+        foreach ($suite->getTests() as $test) {
+            if ($test instanceof TestCaseWrapper) {
+                $tests[$test->getTestCase()::class] ??= $test;
+            } else {
+                $tests[] = $test;
+            }
+        }
+
+        return $tests;
     }
 
     private function executeMethods(Test $test, array $methods): void

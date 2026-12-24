@@ -58,8 +58,6 @@ class Unit implements LoaderInterface
 
                 foreach ($tests as $test) {
                     $this->tests[] = new TestCaseWrapper($test, $beforeClassMethods, $afterClassMethods);
-                    // only the first instance gets before/after class methods
-                    $beforeClassMethods = $afterClassMethods = [];
                 }
             }
         }
