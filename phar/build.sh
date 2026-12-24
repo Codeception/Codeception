@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds codecept.phar for a release tag: phar/build.sh 5.3.7
+# Builds codecept.phar for a release tag: phar/build.sh 6.0.0
 #
-# The Codeception sources are taken from `git archive <tag>`, so export-ignore rules apply
+# The sources are taken from `git archive <tag>`, so export-ignore rules apply
 # and the phar contains the tagged code even when this script runs on another branch.
 # Result: phar/build/codecept.phar
 set -euo pipefail
@@ -10,7 +10,7 @@ BOX_VERSION=4.7.1
 
 TAG=${1:-}
 if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Usage: $0 <release tag, e.g. 5.3.7>" >&2
+    echo "Usage: $0 <release tag, e.g. 6.0.0>" >&2
     exit 1
 fi
 
@@ -25,7 +25,8 @@ cp "$PHAR_DIR/composer.json" "$PHAR_DIR/box.json" "$PHAR_DIR/stub.php" "$BUILD_D
 
 cd "$BUILD_DIR"
 composer config repositories.codeception "{\"type\": \"path\", \"url\": \"codeception\", \"options\": {\"symlink\": false, \"versions\": {\"codeception/codeception\": \"$TAG\"}}}"
-composer require --no-update "codeception/codeception:$TAG"
+# the alias is for modules that only accept Codeception 5
+composer require --no-update "codeception/codeception:$TAG as 5.4.0"
 # TODO: remove once module-ftp allows a phpseclib version without security advisories
 COMPOSER_NO_SECURITY_BLOCKING=1 composer update --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress \
     --ignore-platform-req=ext-apcu \
@@ -35,6 +36,6 @@ COMPOSER_NO_SECURITY_BLOCKING=1 composer update --no-dev --prefer-dist --optimiz
 curl -fsSL -o box.phar "https://github.com/box-project/box/releases/download/$BOX_VERSION/box.phar"
 php -d phar.readonly=0 box.phar compile --no-interaction
 
-# --no-redirect: otherwise autoload.php runs the copy in ./vendor/codeception instead of the phar
+# --no-redirect: otherwise app.php runs the copy in ./vendor instead of the phar
 # only the first line: the bundled module versions follow it
 php codecept.phar --version --no-redirect | sed -n 1p | grep -F "$TAG"
