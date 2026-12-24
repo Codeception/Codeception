@@ -20,6 +20,10 @@ parameters:
                 - 'Class PHPUnit\TextUI\CliArguments\Builder does not have a constructor and must be instantiated without any parameters.'
                 - 'Static method PHPUnit\TextUI\Configuration\Registry::init() invoked with 3 parameters, 2 required.'
             path: src/Codeception/Suite.php
+        -
+            # PHPUnit\Framework\Error\* classes only exist in PHPUnit < 10, guarded by class_exists()
+            identifier: class.notFound
+            path: src/Codeception/Subscriber/ErrorHandler.php
 
     parallel:
         maximumNumberOfProcesses: 8
