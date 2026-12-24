@@ -60,8 +60,9 @@ class GroupManager
 
     private function addFile(string $group, string $file): void
     {
-        is_file($file) && !is_readable($file) && Notification::warning("File of the group $group isn't readable", $file);
-        foreach (is_readable($file) && is_file($file) ? file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [] as $line) {
+        $lines = is_file($file) ? @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [];
+        $lines === false && Notification::warning("File of the group $group isn't readable", $file);
+        foreach ($lines ?: [] as $line) {
             trim($line) === '' || $this->add($group, trim($line));
         }
         $this->patterns[$group] ??= [];
@@ -86,8 +87,9 @@ class GroupManager
     /** @return array{string, string} the file, and the test in it with a colon in front */
     private static function split(string $path): array
     {
-        preg_match('~^(\w:[/\\\\].*?|.+?)(:.*)?$~s', $path, $match);
-        return [$match[1], $match[2] ?? ''];
+        $drive = preg_match('~^\w:[/\\\\]~', $path) ? 2 : 0;
+        $length = $drive + strcspn($path, ':', $drive);
+        return [substr($path, 0, $length), substr($path, $length)];
     }
 
     /** @return array<string, string[]> */
@@ -101,7 +103,7 @@ class GroupManager
     {
         $groups = match (true) {
             $test instanceof TestInterface => $test->getMetadata()->getGroups(),
-            $test instanceof TestCase => Attributes::ofMethod($test::class, $test->name())['group'] ?? [],
+            $test instanceof TestCase => Attributes::ofMethod(new \ReflectionClass($test), $test->name())['group'] ?? [],
             default => [],
         };
         if (!$this->patterns || !$test instanceof SelfDescribing) {
@@ -114,7 +116,7 @@ class GroupManager
         $base = $metadata?->getIndex() === null ? $name : ':' . strtr($metadata->getName(), '\\', '/');
         // methods and scenarios are matched by the beginning of their names, but data sets by the whole: #1 isn't #10
         $matches = static fn(string $pattern) => str_starts_with($base, $pattern) || trim($pattern) === trim($name)
-            || $test instanceof Gherkin && in_array(mb_strtolower($pattern), [mb_strtolower($base), ':' . mb_strtolower($metadata->getFeature())], true);
+            || ($test instanceof Gherkin && in_array(mb_strtolower($pattern), [mb_strtolower($base), ':' . mb_strtolower($metadata->getFeature())], true));
         $matching = array_filter($this->byPath[$file] ?? [], static fn(array $patterns) => array_any($patterns, $matches));
         for ($path = $file; $path !== dirname($path); $path = dirname($path)) {
             $matching += array_filter($this->byPath[dirname($path)] ?? [], static fn(array $patterns) => in_array('', $patterns, true));

@@ -15,16 +15,16 @@ abstract class SingleSuite extends InitTemplate
         $settings = ($hasActor ? "actor: $actor\n" : '') . "path: .\n$settings";
         $this->createFile('codeception.yml', "namespace: $this->namespace\nsupport_namespace: $this->supportNamespace\nsuites:\n    $suite:\n"
             . preg_replace('~^(?=.)~m', '        ', $settings) . <<<YAML
-            paths:
-                tests: $directory
-                output: $directory/_output
-                data: $directory/Support/Data
-                support: $directory/Support
-                envs: $directory/_envs
-            $project
-            YAML);
+                paths:
+                    tests: $directory
+                    output: $directory/_output
+                    data: $directory/Support/Data
+                    support: $directory/Support
+                    envs: $directory/_envs
+                $project
+                YAML);
         $this->sayInfo('Created codeception.yml');
-        Configuration::config(getcwd());
+        Configuration::config('codeception.yml');
         $this->createEmptyDirectory("$directory/Support/Data");
         $this->gitIgnore("$directory/_output");
         $this->gitIgnore("$directory/Support/_generated");
@@ -48,8 +48,9 @@ abstract class SingleSuite extends InitTemplate
         $this->say();
         $this->saySuccess('INSTALLATION COMPLETE');
         $this->say("\n<bold>Next steps:</bold>");
-        foreach ([...$steps, 'Run the tests: <comment>codecept run' . ($this->workDir === '.' ? '' : " -c $this->workDir") . '</comment>'] as $i => $step) {
-            $this->say($i + 1 . ". $step");
+        $number = 0;
+        foreach ([...$steps, 'Run the tests: <comment>codecept run' . ($this->workDir === '.' ? '' : " -c $this->workDir") . '</comment>'] as $step) {
+            $this->say(++$number . ". $step");
         }
     }
 }

@@ -27,8 +27,8 @@ class Scenario
         $this->locate($step);
         $this->steps[] = $step;
         $metadata = $this->test->getMetadata();
-        $dispatcher = $metadata->getService('dispatcher', false);
-        $modules = $metadata->getService('modules', false);
+        $dispatcher = $metadata->hasService('dispatcher') ? $metadata->getDispatcher() : null;
+        $modules = $metadata->hasService('modules') ? $metadata->getModuleContainer() : null;
         $dispatcher?->dispatch(new StepEvent($this->test, $step), Events::STEP_BEFORE);
         try {
             $result = $step->run($modules);
@@ -57,7 +57,7 @@ class Scenario
         }
         $isOutside = static fn(array $frame) => isset($frame['file']) && !str_starts_with($frame['file'], __DIR__) && !str_contains($frame['file'], DIRECTORY_SEPARATOR . '_generated' . DIRECTORY_SEPARATOR);
         $caller = array_find(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8), $isOutside);
-        $caller && $step->setLocation($caller['file'], $caller['line']);
+        isset($caller['file'], $caller['line']) && $step->setLocation($caller['file'], $caller['line']);
         if (str_ends_with($test, '.feature')) {
             $step->setMetaStep($previous instanceof Meta ? $previous : $previous?->getMetaStep());
             return;
@@ -66,17 +66,17 @@ class Scenario
         if ($this->test instanceof Test\Cest) {
             $files[] = new \ReflectionMethod($this->test->getTestInstance(), $this->test->getTestMethod())->getFileName();
         }
-        if (!in_array($caller['file'] ?? null, $files, true)) {
-            $this->setMetaStep($step, array_find(debug_backtrace(), static fn(array $frame) => in_array($frame['file'] ?? null, $files, true)), $previous);
+        if (!in_array($caller['file'] ?? null, $files, true) && $frame = array_find(debug_backtrace(), static fn(array $frame) => in_array($frame['file'] ?? null, $files, true))) {
+            $this->setMetaStep($step, $frame, $previous);
         }
     }
 
-    /** @param array<string, mixed>|null $frame the call of a page object or step object in the file of the test */
-    private function setMetaStep(Step $step, ?array $frame, ?Step $previous): void
+    /** @param array<string, mixed> $frame the call of a page object or step object in the file of the test */
+    private function setMetaStep(Step $step, array $frame, ?Step $previous): void
     {
         $object = $frame['object'] ?? null;
         $class = $object ? $object::class : $frame['class'] ?? null;
-        if ($class === null || $object instanceof Lib\Friend || $object instanceof Actor && method_exists(Actor::class, $frame['function'])) {
+        if ($class === null || $object instanceof Lib\Friend || ($object instanceof Actor && method_exists(Actor::class, $frame['function']))) {
             return;
         }
         $subject = $object instanceof Actor ? '' : $class;

@@ -29,7 +29,7 @@ class Gherkin implements LoaderInterface
 
     private readonly array $contexts;
 
-    /** @var array<class-string, array<string, array{class-string, string, string}>> */
+    /** @var array<string, array<string, array{class-string, string, string}>> */
     private array $definitions = [];
 
     public function __construct(array $settings = [])
@@ -57,18 +57,18 @@ class Gherkin implements LoaderInterface
     {
         $this->parser ??= new Parser(new Lexer(new CucumberDialectProvider()));
         try {
-            $feature = $this->parser->parse(file_get_contents($filename), $filename);
+            $feature = $this->parser->parse(Files::read($filename), $filename);
         } catch (\Behat\Gherkin\Exception\Exception $e) {
             throw new TestParseException($filename, $e->getMessage());
         }
         foreach ($feature?->getScenarios() ?? [] as $scenario) {
             $steps = [];
-            foreach ($scenario instanceof OutlineNode ? $scenario->getExamples() : ['' => $scenario] as $index => $example) {
+            $isOutline = $scenario instanceof OutlineNode;
+            foreach ($isOutline ? array_values($scenario->getExamples()) : [$scenario] as $index => $example) {
                 $steps[implode(' ', $example->getTags())] ??= $this->stepsFor($feature, $example);
-                $node = $example instanceof ExampleNode
-                    ? new ScenarioNode($scenario->getTitle() . ' | ' . implode(', ', $example->getTokens()), $example->getTags(), $example->getSteps(), $example->getKeyword(), $example->getLine())
-                    : $example;
-                $test = new GherkinTest($feature, $node, $steps[implode(' ', $example->getTags())], $index === '' ? null : $index);
+                $title = $scenario->getTitle() . ($example instanceof ExampleNode ? ' | ' . implode(', ', $example->getTokens()) : '');
+                $node = $example instanceof ScenarioNode ? $example : new ScenarioNode($title, $example->getTags(), $example->getSteps(), $example->getKeyword(), $example->getLine());
+                $test = new GherkinTest($feature, $node, $steps[implode(' ', $example->getTags())], $isOutline ? $index : null);
                 $test->preload();
                 $this->tests[] = $test;
             }
@@ -124,7 +124,7 @@ class Gherkin implements LoaderInterface
             ?? throw new ConfigurationException("Gherkin context $context does not exist");
         $steps = [];
         foreach (new \ReflectionClass($class)->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
-            foreach (array_merge(...array_values(array_intersect_key(Attributes::ofMethod($method->class, $method->name), ['given' => 1, 'when' => 1, 'then' => 1]))) as $pattern) {
+            foreach (array_merge(...array_values(array_intersect_key(Attributes::ofMethod($method->getDeclaringClass(), $method->name), ['given' => 1, 'when' => 1, 'then' => 1]))) as $pattern) {
                 $regex = $this->makePlaceholderPattern($pattern);
                 @preg_match($regex, '') === false && throw new ParseException("Pattern `$pattern` of $class::$method->name is not a valid regular expression");
                 $steps[$regex] = [$class, $method->name, $pattern];
@@ -138,9 +138,10 @@ class Gherkin implements LoaderInterface
         if (preg_match('~^/.*/[a-zA-Z]*$~s', $pattern)) {
             return $pattern;
         }
-        $regex = preg_replace('~"?\\\\?:\w+"?~', '(?|"((?:[^"\\\\\\\\]|\\\\\\\\.)*)"|[^\d\s"+-]?([-+]?[.,]?\d[\d.,]*)[^\d\s"]?)', preg_quote($pattern, '#'));
-        $regex = preg_replace('~\\\\\((\w{1,2})\\\\\)~u', '(?:$1|\\\\($1\\\\))?', $regex);
-        $regex = preg_replace_callback('~(?<![\w:/?])\w+(?:/\w+)+(?![\w/])~u', static fn(array $match) => '(?:' . strtr($match[0], '/', '|') . ')', $regex);
+        $regex = preg_quote($pattern, '#');
+        $regex = preg_replace('~"?\\\\?:\w+"?~', '(?|"((?:[^"\\\\\\\\]|\\\\\\\\.)*)"|[^\d\s"+-]?([-+]?[.,]?\d[\d.,]*)[^\d\s"]?)', $regex) ?? $regex;
+        $regex = preg_replace('~\\\\\((\w{1,2})\\\\\)~u', '(?:$1|\\\\($1\\\\))?', $regex) ?? $regex;
+        $regex = preg_replace_callback('~(?<![\w:/?])\w+(?:/\w+)+(?![\w/])~u', static fn(array $match) => '(?:' . strtr($match[0], '/', '|') . ')', $regex) ?? $regex;
         return "#^$regex$#u";
     }
 }

@@ -201,7 +201,7 @@ modules: {enabled: [\Support\Helper\Chat]}');
 
     public function readsProvidersThatAreClosures(CliTester $I): void
     {
-        PHP_VERSION_ID >= 80500 && class_exists(\PHPUnit\Framework\Attributes\DataProviderClosure::class) || throw new SkippedWithMessageException('Needs PHP 8.5 and PHPUnit 13');
+        (PHP_VERSION_ID >= 80500 && class_exists(\PHPUnit\Framework\Attributes\DataProviderClosure::class)) || throw new SkippedWithMessageException('Needs PHP 8.5 and PHPUnit 13');
         $I->amInAProject('suites: {Unit: {}}');
         $I->writeTest('ATest', '#[PHPUnit\Framework\Attributes\DataProviderClosure(static function () { return [[1], "two" => [2]]; })] function testA($x) { $this->assertGreaterThan(0, $x); }');
         $I->runCodecept('run');

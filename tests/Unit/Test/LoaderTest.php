@@ -7,7 +7,9 @@ namespace Tests\Unit\Test;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Loader;
+use Codeception\Test\Loader\LoaderInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\UnitTestCase;
 
 final class LoaderTest extends UnitTestCase
@@ -43,5 +45,13 @@ final class LoaderTest extends UnitTestCase
         $this->expectException(ConfigurationException::class);
         $this->expectExceptionMessage('notes.txt` is not supported');
         new Loader(['path' => $this->directory() . '/'])->loadTest('notes.txt');
+    }
+
+    #[TestWith([new Loader\Cept(), 'MissingCept.php'])]
+    #[TestWith([new Loader\Gherkin(), 'missing.feature'])]
+    public function testTellsWhichFileIsNotReadable(LoaderInterface $loader, string $file): void
+    {
+        $this->expectExceptionObject(new ConfigurationException("File $file isn't readable, please check its permissions"));
+        $loader->loadTests($file);
     }
 }

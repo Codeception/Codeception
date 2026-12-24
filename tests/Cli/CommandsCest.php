@@ -181,5 +181,9 @@ final class CommandsCest
         $I->runCodecept('list');
         $I->seeFailure();
         $I->seeInOutput('Command Plain must implement the interface Codeception\CustomCommandInterface');
+        $I->writeProjectFile('tests/classes.php', '<?php class Plain implements Codeception\CustomCommandInterface { static function getCommandName(): string { return "plain"; } }');
+        $I->runCodecept('list');
+        $I->seeFailure();
+        $I->seeInOutput('Command Plain must extend Symfony\Component\Console\Command\Command');
     }
 }

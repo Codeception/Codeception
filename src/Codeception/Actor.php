@@ -36,6 +36,6 @@ abstract class Actor
 
     public function __call(string $method, array $arguments)
     {
-        throw new \RuntimeException("Call to undefined method " . static::class . "::$method, run `codecept build` after changing modules");
+        throw new \RuntimeException('Call to undefined method ' . static::class . "::$method, run `codecept build` after changing modules");
     }
 }

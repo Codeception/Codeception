@@ -31,19 +31,20 @@ if ($directory = getenv('COVERAGE_OF_PROCESSES')) {
 
 require __DIR__ . '/../vendor/autoload.php';
 
-$options = getopt('', ['save:', 'compare:'], $rest);
+['save' => $save, 'compare' => $compare] = getopt('', ['save:', 'compare:'], $rest) + ['save' => '', 'compare' => ''];
 $command = implode(' ', array_map(escapeshellarg(...), array_slice($argv, $rest)));
-$command !== '' || exit("Usage: php tools/coverage.php [--save=file] [--compare=file] <command>\n");
+($command !== '' && is_string($save) && is_string($compare)) || exit("Usage: php tools/coverage.php [--save=file] [--compare=file] <command>\n");
+$before = $compare === '' ? null : json_decode(@file_get_contents($compare) ?: exit("Can't read $compare\n"), true, flags: JSON_THROW_ON_ERROR);
 $root = dirname(__DIR__);
 
 $directory = sys_get_temp_dir() . '/coverage-' . getmypid();
-mkdir($directory, 0700) && mkdir("$directory/php.d") || exit("Can't create $directory\n");
+(mkdir($directory, 0o700) && mkdir("$directory/php.d")) || exit("Can't create $directory\n");
 file_put_contents("$directory/php.d/coverage.ini", 'auto_prepend_file=' . __FILE__ . "\npcov.enabled=1\npcov.directory=$root\npcov.exclude=\"~/vendor/(?!codeception/codeception/)~\"\n");
 passthru('COVERAGE_OF_PROCESSES=' . escapeshellarg($directory) . ' PHP_INI_SCAN_DIR=' . escapeshellarg(getenv('PHP_INI_SCAN_DIR') . ":$directory/php.d") . " $command", $exitCode);
 
 $executed = [];
-foreach (glob("$directory/*") as $file) {
-    foreach (is_file($file) ? unserialize(file_get_contents($file)) : [] as $source => $lines) {
+foreach (glob("$directory/*") ?: [] as $file) {
+    foreach (is_file($file) && ($content = file_get_contents($file)) ? unserialize($content) : [] as $source => $lines) {
         foreach ($lines as $line => $count) {
             $executed[$source][$line] = max($executed[$source][$line] ?? -1, min($count, 1));
         }
@@ -80,17 +81,13 @@ foreach ($total as $path => $count) {
 }
 printf("%6.2f%%  %d of %d lines\n", 100 * array_sum(array_map(count(...), $covered)) / array_sum($total), array_sum(array_map(count(...), $covered)), array_sum($total));
 
-isset($options['save']) && file_put_contents($options['save'], json_encode($covered));
-if (isset($options['compare'])) {
-    $lost = array_filter(array_map(
-        static fn(array $lines, string $path) => array_diff($lines, $covered[$path] ?? []),
-        $before = json_decode(file_get_contents($options['compare']), true),
-        array_keys($before),
-    ));
-    echo "\nExecuted before, not now\n";
-    foreach ($lost as $i => $lines) {
-        echo array_keys($before)[$i], ': ', implode(' ', $lines), "\n";
+$save === '' || file_put_contents($save, json_encode($covered));
+if ($before !== null) {
+    $lost = '';
+    foreach ($before as $path => $lines) {
+        $missing = array_diff($lines, $covered[$path] ?? []);
+        $lost .= $missing ? "$path: " . implode(' ', $missing) . "\n" : '';
     }
-    echo $lost ? '' : "none\n";
+    echo "\nExecuted before, not now\n", $lost ?: "none\n";
 }
 exit($exitCode);

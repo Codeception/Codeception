@@ -450,7 +450,7 @@ final class SelectionCest
         $classes = static function (string ...$options) use ($I): string {
             $I->runCodecept('run', ...$options);
             preg_match_all('~(\w)Test: ~', $I->grabOutput(), $match);
-            return preg_replace('~(.)\1+~', '$1', implode($match[1]));
+            return preg_replace('~(.)\1+~', '$1', implode('', $match[1]));
         };
         $I->assertSame('ABCD', $classes());
         $I->assertSame(4, strlen($classes('--seed', '5', '-o', 'settings: shuffle: true')));

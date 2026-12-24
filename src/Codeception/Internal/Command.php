@@ -12,7 +12,6 @@ use Symfony\Component\Console\Completion\CompletionInput;
 use Symfony\Component\Console\Completion\CompletionSuggestions;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 abstract class Command extends \Symfony\Component\Console\Command\Command
@@ -20,11 +19,12 @@ abstract class Command extends \Symfony\Component\Console\Command\Command
     use ConfigTrait;
     use FileSystemTrait;
 
-    protected const int REQUIRED = InputArgument::REQUIRED;
-    protected const int OPTIONAL = InputArgument::OPTIONAL;
-    protected const int FLAG = InputOption::VALUE_NONE;
-    protected const int VALUE = InputOption::VALUE_REQUIRED;
-    protected const int VALUES = InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY;
+    protected const bool REQUIRED = true;
+    protected const bool OPTIONAL = false;
+    protected const OptionMode FLAG = OptionMode::Flag;
+    protected const OptionMode VALUE = OptionMode::Value;
+    protected const OptionMode OPTIONAL_VALUE = OptionMode::OptionalValue;
+    protected const OptionMode VALUES = OptionMode::Values;
 
     protected const array OVERRIDE = ['override' => ['o', self::VALUES, 'Override config values']];
 
@@ -44,31 +44,34 @@ abstract class Command extends \Symfony\Component\Console\Command\Command
         'template' => 'Name of the template, or class',
     ];
 
-    /** @var array<string, int> */
+    /** @var array<string, bool> */
     protected const array ARGUMENTS = [];
 
-    /** @var array<string, array{string, int, string}> */
+    /** @var array<string, array{string, OptionMode, string}> */
     protected const array OPTIONS = [];
 
     protected const ?string DESCRIPTION = null;
 
     protected function configure(): void
     {
-        foreach (static::ARGUMENTS as $name => $mode) {
-            $this->addArgument($name, $mode, self::DESCRIPTIONS[$name] ?? '');
+        foreach (static::ARGUMENTS as $name => $isRequired) {
+            $this->addArgument($name, $isRequired ? InputArgument::REQUIRED : InputArgument::OPTIONAL, self::DESCRIPTIONS[$name] ?? '');
         }
         foreach (static::OPTIONS as $name => [$short, $mode, $description]) {
-            $this->addOption($name, $short, $mode, $description, $mode === InputOption::VALUE_OPTIONAL ? false : null);
+            $this->addOption($name, $short, $mode->value, $description, $mode === self::OPTIONAL_VALUE ? false : null);
         }
-        $text = trim(preg_replace(['~^/\*\*|\*/$~', '~^\h*\* ?~m'], '', (string) new \ReflectionClass(static::class)->getDocComment()));
+        $comment = (string) new \ReflectionClass(static::class)->getDocComment();
+        $text = trim(preg_replace(['~^/\*\*|\*/$~', '~^\h*\* ?~m'], '', $comment) ?? $comment);
         $this->setDescription(static::DESCRIPTION ?? rtrim((string) strtok($text, "\n"), ':'));
-        $this->setHelp(preg_replace(['~\nFull reference:.*~s', '~```(?:yaml)?\n?|`~'], '', $text));
+        $this->setHelp(preg_replace(['~\nFull reference:.*~s', '~```(?:yaml)?\n?|`~'], '', $text) ?? $text);
     }
 
     public function complete(CompletionInput $input, CompletionSuggestions $suggestions): void
     {
         if ($input->mustSuggestArgumentValuesFor('suite') && $this->getName() !== 'generate:suite' && Configuration::exists()) {
-            $suggestions->suggestValues(Configuration::suites());
+            foreach (Configuration::suites() as $suite) {
+                $suggestions->suggestValue($suite);
+            }
         }
     }
 

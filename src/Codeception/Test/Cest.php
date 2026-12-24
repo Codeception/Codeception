@@ -23,7 +23,7 @@ class Cest extends ScenarioTest
         $metadata->setName($testMethod);
         $metadata->setFilename($file);
         $metadata->setFeature(self::humanize($testMethod));
-        $metadata->setParams(Attributes::ofMethod($testInstance::class, $testMethod));
+        $metadata->setParams(Attributes::ofMethod(new \ReflectionClass($testInstance), $testMethod));
     }
 
     public function preload(): void
@@ -73,7 +73,7 @@ class Cest extends ScenarioTest
 
     private function callWithHooks(string $method, ?object $I): void
     {
-        $hooks = $method === $this->testMethod ? $this->getMetadata()->getParam() : Attributes::ofMethod($this->testInstance::class, $method);
+        $hooks = $method === $this->testMethod ? $this->getMetadata()->getParam() : Attributes::ofMethod(new \ReflectionClass($this->testInstance), $method);
         foreach ($hooks['before'] ?? [] as $hook) {
             $this->callWithHooks($hook, $I);
         }
@@ -86,7 +86,7 @@ class Cest extends ScenarioTest
     public function prepare(): void
     {
         $this->createActor();
-        $this->getMetadata()->getService('di')->injectDependencies($this->testInstance);
+        $this->getMetadata()->getDi()->injectDependencies($this->testInstance);
         foreach ($this->getMetadata()->getParam('prepare') ?? [] as $method) {
             $this->call($method, null);
         }
@@ -95,7 +95,7 @@ class Cest extends ScenarioTest
     private function call(string $method, ?object $I): void
     {
         $reflection = new \ReflectionMethod($this->testInstance, $method);
-        $di = $this->getMetadata()->getService('di');
+        $di = $this->getMetadata()->getDi();
         $data = $this->getMetadata()->getCurrent('example');
         $example = $data ? new Example($data) : null;
         $example && $di->set($example);
@@ -119,7 +119,7 @@ class Cest extends ScenarioTest
 
     public static function humanize(string $method): string
     {
-        return trim(mb_strtolower(preg_replace('~(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|_~u', ' ', $method)));
+        return trim(mb_strtolower(preg_replace('~(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|_~u', ' ', $method) ?? $method));
     }
 
     protected function getImplementation(): array
@@ -141,8 +141,9 @@ class Cest extends ScenarioTest
     {
         static $file = null, $lines = [];
         $method = new \ReflectionMethod($this->testInstance, $this->testMethod);
-        if ($file !== $method->getFileName()) {
-            $lines = file($file = $method->getFileName());
+        $path = $method->getFileName() ?: $this->getFileName();
+        if ($file !== $path) {
+            $lines = file($file = $path);
         }
         return implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
     }

@@ -107,10 +107,11 @@ final readonly class ActorGenerator
 
     private function writeActions(string $file): void
     {
-        if (is_file($file) && fgets(fopen($file, 'r')) === $this->marker()) {
+        $marker = $this->marker();
+        if (is_file($file) && @file_get_contents($file, length: strlen($marker)) === $marker) {
             return;
         }
-        is_dir(dirname($file)) || @mkdir(dirname($file), 0777, true);
+        is_dir(dirname($file)) || @mkdir(dirname($file), 0o777, true);
         if (is_file($file) && !is_writable(dirname($file))) {
             return;
         }
@@ -162,9 +163,9 @@ final readonly class ActorGenerator
 
     private function template(string $action, \ReflectionMethod $method): Template
     {
-        $returnType = $method->getReturnType() ? ': ' . $this->type($method->getReturnType(), $method) : '';
+        $returnType = $this->type($method->getReturnType(), $method);
         $comment = (string) ($method->getDocComment() ?: ($method->hasPrototype() ? $method->getPrototype()->getDocComment() : ''));
-        $lines = preg_split('~\R~', trim(preg_replace(['~^/\*+~', '~\*+/$~'], '', $comment)));
+        $lines = explode("\n", trim(rtrim(substr($comment, 3, -2), '*')));
         $doc = trim(implode("\n", array_map(static fn(string $line) => rtrim('     * ' . preg_replace('~^\h*\*?\h?~', '', $line)), $lines)));
 
         return new Template(self::METHOD)->setVars([
@@ -172,10 +173,10 @@ final readonly class ActorGenerator
             'module' => $method->class,
             'method' => $action,
             'action' => $action,
-            'attributes' => implode('', array_map(static fn(string $attribute) => "\n    $attribute", preg_grep('~^#\[\\\\Override\(~', ReflectionHelper::encodeAttributes($method), PREG_GREP_INVERT))),
+            'attributes' => implode('', array_map(static fn(string $attribute) => "\n    $attribute", array_filter(ReflectionHelper::encodeAttributes($method), static fn(string $attribute) => !str_starts_with($attribute, '#[\Override(')))),
             'params' => implode(', ', array_map(fn(\ReflectionParameter $parameter) => $this->parameter($parameter, $method), $method->getParameters())),
-            'return_type' => $returnType,
-            'return' => in_array($returnType, [': void', ': never'], true) ? '' : 'return ',
+            'return_type' => $returnType === '' ? '' : ": $returnType",
+            'return' => in_array($returnType, ['void', 'never'], true) ? '' : 'return ',
             'step' => preg_match('~^(?:see|dontSee|assert)~', $action) ? 'Assertion' : (preg_match('~^am(?![a-z])~', $action) ? 'Condition' : 'Action'),
             'extra' => '',
         ]);
@@ -185,8 +186,8 @@ final readonly class ActorGenerator
     {
         $attributes = implode('', ReflectionHelper::encodeAttributes($parameter));
         $default = $parameter->isDefaultValueAvailable() ? ReflectionHelper::getDefaultValue($parameter) : null;
-        $type = $parameter->getType() ? $this->type($parameter->getType(), $method) : '';
-        if ($default === 'null' && $type !== '' && !$parameter->getType()->allowsNull()) { // the default is an object, which can't be written as code
+        $type = $this->type($parameter->getType(), $method);
+        if ($default === 'null' && !$parameter->allowsNull()) { // the default is an object, which can't be written as code
             $type = match (true) {
                 $parameter->getType() instanceof \ReflectionIntersectionType => "($type)|null",
                 $parameter->getType() instanceof \ReflectionUnionType => "$type|null",
@@ -200,20 +201,17 @@ final readonly class ActorGenerator
             . ($default === null ? '' : " = $default");
     }
 
-    private function type(\ReflectionType $type, \ReflectionMethod $method): string
+    private function type(?\ReflectionType $type, \ReflectionMethod $method): string
     {
-        if ($type instanceof \ReflectionUnionType || $type instanceof \ReflectionIntersectionType) {
-            $glue = $type instanceof \ReflectionUnionType ? '|' : '&';
-            return implode($glue, array_map(
-                fn(\ReflectionType $t) => $t instanceof \ReflectionIntersectionType ? '(' . $this->type($t, $method) . ')' : $this->type($t, $method),
-                $type->getTypes(),
-            ));
-        }
-        $name = match ($type->getName()) {
-            'self', 'static' => '\\' . $method->class,
-            'parent' => '\\' . get_parent_class($method->class),
-            default => ($type->isBuiltin() ? '' : '\\') . $type->getName(),
+        return match (true) {
+            $type instanceof \ReflectionUnionType => implode('|', array_map(fn(\ReflectionType $t) => $t instanceof \ReflectionIntersectionType ? "({$this->type($t, $method)})" : $this->type($t, $method), $type->getTypes())),
+            $type instanceof \ReflectionIntersectionType => implode('&', array_map(fn(\ReflectionType $t) => $this->type($t, $method), $type->getTypes())),
+            $type instanceof \ReflectionNamedType => ($type->allowsNull() && !in_array($type->getName(), ['mixed', 'null'], true) ? '?' : '') . match ($type->getName()) {
+                'self', 'static' => '\\' . $method->class,
+                'parent' => '\\' . get_parent_class($method->class),
+                default => ($type->isBuiltin() ? '' : '\\') . $type->getName(),
+            },
+            default => '',
         };
-        return ($type->allowsNull() && !in_array($name, ['mixed', 'null'], true) ? '?' : '') . $name;
     }
 }

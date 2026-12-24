@@ -32,15 +32,14 @@ final class Attributes
     private static array $classes = [];
 
     /** @return array<string, list<mixed>> */
-    public static function ofMethod(string $class, string $method): array
+    public static function ofMethod(\ReflectionClass $class, string $method): array
     {
-        $reflection = new \ReflectionMethod($class, $method);
-        return array_merge_recursive(self::ofClass($class), self::read($reflection));
+        return array_merge_recursive(self::ofClass($class), self::read($class->getMethod($method)));
     }
 
-    public static function ofClass(string $class): array
+    public static function ofClass(\ReflectionClass $class): array
     {
-        return self::$classes[$class] ??= array_diff_key(self::read(new \ReflectionClass($class)), ['before' => 1, 'after' => 1, 'example' => 1, 'dataprovider' => 1]);
+        return self::$classes[$class->name] ??= array_diff_key(self::read($class), ['before' => 1, 'after' => 1, 'example' => 1, 'dataprovider' => 1]);
     }
 
     private static function read(\ReflectionClass|\ReflectionMethod $reflection): array
@@ -103,7 +102,7 @@ final class Attributes
         foreach (Annotation::fetchAllAnnotationsFromDocblock($comment) as $name => $values) {
             $key = strtolower($name);
             $params[$key] = [...$params[$key] ?? [], ...match (true) {
-                $key === 'group' => preg_split('~\s*,\s*|\s+~', implode(' ', $values), flags: PREG_SPLIT_NO_EMPTY),
+                $key === 'group' => array_filter(explode(' ', strtr(implode(' ', $values), ",\t", '  ')), static fn(string $group) => $group !== ''),
                 $key === 'env' => array_map(static fn(string $names) => str_replace(' ', '', $names), $values),
                 in_array($key, ['depends', 'before', 'after', 'prepare', 'dataprovider'], true) => array_filter($values),
                 default => $values,

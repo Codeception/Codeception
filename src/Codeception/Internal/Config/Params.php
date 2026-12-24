@@ -22,7 +22,7 @@ final class Params
 
     public static function parseYaml(string $yaml, array $params): mixed
     {
-        $yaml = preg_replace('~(?<![^\s\[{,])(?=%[\w.:-]+%)~', self::UNQUOTED, $yaml);
+        $yaml = preg_replace('~(?<![^\s\[{,])(?=%[\w.:-]+%)~', self::UNQUOTED, $yaml) ?? $yaml;
         return self::apply(Yaml::parse($yaml, Yaml::PARSE_CONSTANT), $params);
     }
 
@@ -47,10 +47,11 @@ final class Params
 
     private static function replace(string $text, array $params): string
     {
+        $text = str_replace(self::UNQUOTED, '', $text);
         return preg_replace_callback('~%([\w.:-]+)%~', static function (array $match) use ($params): string {
             $value = self::find($match[1], $params, $match[0]);
             return is_array($value) || is_object($value) ? $match[0] : (string) $value;
-        }, str_replace(self::UNQUOTED, '', $text));
+        }, $text) ?? $text;
     }
 
     private static function typed(string $value): mixed

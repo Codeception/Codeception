@@ -51,15 +51,16 @@ class Application extends \Symfony\Component\Console\Application
     /** The working directory at the start, which bootstrap files may change. */
     public static string $directory = '';
 
+    private bool $isLoading = false;
+
     public function __construct()
     {
         parent::__construct('Codeception', Codecept::VERSION);
-        method_exists($this, 'setCatchErrors') && $this->setCatchErrors();
         $factories = [];
         foreach (self::COMMANDS as $name => $class) {
             $factories[$name] = static fn() => new $class($name);
         }
-        $factories['selfupdate'] = $factories['self-update'];
+        $factories['selfupdate'] = static fn() => new Commands\SelfUpdate('self-update');
         $this->setCommandLoader(new FactoryCommandLoader($factories));
     }
 
@@ -70,7 +71,9 @@ class Application extends \Symfony\Component\Console\Application
         foreach ($classes as $class) {
             class_exists($class) || throw new ConfigurationException("Extension: Command class $class not found");
             is_subclass_of($class, CustomCommandInterface::class) || throw new ConfigurationException("Extension: Command $class must implement the interface " . CustomCommandInterface::class);
-            $this->addCommands([new $class($class::getCommandName())]);
+            $command = new $class($class::getCommandName());
+            $command instanceof Command || is_callable($command) || throw new ConfigurationException("Extension: Command $class must extend " . Command::class);
+            $this->addCommands([$command]);
         }
     }
 
@@ -82,47 +85,49 @@ class Application extends \Symfony\Component\Console\Application
             $options = ['config' => new InputOption('config', null, InputOption::VALUE_OPTIONAL)] + $this->getDefinition()->getOptions();
             $this->setDefinition(new InputDefinition([...$this->getDefinition()->getArguments(), ...array_values($options)]));
         }
-        $output ??= new Output();
-        try {
-            return parent::run($input, $output);
-        } catch (\Error $e) {
-            if (method_exists($this, 'setCatchErrors')) { // otherwise it's symfony/console 5.4, which only catches exceptions
-                throw $e;
-            }
-            $this->renderThrowable($e, $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output);
-            return $this->isAutoExitEnabled() ? exit(Command::FAILURE) : Command::FAILURE;
-        }
+        return parent::run($input, $output ?? new Output());
     }
 
     public function doRun(InputInterface $input, OutputInterface $output): int
     {
         if ($input->hasParameterOption(['--version', '-V'], true)) {
             $output->writeln($this->getLongVersion() . "\n\nInstalled modules:");
-            foreach (preg_grep('~^codeception/module-~', InstalledVersions::getInstalledPackages()) as $package) {
+            foreach (array_filter(InstalledVersions::getInstalledPackages(), static fn(string $name) => str_starts_with($name, 'codeception/module-')) as $package) {
                 $output->writeln(sprintf('  %-34s %s', $package, InstalledVersions::getPrettyVersion($package)));
             }
             return Command::SUCCESS;
         }
-        if (!in_array($this->getCommandName($input), ['bootstrap', 'init'], true)) {
-            $config = $this->getCommandName($input) === '_complete' ? null : $input->getParameterOption(['--config', '-c'], null, true) ?? $input->getOption('config');
-            $isLoaded = false;
-            register_shutdown_function(static function () use (&$isLoaded, $output): void {
-                if (!$isLoaded) {
-                    $output->writeln('<error>The bootstrap file has ended the process.</error>');
-                    exit(125);
-                }
-            });
-            $this->has('list'); // loads our symfony/console before the bootstrap file can bring another version
-            try {
-                ($config !== null || Configuration::exists()) && $this->registerCustomCommands($config);
-            } catch (ConfigurationException $e) {
-                $output->writeln('<error>' . OutputFormatter::escape($e->getMessage()) . '</error>', Output::VERBOSITY_QUIET);
+        try {
+            if (!in_array($this->getCommandName($input), ['bootstrap', 'init'], true) && !$this->loadCustomCommands($input, $output)) {
                 return Command::FAILURE;
-            } finally {
-                $isLoaded = true;
             }
+            return parent::doRun($input, $output);
+        } catch (\Error $e) { // symfony/console 5.4 only catches exceptions
+            $this->renderThrowable($e, $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output);
+            return max(Command::FAILURE, $e->getCode());
         }
-        return parent::doRun($input, $output);
+    }
+
+    private function loadCustomCommands(InputInterface $input, OutputInterface $output): bool
+    {
+        $config = $this->getCommandName($input) === '_complete' ? null : $input->getParameterOption(['--config', '-c'], null, true) ?? $input->getOption('config');
+        $this->isLoading = true;
+        register_shutdown_function(function () use ($output): void {
+            if ($this->isLoading) {
+                $output->writeln('<error>The bootstrap file has ended the process.</error>');
+                exit(125);
+            }
+        });
+        $this->has('list'); // loads our symfony/console before the bootstrap file can bring another version
+        try {
+            ($config !== null || Configuration::exists()) && $this->registerCustomCommands($config);
+            return true;
+        } catch (ConfigurationException $e) {
+            $output->writeln('<error>' . OutputFormatter::escape($e->getMessage()) . '</error>', Output::VERBOSITY_QUIET);
+            return false;
+        } finally {
+            $this->isLoading = false;
+        }
     }
 
     protected function getCommandName(InputInterface $input): ?string
@@ -175,12 +180,12 @@ class Application extends \Symfony\Component\Console\Application
     protected function doRenderThrowable(\Throwable $e, OutputInterface $output): void
     {
         do {
-            $title = $output->isVerbose() || !$e instanceof ConfigurationException && !$e instanceof ExceptionInterface ? '[' . $e::class . '] ' : '';
+            $title = $output->isVerbose() || (!$e instanceof ConfigurationException && !$e instanceof ExceptionInterface) ? '[' . $e::class . '] ' : '';
             $output->writeln("\n<error>$title" . OutputFormatter::escape($e->getMessage()) . '</error>', Output::VERBOSITY_QUIET);
             if ($output->isVerbose()) {
                 $output->writeln("\nException trace:");
                 foreach ([['file' => $e->getFile(), 'line' => $e->getLine()], ...$e->getTrace()] as $frame) {
-                    isset($frame['file']) && $output->writeln("  $frame[file]:$frame[line]");
+                    isset($frame['file'], $frame['line']) && $output->writeln("  $frame[file]:$frame[line]");
                 }
             }
         } while ($output->isVerbose() && $e = $e->getPrevious());

@@ -16,7 +16,7 @@ Bug reports with a failing test, or a repository that shows the failure, are the
 * `src/Codeception/Internal` is not covered by that and may change at any time.
 * `ext` are the extensions that come with the framework.
 
-The code follows [PSR-12](https://www.php-fig.org/psr/psr-12/). `composer cs` and `composer stan` check it, given that `phpcs` and `phpstan` are installed.
+The code follows [PSR-12](https://www.php-fig.org/psr/psr-12/). `composer cs` and `composer stan` check it, given that `phpcs`, `php-cs-fixer` and `phpstan` are installed. Findings of PHPStan are fixed in the code: no annotations for it and no ignored errors.
 
 ## Tests
 

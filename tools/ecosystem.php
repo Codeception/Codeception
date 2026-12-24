@@ -27,7 +27,7 @@ if ($unknown = array_diff($names, array_keys($targets))) {
     fwrite(STDERR, 'Unknown target: ' . implode(', ', $unknown) . "\n");
     exit(2);
 }
-is_dir("$work/.logs") || mkdir("$work/.logs", 0777, true);
+is_dir("$work/.logs") || mkdir("$work/.logs", 0o777, true);
 
 exit(match ($command) {
     'install' => install($selected, $src, $work, $root),
@@ -50,12 +50,23 @@ function install(array $targets, string $src, string $work, string $root): int
         is_file("$dir/composer.json") && wire("$dir/composer.json", $root, $src, $target);
         $target['commands'] = $target['install'] ?? ['composer update -n --no-progress'];
     }
-    return pool($targets, $work, '.install', static fn(string $log) => trim(preg_replace('~\s+~', ' ', substr($log, -160))));
+    return pool($targets, $work, '.install', ending(...));
+}
+
+function ending(string $log): string
+{
+    $ending = substr($log, -160);
+    return trim(preg_replace('~\s+~', ' ', $ending) ?? $ending);
+}
+
+function readJson(string $file): array
+{
+    return json_decode(file_get_contents($file) ?: throw new RuntimeException("Can't read $file"), true, flags: JSON_THROW_ON_ERROR);
 }
 
 function wire(string $file, string $root, string $src, array $target): void
 {
-    $json = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+    $json = readJson($file);
     $irrelevant = '~phpstan|psalm|php_codesniffer|php-cs-fixer|coding-standard|phplint|easy-coding-standard|rector|security-advisories|phpmd|pdepend|^ext-~';
     foreach (['require', 'require-dev'] as $section) {
         $json[$section] = array_filter(
@@ -65,7 +76,7 @@ function wire(string $file, string $root, string $src, array $target): void
         );
     }
     $modules = $target['modules'] ?? [];
-    $target['require'] = ($target['require'] ?? []) + array_fill_keys(array_map(static fn(string $module) => json_decode(file_get_contents("$src/$module/composer.json"), true)['name'], $modules), '*@dev');
+    $target['require'] = ($target['require'] ?? []) + array_fill_keys(array_map(static fn(string $module) => readJson("$src/$module/composer.json")['name'], $modules), '*@dev');
     $core = ($target['core'] ?? true) ? ['codeception/codeception' => '6.0.x-dev as 5.4.0'] : [];
     $json['require-dev'] = $core + $target['require'] + $json['require-dev'] ?: new stdClass();
     $json['require'] = array_diff_key($json['require'], $target['require']) ?: new stdClass();
@@ -90,10 +101,10 @@ function run(array $targets, string $work): int
     $targets = array_map(static fn(array $target) => ['commands' => [...$target['core'] ?? true ? [$refresh] : [], ...(array) $target['run']]] + $target, $targets);
 
     return pool($targets, $work, '', static function (string $log): string {
-        $log = preg_replace('~\e\[[\d;]*m~', '', $log);
+        $log = preg_replace('~\e\[[\d;]*m~', '', $log) ?? $log;
         return preg_match_all('~^.*(?:Tests: \d|OK \().*$~m', $log, $match)
             ? implode(' | ', array_map(trim(...), $match[0]))
-            : throw new UnexpectedValueException('No tests: ' . trim(preg_replace('~\s+~', ' ', substr($log, -160))));
+            : throw new UnexpectedValueException('No tests: ' . ending($log));
     });
 }
 
@@ -117,7 +128,7 @@ function pool(array $queue, string $work, string $suffix, callable $summarize): 
                 $pipes,
                 "$work/$name",
                 ($target['env'] ?? []) + ['COMPOSER_ALLOW_SUPERUSER' => '1'] + getenv(),
-            );
+            ) ?: throw new RuntimeException("Can't start $name");
             $running[$name] = ['lock' => $lock, 'log' => $log, 'start' => microtime(true), 'process' => $process, 'without' => $target['without'] ?? null];
         }
         usleep(20_000);
@@ -129,7 +140,9 @@ function pool(array $queue, string $work, string $suffix, callable $summarize): 
             unset($running[$name]);
             $isGreen = $status['exitcode'] === 0;
             try {
-                $summary = $summarize(file_get_contents($job['log']));
+                $output = file_get_contents($job['log']);
+                $output !== false || throw new UnexpectedValueException("Can't read $job[log]");
+                $summary = $summarize($output);
             } catch (UnexpectedValueException $e) {
                 [$isGreen, $summary] = [false, $e->getMessage()];
             }

@@ -8,6 +8,6 @@ class Colorizer
 {
     public function colorize(string $diff): string
     {
-        return preg_replace(['~^(\+.*)$~m', '~^(-.*)$~m'], ['<info>$1</info>', '<comment>$1</comment>'], $diff);
+        return preg_replace(['~^(\+.*)$~m', '~^(-.*)$~m'], ['<info>$1</info>', '<comment>$1</comment>'], $diff) ?? $diff;
     }
 }

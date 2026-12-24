@@ -42,7 +42,7 @@ final class ConsoleReport implements EventSubscriberInterface
 
     private readonly bool $isInteractive;
 
-    private readonly int $start;
+    private readonly int|float $start;
 
     private ?Meta $metaStep = null;
 
@@ -94,7 +94,8 @@ final class ConsoleReport implements EventSubscriberInterface
 
     private static function title(TestInterface $test): string
     {
-        return preg_replace('~^([^:]+:)(?= )~', '<focus>$1</focus>', OutputFormatter::escape(Descriptor::getTestAsString($test)));
+        $title = OutputFormatter::escape(Descriptor::getTestAsString($test));
+        return preg_replace('~^([^:]+:)(?= )~', '<focus>$1</focus>', $title) ?? $title;
     }
 
     private static function sentenceOf(Step $step): string
@@ -181,7 +182,7 @@ final class ConsoleReport implements EventSubscriberInterface
     {
         $status = Status::of($fail);
         $scenario = $test instanceof ScenarioDriven || $test instanceof TestCaseWrapper ? $test->getScenario() : null;
-        $steps = $scenario?->getSteps() ?? [];
+        $steps = array_values($scenario?->getSteps() ?? []);
         $failed = array_find_key(array_reverse($steps, true), static fn(Step $step) => $step->getFailure() === $fail);
         $this->output->writeln("$number) " . self::title($test));
         $this->output->line(' Test  ' . self::link($test->getMetadata()->getFilename(), self::lineOf($fail, $test), Descriptor::getTestFullName($test)));
@@ -225,7 +226,8 @@ final class ConsoleReport implements EventSubscriberInterface
         $this->output->line("\nScenario Steps:\n");
         foreach (array_slice(array_reverse($steps, true), 0, $this->output->isVerbose() ? null : 6, true) as $i => $step) {
             $file = $step instanceof Comment ? null : $step->getFilePath();
-            $location = $file === null ? null : self::link(codecept_absolute_path($file), (int) $step->getLineNumber(), $step->getLocation());
+            $line = (int) $step->getLineNumber();
+            $location = $file === null ? null : self::link(codecept_absolute_path($file), $line, "$file:$line");
             $style = match (true) {
                 $step->hasFailed() => 'fail',
                 $step instanceof Comment => 'dim',
@@ -265,14 +267,14 @@ final class ConsoleReport implements EventSubscriberInterface
         $reports = $test->getMetadata()->getReports();
         $reports && $this->output->line("\nArtifacts:\n");
         foreach ($reports as $type => $path) {
-            $this->output->line(ucfirst($type) . ": $path");
+            $this->output->line(ucfirst((string) $type) . ": $path");
         }
     }
 
     /** @return list<array{file: string, line: int}> */
     private static function framesOf(\Throwable $fail, bool $isComplete = false): array
     {
-        $frames = array_values(array_filter($fail->getTrace(), static fn(array $frame) => isset($frame['file'])));
+        $frames = array_values(array_filter($fail->getTrace(), static fn(array $frame) => isset($frame['file'], $frame['line'])));
         $origin = ['file' => $fail->getFile(), 'line' => $fail->getLine()];
         if (!$frames || array_diff_assoc($origin, array_intersect_key($frames[0], $origin))) {
             array_unshift($frames, $origin);

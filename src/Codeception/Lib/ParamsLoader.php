@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codeception\Lib;
 
 use Codeception\Exception\ConfigurationException;
+use Codeception\Internal\Files;
 use Dotenv\Repository\RepositoryBuilder;
 use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\Yaml\Yaml;
@@ -28,8 +29,8 @@ class ParamsLoader
             $values = match (true) {
                 str_ends_with($file, '.php') => self::$php[$file] ??= require $file,
                 (bool) preg_match('~\.ya?ml$~', $file) => self::parseYaml($file),
-                str_ends_with($file, '.json') => json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR),
-                str_ends_with($file, '.ini') => ($values = @parse_ini_file($file)) === false ? throw new \RuntimeException(error_get_last()['message']) : $values,
+                str_ends_with($file, '.json') => json_decode(Files::read($file), true, flags: JSON_THROW_ON_ERROR),
+                str_ends_with($file, '.ini') => ($values = @parse_ini_file($file)) === false ? throw new \RuntimeException(error_get_last()['message'] ?? 'Its syntax is invalid') : $values,
                 str_ends_with($file, '.xml') => self::parseXml($file),
                 (bool) preg_match('~\.env(?:\.[\w-]+)*$~', $file) => self::loadDotenv($file),
                 default => throw new ConfigurationException("Params can't be loaded from $file, its format isn't supported"),
@@ -58,7 +59,7 @@ class ParamsLoader
     private static function childrenOf(\SimpleXMLElement $parent): array
     {
         $values = [];
-        foreach ($parent->children() as $parameter) {
+        foreach ($parent->children() ?? [] as $parameter) {
             $key = (string) ($parameter['key'] ?? ($parameter->getName() === 'parameter' ? '' : $parameter->getName()));
             $key === '' ? $values[] = self::valueOf($parameter) : $values[$key] = self::valueOf($parameter);
         }
@@ -81,12 +82,12 @@ class ParamsLoader
 
     private static function loadDotenv(string $file): array
     {
-        if (method_exists(RepositoryBuilder::class, 'createWithDefaultAdapters')) {
+        if (class_exists(\Dotenv\Dotenv::class) && class_exists(RepositoryBuilder::class) && is_callable([RepositoryBuilder::class, 'createWithDefaultAdapters'])) {
             return \Dotenv\Dotenv::create(RepositoryBuilder::createWithDefaultAdapters()->make(), dirname($file), basename($file))->load();
         }
         class_exists(Dotenv::class) || throw new ConfigurationException("A library is needed to read $file, install it with: composer require --dev symfony/dotenv");
         $dotenv = new Dotenv();
-        $values = $dotenv->parse(file_get_contents($file), $file);
+        $values = $dotenv->parse(Files::read($file), $file);
         $dotenv->populate($values);
         return $values;
     }

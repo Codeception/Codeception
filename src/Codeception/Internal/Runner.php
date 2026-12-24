@@ -99,9 +99,9 @@ final class Runner
         [$path, $filter] = self::splitFilter($target);
         $file = self::locate((string) $path);
         $isProject = preg_match('~^[^:]*::~', $target) && !(preg_match('~[./\\\\]~', (string) $path) && is_file((string) $file));
-        $names = array_filter(explode(',', $isProject ? $target : (string) $path), strlen(...));
-        $areSuites = $isProject || $target === '' || $file === null && count($names) > 1 || self::findSuite((string) $path) !== null;
-        $areSuites && ($isProject || $filter === null) || $this->options->test === '' || throw new ConfigurationException("'{$this->options->test}' can only be given after the name of a suite, not after $target");
+        $names = array_filter(explode(',', $isProject ? $target : (string) $path), static fn(string $name) => $name !== '');
+        $areSuites = $isProject || $target === '' || ($file === null && count($names) > 1) || self::findSuite((string) $path) !== null;
+        ($areSuites && ($isProject || $filter === null)) || $this->options->test === '' || throw new ConfigurationException("'{$this->options->test}' can only be given after the name of a suite, not after $target");
         $areSuites ? $this->runSuites($names, $isProject ? null : $filter) : $this->runPath($path, $filter);
     }
 
@@ -121,14 +121,11 @@ final class Runner
     {
         $this->options->reports && Configuration::outputDir(); // a test may have deleted it
         $this->coverage?->print($this->output);
-        foreach (array_filter($this->options->reports, is_string(...)) as $type => $file) {
-            $path = self::absolute($file, $outputDir);
-            match ($type) {
-                'xml', 'phpunit-xml' => $this->junit[$type]->write($path),
-                'html' => $this->html->afterResult(new PrintResultEvent($this->result)),
-                default => $this->coverage?->report($type, $path, $this->output),
-            };
+        foreach (array_intersect_key(array_filter($this->options->reports), $this->junit) as $type => $file) {
+            $this->junit[$type]->write(self::absolute($file, $outputDir));
         }
+        $this->html?->afterResult(new PrintResultEvent($this->result));
+        $this->coverage?->report($outputDir, $this->output);
     }
 
     private static function absolute(string $file, string $directory): string
@@ -139,7 +136,7 @@ final class Runner
     /** @param string[] $names */
     private function runSuites(array $names, ?string $filter = null): void
     {
-        $foreign = array_map(static fn(string $name) => explode('::', $name, 2), preg_grep('~::~', $names));
+        $foreign = array_map(static fn(string $name) => explode('::', $name, 2), array_filter($names, static fn(string $name) => str_contains($name, '::')));
         $own = array_diff_key($names, $foreign);
         [$path, $filter] = $filter === null ? self::splitFilter($this->options->test) : [null, $filter];
         if ($path !== null && preg_grep('~^\*::~', $names)) {
@@ -161,7 +158,7 @@ final class Runner
             $found = array_filter(array_map(static fn(array $pair) => self::findSuite($pair[1]), $wanted));
             $missing = array_diff_key($missing, $found);
             $suites = $foreign ? array_values(array_unique($found)) : Configuration::suites();
-            if ($suites || (!$foreign || $wanted) && !is_dir(Configuration::testsDir()) && !$config['include']) {
+            if ($suites || ((!$foreign || $wanted) && !is_dir(Configuration::testsDir()) && !$config['include'])) {
                 $this->output->line("\n[" . ($config['namespace'] ?: $name) . "]: tests from $include", 'bold');
                 $executed += $this->runProject($suites, $path, $filter);
             }
@@ -179,9 +176,10 @@ final class Runner
 
     private function runPath(?string $path, ?string $filter): void
     {
-        $given = $path === null ? Configuration::testsDir() : self::locate($path);
-        $full = (string) realpath((string) $given);
-        $given || throw new ConfigurationException(preg_match('~[/\\\\.]~', $path) ? "File or path not found: $path" : "Suite '$path' could not be found");
+        $given = $path === null
+            ? Configuration::testsDir()
+            : self::locate($path) ?? throw new ConfigurationException(preg_match('~[/\\\\.]~', $path) ? "File or path not found: $path" : "Suite '$path' could not be found");
+        $full = (string) realpath($given);
         $executed = 0;
         $isEverything = $full === realpath(Configuration::testsDir());
         foreach (self::projects() as $include => $config) {
@@ -224,8 +222,9 @@ final class Runner
     /** @return array{string|null, string|null} */
     private static function splitFilter(string $test): array
     {
-        preg_match('~^((?:\w:(?=[/\\\\]))?[^:]*)(?::(.*))?$~s', $test, $match);
-        return [$match[1] === '' ? null : $match[1], $match[2] ?? null];
+        $drive = preg_match('~^\w:[/\\\\]~', $test) ? 2 : 0;
+        $length = $drive + strcspn($test, ':', $drive);
+        return [$length ? substr($test, 0, $length) : null, $length < strlen($test) ? substr($test, $length + 1) : null];
     }
 
     private static function findSuite(string $name): ?string

@@ -9,7 +9,7 @@ class Unit extends SingleSuite
     public function setup()
     {
         $directory = $this->askForDirectory();
-        $this->say("A UnitTester actor lets unit tests use modules of Codeception, such as Db or the one of a framework");
+        $this->say('A UnitTester actor lets unit tests use modules of Codeception, such as Db or the one of a framework');
         $hasActor = $this->ask('Do you wish to create a UnitTester actor?', false);
         $hasActor && $this->addModulesToComposer(['Asserts']);
         $modules = "modules:\n    enabled:\n        # add more modules here\n        - Asserts\n";

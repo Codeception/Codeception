@@ -55,7 +55,7 @@ final class DescriptorTest extends UnitTestCase
 
     public function testNamesOtherThings(): void
     {
-        $test = new class () implements SelfDescribing {
+        $test = new class implements SelfDescribing {
             public function toString(): string
             {
                 return 'something';
@@ -91,6 +91,7 @@ final class DescriptorTest extends UnitTestCase
     #[TestWith(['testimonials', 'Testimonials'])]
     #[TestWith(['testÜberprüftÄmter', 'Überprüft ämter'])]
     #[TestWith(['überprüft', 'Überprüft'])]
+    #[TestWith(["testCaf\xE9", 'Testcaf?'])]
     public function testTurnsNamesIntoWords(string $name, string $expected): void
     {
         self::assertSame($expected, Descriptor::getTestCaseNameAsString($name));
@@ -118,7 +119,7 @@ final class DescriptorTest extends UnitTestCase
         $metadata->addReport('png', 'a.png');
         self::assertSame([['png' => 'a.png'], []], [$metadata->getReports(), (clone $metadata)->getReports()]);
         $metadata->setServices(['di' => $this]);
-        self::assertSame([$this, null], [$metadata->getService('di'), $metadata->getService('other', false)]);
+        self::assertSame([$this, true, false], [$metadata->getService('di'), $metadata->hasService('di'), $metadata->hasService('other')]);
         $this->expectExceptionMessage('Service other is not defined');
         $metadata->getService('other');
     }

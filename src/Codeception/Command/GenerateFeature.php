@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Codeception\Command;
 
 use Codeception\Internal\Generator;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * Generates Feature file (in Gherkin):
@@ -18,11 +20,11 @@ class GenerateFeature extends Generator
 {
     protected const array ARGUMENTS = ['suite' => self::REQUIRED, 'feature' => self::REQUIRED];
 
-    protected function generate(string $suite, string $name): void
+    protected function generate(InputInterface $input, OutputInterface $output): void
     {
-        $name = preg_replace('~\.feature$~', '', $name);
-        $title = basename($name);
-        $this->write(rtrim($this->getSuiteConfig($suite)['path'], '/\\') . "/$name.feature", <<<GHERKIN
+        $name = $input->getArgument('feature');
+        $title = basename($name, '.feature');
+        $this->write($output, rtrim($this->getSuiteConfig($input->getArgument('suite'))['path'], '/\\') . '/' . (str_ends_with($name, '.feature') ? $name : "$name.feature"), <<<GHERKIN
             Feature: $title
               In order to ...
               As a ...

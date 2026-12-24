@@ -60,11 +60,13 @@ class Logger extends Extension
 
     protected static ?Monolog $logger = null;
 
-    private ?Monolog $core = null;
+    private Monolog $core;
 
     private ?RotatingFileHandler $file = null;
 
     private string $directory = '';
+
+    private string $suite = '';
 
     public function _initialize(): void
     {
@@ -89,7 +91,7 @@ class Logger extends Extension
     {
         $name = $event->getSuite()->getName();
         $this->core->info("Suite $name started");
-        $this->file = $this->open(strtr($name, '\\/', '__'));
+        $this->suite = strtr($name, '\\/', '__');
     }
 
     public function afterSuite(SuiteEvent $event): void
@@ -102,46 +104,46 @@ class Logger extends Extension
 
     public function beforeTest(TestEvent $event): void
     {
-        self::$logger = new Monolog(Descriptor::getTestFullName($event->getTest()), [$this->file]);
+        self::$logger = new Monolog(Descriptor::getTestFullName($event->getTest()), [$this->file ??= $this->open($this->suite)]);
         self::$logger->info('------------------------------------');
         self::$logger->info('STARTED: ' . mb_ucfirst(Descriptor::getTestAsString($event->getTest())));
     }
 
     public function testSuccess(TestEvent $event): void
     {
-        self::$logger->info('PASSED');
+        self::getLogger()->info('PASSED');
     }
 
     public function testFail(FailEvent $event): void
     {
-        self::$logger->alert($event->getFail()->getMessage());
-        self::$logger->info('# FAILED #');
+        self::getLogger()->alert($event->getFail()->getMessage());
+        self::getLogger()->info('# FAILED #');
     }
 
     public function testError(FailEvent $event): void
     {
-        self::$logger->alert($event->getFail()->getMessage());
-        self::$logger->info('# ERROR #');
+        self::getLogger()->alert($event->getFail()->getMessage());
+        self::getLogger()->info('# ERROR #');
     }
 
     public function testSkipped(FailEvent $event): void
     {
-        self::$logger->info("# Skipped # {$event->getFail()->getMessage()}");
+        self::getLogger()->info("# Skipped # {$event->getFail()->getMessage()}");
     }
 
     public function testIncomplete(FailEvent $event): void
     {
-        self::$logger->info("# Incomplete # {$event->getFail()->getMessage()}");
+        self::getLogger()->info("# Incomplete # {$event->getFail()->getMessage()}");
     }
 
     public function testUseless(FailEvent $event): void
     {
-        self::$logger->info("# Useless # {$event->getFail()->getMessage()}");
+        self::getLogger()->info("# Useless # {$event->getFail()->getMessage()}");
     }
 
     public function beforeStep(StepEvent $event): void
     {
-        self::$logger->info($event->getStep()->getSentence());
+        self::getLogger()->info($event->getStep()->getSentence());
     }
 
     public function finish(PrintResultEvent $event): void

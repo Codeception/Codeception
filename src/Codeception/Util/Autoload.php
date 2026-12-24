@@ -36,7 +36,9 @@ class Autoload
      */
     public static function addNamespace(string $prefix, string $baseDir, bool $prepend = false): void
     {
-        self::$map || spl_autoload_register(static::load(...));
+        self::$map || spl_autoload_register(static function (string $class): void {
+            static::load($class);
+        });
         $prefix = ltrim(trim($prefix, '\\') . '\\', '\\');
         $directory = rtrim($baseDir, '/\\') . DIRECTORY_SEPARATOR;
         $directories = self::$map[$prefix] ?? [];

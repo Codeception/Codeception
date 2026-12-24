@@ -17,6 +17,7 @@ use Codeception\Test\Cest;
 use Codeception\Test\Gherkin;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\Test\Loader;
+use Codeception\Test\Test;
 use Codeception\TestInterface;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -64,9 +65,10 @@ final readonly class Inspector
             $report->printTestStart(new TestEvent($test));
             $problem = self::play($test);
             $metadata = $test->getMetadata();
-            if ($metadata->isBlocked()) {
+            $reason = $metadata->getSkip() ?? $metadata->getIncomplete();
+            if ($reason !== null) {
                 $this->output->line("\n " . ($metadata->getSkip() !== null ? 'SKIPPED' : 'INCOMPLETE'), 'pending');
-                $this->output->line($metadata->getSkip() ?? $metadata->getIncomplete());
+                $this->output->line($reason);
             } elseif ($problem) {
                 $this->output->line("\n The rest depends on real results: {$problem->getMessage()}", 'pending');
             }
@@ -129,14 +131,14 @@ final readonly class Inspector
         return $manager;
     }
 
-    /** @return ScenarioDriven[] */
+    /** @return Test[] */
     private function loadScenarios(): array
     {
         $manager = $this->createSuite();
         $path = (string) $this->path;
         $isFound = $path === '' || file_exists($path) || file_exists($this->settings['path'] . $path) || !str_ends_with($path, '.feature');
         $manager->loadTests($isFound ? $this->path : null);
-        $tests = array_filter($manager->getSuite()->getTests(), static fn(TestInterface $test) => $test instanceof ScenarioDriven && ($isFound || str_ends_with($test->getMetadata()->getFilename(), "/$path")));
+        $tests = array_filter($manager->getSuite()->getTests(), static fn(TestInterface $test) => $test instanceof Test && $test instanceof ScenarioDriven && ($isFound || str_ends_with($test->getMetadata()->getFilename(), "/$path")));
         $isFound || $tests || throw new ConfigurationException("File or path not found: $path");
         $modules = new DryModules($manager->getModuleContainer());
         foreach ($tests as $test) {
@@ -145,10 +147,10 @@ final readonly class Inspector
         return $tests;
     }
 
-    private static function play(TestInterface $test): ?\Throwable
+    private static function play(Test $test): ?\Throwable
     {
         try {
-            $test instanceof Cest && $test->getMetadata()->getService('di')->injectDependencies($test->getTestInstance());
+            $test instanceof Cest && $test->getMetadata()->getDi()->injectDependencies($test->getTestInstance());
             $test->test();
             return null;
         } catch (\Throwable $problem) {
@@ -161,12 +163,13 @@ final readonly class Inspector
     {
         $parameters = [];
         $counts = ['arg' => 0, 'num' => 0];
+        $text = Gherkin::textOf($step);
         $pattern = preg_replace_callback('~"[^"]*"|(?<!\w)(?:-(?=\d)|\p{Sc})?\d++(?:[.,]\d++)*+\p{Sc}?(?!\w)~u', static function (array $match) use (&$parameters, &$counts): string {
             $kind = $match[0][0] === '"' ? 'arg' : 'num';
             $name = $kind . ++$counts[$kind];
             $parameters[] = "\$$name";
             return ":$name";
-        }, Gherkin::textOf($step));
+        }, $text) ?? $text;
         foreach ($step->getArguments() as $argument) {
             $argument instanceof TableNode && $parameters[] = '\Behat\Gherkin\Node\TableNode $table';
         }
@@ -175,7 +178,7 @@ final readonly class Inspector
 
     private static function methodName(string $pattern): string
     {
-        preg_match_all('~[a-z\d_]+~i', preg_replace('~:\w+|\'~', '', $pattern), $words);
+        preg_match_all('~[a-z\d_]+~i', preg_replace('~:\w+|\'~', '', $pattern) ?? $pattern, $words);
         $name = lcfirst(implode('', array_map(ucfirst(...), $words[0])));
         return match (true) {
             $name === '' => 'step_' . substr(sha1($pattern), 0, 9),

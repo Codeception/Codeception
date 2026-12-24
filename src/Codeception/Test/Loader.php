@@ -90,6 +90,6 @@ class Loader
 
     private static function isLoop(string $directory): bool
     {
-        return is_link($directory) && str_starts_with(Files::unify(realpath(dirname($directory))), Files::unify(realpath($directory)));
+        return is_link($directory) && ($target = realpath($directory)) && ($parent = realpath(dirname($directory))) && str_starts_with(Files::unify($parent), Files::unify($target));
     }
 }

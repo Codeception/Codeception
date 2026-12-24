@@ -11,7 +11,6 @@ use Codeception\Internal\Runner;
 use Codeception\Lib\Console\Output;
 use Codeception\Util\Debug;
 use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
@@ -118,27 +117,27 @@ class Run extends Command
 
     protected const array OPTIONS = self::OVERRIDE + [
         'report' => ['r', self::FLAG, 'Show output in compact style'],
-        'html' => ['', InputOption::VALUE_OPTIONAL, 'Generate html with results (default: report.html)'],
-        'xml' => ['', InputOption::VALUE_OPTIONAL, 'Generate JUnit XML Log (default: report.xml)'],
-        'phpunit-xml' => ['', InputOption::VALUE_OPTIONAL, 'Generate PhpUnit XML Log (default: phpunit-report.xml)'],
+        'html' => ['', self::OPTIONAL_VALUE, 'Generate html with results (default: report.html)'],
+        'xml' => ['', self::OPTIONAL_VALUE, 'Generate JUnit XML Log (default: report.xml)'],
+        'phpunit-xml' => ['', self::OPTIONAL_VALUE, 'Generate PhpUnit XML Log (default: phpunit-report.xml)'],
         'steps' => ['', self::FLAG, 'Show steps in output'],
         'debug' => ['d', self::FLAG, 'Show debug and scenario output'],
-        'bootstrap' => ['', InputOption::VALUE_OPTIONAL, 'Execute custom PHP script before running tests. Path can be absolute or relative to current working directory'],
+        'bootstrap' => ['', self::OPTIONAL_VALUE, 'Execute custom PHP script before running tests. Path can be absolute or relative to current working directory'],
         'no-redirect' => ['', self::FLAG, 'Use this version even if the project has its own in vendor'],
-        'coverage' => ['', InputOption::VALUE_OPTIONAL, 'Run with code coverage (default: coverage.serialized)'],
+        'coverage' => ['', self::OPTIONAL_VALUE, 'Run with code coverage (default: coverage.serialized)'],
         'disable-coverage-php' => ['', self::FLAG, "Don't generate CodeCoverage report in raw PHP serialized format"],
-        'coverage-html' => ['', InputOption::VALUE_OPTIONAL, 'Generate CodeCoverage HTML report in path (default: coverage)'],
-        'coverage-xml' => ['', InputOption::VALUE_OPTIONAL, 'Generate CodeCoverage XML report in file (default: coverage.xml)'],
-        'coverage-text' => ['', InputOption::VALUE_OPTIONAL, 'Generate CodeCoverage text report in file (default: coverage.txt)'],
-        'coverage-crap4j' => ['', InputOption::VALUE_OPTIONAL, 'Generate CodeCoverage report in Crap4J XML format (default: crap4j.xml)'],
-        'coverage-cobertura' => ['', InputOption::VALUE_OPTIONAL, 'Generate CodeCoverage report in Cobertura XML format (default: cobertura.xml)'],
-        'coverage-phpunit' => ['', InputOption::VALUE_OPTIONAL, 'Generate CodeCoverage PHPUnit report in file (default: coverage-phpunit)'],
+        'coverage-html' => ['', self::OPTIONAL_VALUE, 'Generate CodeCoverage HTML report in path (default: coverage)'],
+        'coverage-xml' => ['', self::OPTIONAL_VALUE, 'Generate CodeCoverage XML report in file (default: coverage.xml)'],
+        'coverage-text' => ['', self::OPTIONAL_VALUE, 'Generate CodeCoverage text report in file (default: coverage.txt)'],
+        'coverage-crap4j' => ['', self::OPTIONAL_VALUE, 'Generate CodeCoverage report in Crap4J XML format (default: crap4j.xml)'],
+        'coverage-cobertura' => ['', self::OPTIONAL_VALUE, 'Generate CodeCoverage report in Cobertura XML format (default: cobertura.xml)'],
+        'coverage-phpunit' => ['', self::OPTIONAL_VALUE, 'Generate CodeCoverage PHPUnit report in file (default: coverage-phpunit)'],
         'no-exit' => ['', self::FLAG, "Don't finish with exit code"],
         'group' => ['g', self::VALUES, 'Groups of tests to be executed'],
         'skip' => ['s', self::VALUES, 'Skip selected suites'],
         'skip-group' => ['x', self::VALUES, 'Skip selected groups'],
         'env' => ['', self::VALUES, 'Run tests in selected environments'],
-        'fail-fast' => ['f', InputOption::VALUE_OPTIONAL, 'Stop after nth failure'],
+        'fail-fast' => ['f', self::OPTIONAL_VALUE, 'Stop after nth failure'],
         'no-rebuild' => ['', self::FLAG, 'Do not rebuild actor classes on start'],
         'seed' => ['', self::VALUE, 'Define random seed for shuffle setting'],
         'shard' => ['', self::VALUE, 'Execute subset of tests to run tests on different machine. To split tests on 3 machines to run with shards: 1/3, 2/3, 3/3'],
@@ -147,6 +146,8 @@ class Run extends Command
         'no-artifacts' => ['', self::FLAG, "Don't report about artifacts"],
         'ext' => ['e', self::VALUES, 'Run with extension enabled'],
     ];
+
+    private bool $isRunning = false;
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
@@ -167,15 +168,15 @@ class Run extends Command
         }
         $options = Options::fromInput($input);
 
-        $finished = false;
-        register_shutdown_function(static function () use (&$finished, $output): void {
-            if (!$finished) {
+        $this->isRunning = true;
+        register_shutdown_function(function () use ($output): void {
+            if ($this->isRunning) {
                 $output->writeln("\n\n<error>COMMAND DID NOT FINISH PROPERLY.</error>", Output::VERBOSITY_QUIET);
                 $error = error_get_last();
                 $error && $error['type'] & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR) && $output->line("$error[message]\nin $error[file]:$error[line]");
                 // other shutdown functions may exit with another code, so this has to be done after them
                 static $last;
-                $last = new class () {
+                $last = new class {
                     public function __destruct()
                     {
                         exit(125);
@@ -186,7 +187,7 @@ class Run extends Command
         try {
             $result = new Runner($options, $output)->run();
         } finally {
-            $finished = true;
+            $this->isRunning = false;
         }
         return $result->wasSuccessful() || $input->getOption('no-exit') ? self::SUCCESS : self::FAILURE;
     }

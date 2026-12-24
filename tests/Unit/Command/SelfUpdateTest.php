@@ -49,7 +49,7 @@ final class SelfUpdateTest extends UnitTestCase
     public function testReplacesTheArchive(): void
     {
         $archive = $this->write('codecept.phar', 'old archive');
-        chmod($archive, 0755);
+        chmod($archive, 0o755);
         $permissions = fileperms($archive);
         self::assertStringContainsString('has been updated to version 6.99.0', $this->update($archive));
         self::assertStringEqualsFile($archive, 'new archive');

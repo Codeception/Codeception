@@ -7,8 +7,11 @@ namespace Codeception\Internal;
 use Codeception\Configuration;
 use Codeception\Coverage\Subscriber\LocalServer;
 use Codeception\Exception\ModuleException;
+use Codeception\Lib\Interfaces\Remote;
+use Codeception\Lib\Interfaces\Web;
 use Codeception\Lib\ModuleContainer;
 use Codeception\Module;
+use Codeception\Module\WebDriver;
 use Codeception\Test\Descriptor;
 use Codeception\TestInterface;
 use Codeception\Util\FileSystem;
@@ -34,15 +37,19 @@ final class RemoteCoverage extends Module
     /** @var array<string, string> */
     private array $cookie = [];
 
-    public function __construct(ModuleContainer $container, private readonly Module $browser, private readonly array $settings, private readonly Coverage $coverage)
+    public function __construct(ModuleContainer $container, private readonly Module&Remote&Web $browser, private readonly array $settings, private readonly Coverage $coverage)
     {
         parent::__construct($container);
     }
 
     public static function create(ModuleContainer $container, array $settings, ?Coverage $coverage): ?self
     {
-        $browser = array_find($container->all(), static fn(Module $module) => $module instanceof \Codeception\Lib\Interfaces\Remote);
-        return $coverage && $browser && ($settings['coverage']['enabled'] ?? false) ? new self($container, $browser, $settings, $coverage) : null;
+        $browser = array_find($container->all(), static fn(Module $module) => $module instanceof Remote);
+        if (!$coverage || !$browser || !($settings['coverage']['enabled'] ?? false)) {
+            return null;
+        }
+        $browser instanceof Web || throw new ModuleException($browser, 'Remote code coverage needs cookies, so the module has to implement ' . Web::class . ' as well');
+        return new self($container, $browser, $settings, $coverage);
     }
 
     private function url(): string
@@ -99,7 +106,7 @@ final class RemoteCoverage extends Module
     private function sendCookie(): void
     {
         $domain = $this->settings['coverage']['cookie_domain'] ?? parse_url($this->url(), PHP_URL_HOST) ?: 'localhost';
-        if ($this->browser instanceof \Codeception\Module\WebDriver) {
+        if (class_exists(WebDriver::class) && $this->browser instanceof WebDriver) {
             $this->browser->amOnPage('/');
         }
         $value = str_replace(';', '\u003b', json_encode($this->cookie, JSON_THROW_ON_ERROR));
@@ -112,7 +119,7 @@ final class RemoteCoverage extends Module
 
     private function fetchReports(): void
     {
-        foreach (array_intersect_key(self::REMOTE_REPORTS, array_flip($this->coverage->reports)) as [$action, $suffix]) {
+        foreach (array_intersect_key(self::REMOTE_REPORTS, $this->coverage->reports) as [$action, $suffix]) {
             $content = $this->request($action);
             $path = Configuration::outputDir() . $this->suiteName() . $suffix;
             $this->coverage->remoteReports[] = codecept_relative_path($path);
@@ -120,7 +127,7 @@ final class RemoteCoverage extends Module
                 file_put_contents($path, $content);
                 continue;
             }
-            is_dir($path) ? FileSystem::doEmptyDir($path) : mkdir($path, 0777, true);
+            is_dir($path) ? FileSystem::doEmptyDir($path) : mkdir($path, 0o777, true);
             file_put_contents("$path.tar", $content);
             new \PharData("$path.tar")->extractTo($path);
             unlink("$path.tar");
@@ -136,10 +143,12 @@ final class RemoteCoverage extends Module
             $this->fetchReports();
             return;
         }
-        for ($start = microtime(true); !$coverage = $this->fetchCoverage(); usleep(100_000)) {
+        $start = microtime(true);
+        while (!$coverage = $this->fetchCoverage()) {
             if (microtime(true) - $start > self::SECONDS_TO_WAIT) {
-                throw new ModuleException($this, "No code coverage has been received from " . self::withoutPassword($this->url()) . ". Is c3.php included by the application?");
+                throw new ModuleException($this, 'No code coverage has been received from ' . self::withoutPassword($this->url()) . '. Is c3.php included by the application?');
             }
+            usleep(100_000);
         }
         $this->coverage->merge($coverage);
     }
@@ -152,7 +161,9 @@ final class RemoteCoverage extends Module
         } catch (ModuleException $e) {
             is_file($file) || throw $e;
         }
-        $serialized = is_file($file) ? file_get_contents($file) : '';
+        if (!is_file($file) || ($serialized = file_get_contents($file)) === false) {
+            return null;
+        }
         $workDir = $this->settings['coverage']['work_dir'] ?? null;
         if ($workDir) {
             $workDir = rtrim($workDir, '/\\');
@@ -161,7 +172,7 @@ final class RemoteCoverage extends Module
                 '~s:\d+:"' . preg_quote($workDir, '~') . '[/\\\\]([^"]*)"~',
                 static fn(array $match) => 's:' . strlen(Configuration::projectDir() . $match[1]) . ':"' . Configuration::projectDir() . $match[1] . '"',
                 $serialized,
-            );
+            ) ?? $serialized;
         }
         preg_match_all('~[OCE]:\d+:"(SebastianBergmann\\\\[^":]+)~', $serialized, $classes);
         $coverage = @unserialize($serialized, ['allowed_classes' => array_unique($classes[1])]);
@@ -201,6 +212,6 @@ final class RemoteCoverage extends Module
 
     private static function withoutPassword(string $url): string
     {
-        return preg_replace('~//[^/]*@~', '//...@', $url);
+        return preg_replace('~//[^/]*@~', '//...@', $url) ?? '...';
     }
 }

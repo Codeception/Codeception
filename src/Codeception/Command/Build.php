@@ -57,6 +57,6 @@ class Build extends Command
     private function save(string $file, string $code, bool $isForced = false): void
     {
         $file = Configuration::supportDir() . $file;
-        @$this->createFile($file, $code, $isForced) || is_file($file) && !$isForced || throw new ConfigurationException("$file can't be written");
+        @$this->createFile($file, $code, $isForced) || (is_file($file) && !$isForced) || throw new ConfigurationException("$file can't be written");
     }
 }

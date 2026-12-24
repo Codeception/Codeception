@@ -17,6 +17,7 @@ class Annotation
 
     public static function forClass(object|string $class): static
     {
+        is_object($class) || class_exists($class) || interface_exists($class) || trait_exists($class) || throw new \ReflectionException("Class \"$class\" does not exist");
         return new static(new \ReflectionClass($class));
     }
 
@@ -78,7 +79,7 @@ class Annotation
             throw new InvalidTestException("Invalid JSON in annotation: $annotation");
         }
         $data = [];
-        preg_match_all('~(?:(\w+)\s*=\s*)?("(?:[^"\\\\]|\\\\.)*"|[^\s,]+)~', preg_replace('~^\(\s*(.*?)\s*\)$~s', '$1', $annotation), $matches, PREG_SET_ORDER);
+        preg_match_all('~(?:(\w+)\s*=\s*)?("(?:[^"\\\\]|\\\\.)*"|[^\s,]+)~', preg_replace('~^\(\s*(.*?)\s*\)$~s', '$1', $annotation) ?? $annotation, $matches, PREG_SET_ORDER);
         foreach ($matches as [, $key, $value]) {
             $value = $value[0] === '"' ? substr($value, 1, -1) : json_decode($value, true) ?? $value;
             $key === '' ? $data[] = $value : $data[$key] = $value;

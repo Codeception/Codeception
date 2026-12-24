@@ -45,8 +45,8 @@ final class LifecycleCest
             class Second extends First { public static bool \$includeInheritedActions = false; }
             class Watcher extends Codeception\\Extension { public static array \$events = [$events]; $handlers }
             class Vips extends Codeception\\GroupObject { public static \$group = 'vip';
-                public function _before(Codeception\\Event\\TestEvent \$e) { " . sprintf(self::LOG, 'vip: before') . " }
-                public function _after(Codeception\\Event\\TestEvent \$e) { " . sprintf(self::LOG, 'vip: after') . ' } }');
+                public function _before(Codeception\\Event\\TestEvent \$e) { " . sprintf(self::LOG, 'vip: before') . ' }
+                public function _after(Codeception\\Event\\TestEvent $e) { ' . sprintf(self::LOG, 'vip: after') . ' } }');
     }
 
     private function writeCest(CliTester $I, string $name, string $body): void

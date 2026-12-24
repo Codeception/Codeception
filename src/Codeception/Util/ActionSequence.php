@@ -11,9 +11,9 @@ class ActionSequence implements \Stringable
     /** @var Action[] */
     protected array $actions = [];
 
-    public static function build(): static
+    public static function build(): self
     {
-        return new static();
+        return new self();
     }
 
     public function __call(string $action, array $arguments): static

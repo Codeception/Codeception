@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Lib;
 
+use Codeception\Exception\ConfigurationException;
 use Codeception\Exception\TestParseException;
 use Codeception\Lib\Parser;
 use Codeception\Scenario;
@@ -81,6 +82,12 @@ final class ParserTest extends UnitTestCase
     public function testFindsClasses(string $code, array $expected): void
     {
         self::assertSame($expected, Parser::getClassesFromFile($this->write('classes.php', $code)));
+    }
+
+    public function testTellsWhichFileIsMissing(): void
+    {
+        $this->expectExceptionObject(new ConfigurationException("File MissingCest.php isn't readable, please check its permissions"));
+        Parser::getClassesFromFile('MissingCest.php');
     }
 
     public function testTellsWhereCodeIsBroken(): void

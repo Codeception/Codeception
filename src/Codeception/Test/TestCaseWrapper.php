@@ -15,15 +15,13 @@ class TestCaseWrapper extends Test
     /** @var array<string, mixed> */
     private static array $results = [];
 
-    private static ?bool $hasLifecycleMethod = null;
-
     /** @param array<string, list<mixed>>|null $params */
     public function __construct(private readonly TestCase $testCase, ?array $params = null)
     {
         $this->metadata = $testCase instanceof Unit ? $testCase->getMetadata() : new Metadata();
         $this->metadata->setName($testCase->name());
         $this->metadata->setFilename((string) new \ReflectionClass($testCase)->getFileName());
-        $this->metadata->setParams($params ?? Attributes::ofMethod($testCase::class, $testCase->name()));
+        $this->metadata->setParams($params ?? Attributes::ofMethod(new \ReflectionClass($testCase), $testCase->name()));
         $this->metadata->setFeature(Descriptor::getTestCaseNameAsString($testCase->name()));
         if ($testCase->dataName() !== '' || $testCase->usesDataProvider()) {
             $this->metadata->setIndex($testCase->dataName());
@@ -37,9 +35,10 @@ class TestCaseWrapper extends Test
 
     public function prepare(): void
     {
-        $this->testCase instanceof Unit && $this->metadata->getService('di')->set($this->testCase->getScenario());
-        foreach ($this->metadata->getParam('prepare') ?? [] as $method) {
-            $this->metadata->getService('di')->injectDependencies($this->testCase, $method);
+        $metadata = $this->getMetadata();
+        $this->testCase instanceof Unit && $metadata->getDi()->set($this->testCase->getScenario());
+        foreach ($metadata->getParam('prepare') ?? [] as $method) {
+            $metadata->getDi()->injectDependencies($this->testCase, $method);
         }
     }
 
@@ -47,7 +46,7 @@ class TestCaseWrapper extends Test
     {
         $case = $this->testCase;
         $input = [];
-        foreach ($this->metadata->getDependencies() as $dependency) {
+        foreach ($this->getMetadata()->getDependencies() as $dependency) {
             $name = self::dependencyName($dependency, $case::class);
             if (array_key_exists($name, self::$results)) {
                 $result = self::$results[$name];
@@ -61,7 +60,7 @@ class TestCaseWrapper extends Test
         $case->setDependencyInput($input);
         $this->configureBackups();
         // renamed in PHPUnit 13.4
-        (self::$hasLifecycleMethod ??= method_exists($case, 'runLifecycle')) ? $case->runLifecycle() : $case->runBare();
+        method_exists($case, 'runBare') ? $case->runBare() : $case->runLifecycle();
         self::$results[$this->getSignature()] = $case->result();
         // PHPUnit doesn't throw exceptions of the types that a test registers as failures
         $case->status()->isFailure() && throw new AssertionFailedError($case->status()->message());
@@ -69,7 +68,7 @@ class TestCaseWrapper extends Test
 
     private function configureBackups(): void
     {
-        $params = $this->metadata->getParam();
+        $params = $this->getMetadata()->getParam();
         $setters = ['backupglobals' => $this->testCase->setBackupGlobals(...), 'backupstaticproperties' => $this->testCase->setBackupStaticProperties(...)];
         foreach ($setters as $name => $set) {
             // annotations of these names, whose values are texts, have no effect since PHPUnit 12
@@ -103,18 +102,18 @@ class TestCaseWrapper extends Test
     /** @return string[] */
     public function fetchDependencies(): array
     {
-        return array_map(fn(string $name) => self::dependencyName($name, $this->testCase::class), $this->metadata->getDependencies());
+        return array_map(fn(string $name) => self::dependencyName($name, $this->testCase::class), $this->getMetadata()->getDependencies());
     }
 
     private static function deepClone(mixed $result): mixed
     {
         // PHPUnit required myclabs/deep-copy until it got a cloner of its own
-        return class_exists(\PHPUnit\Util\DeepCloner::class) ? \PHPUnit\Util\DeepCloner::clone($result) : new \DeepCopy\DeepCopy()->copy($result);
+        return class_exists(\DeepCopy\DeepCopy::class) ? new \DeepCopy\DeepCopy()->copy($result) : \PHPUnit\Util\DeepCloner::clone($result);
     }
 
     public static function dependencyName(string $dependency, string $class): string
     {
-        $dependency = preg_replace('~^(?:(?:shallow ?)?clone|!clone|!shallowClone)\s+~i', '', $dependency);
+        $dependency = preg_replace('~^(?:(?:shallow ?)?clone|!clone|!shallowClone)\s+~i', '', $dependency) ?? $dependency;
         return method_exists($class, $dependency) ? "$class:$dependency" : str_replace('::', ':', $dependency);
     }
 
@@ -135,6 +134,6 @@ class TestCaseWrapper extends Test
 
     public function toString(): string
     {
-        return ReflectionHelper::getClassShortName($this->testCase) . ': ' . $this->metadata->getFeature() . Descriptor::exampleSuffix($this->metadata);
+        return ReflectionHelper::getClassShortName($this->testCase) . ': ' . $this->getMetadata()->getFeature() . Descriptor::exampleSuffix($this->getMetadata());
     }
 }

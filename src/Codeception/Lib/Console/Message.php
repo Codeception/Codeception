@@ -6,6 +6,8 @@ namespace Codeception\Lib\Console;
 
 class Message implements \Stringable
 {
+    private const int VERBOSITIES = Output::VERBOSITY_QUIET | Output::VERBOSITY_NORMAL | Output::VERBOSITY_VERBOSE | Output::VERBOSITY_VERY_VERBOSE | Output::VERBOSITY_DEBUG;
+
     public function __construct(protected string $message, private readonly ?Output $output = null)
     {
     }
@@ -56,12 +58,12 @@ class Message implements \Stringable
 
     public function write(int $verbosity = Output::VERBOSITY_NORMAL): void
     {
-        $this->output?->write($this->message, false, $verbosity);
+        $this->output?->write($this->message, false, $verbosity & self::VERBOSITIES);
     }
 
     public function writeln(int $verbosity = Output::VERBOSITY_NORMAL): void
     {
-        $this->output?->writeln($this->message, $verbosity);
+        $this->output?->writeln($this->message, $verbosity & self::VERBOSITIES);
     }
 
     public function getMessage(): string

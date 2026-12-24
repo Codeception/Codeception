@@ -246,7 +246,7 @@ final class ExtensionsCest
 
     public function endsWholeCommandsWithoutPkill(CliTester $I): void
     {
-        $I->amInAProject("suites: {Unit: {extensions: {enabled: [{Codeception\\Extension\\RunProcess: {0: \"cd . && php child.php\", sleep: 0.5}}]}}}");
+        $I->amInAProject('suites: {Unit: {extensions: {enabled: [{Codeception\\Extension\\RunProcess: {0: "cd . && php child.php", sleep: 0.5}}]}}}');
         $I->haveProgram('pkill', 'exit(127);');
         $I->writeProjectFile('child.php', '<?php file_put_contents("pid", getmypid()); sleep(20);');
         $I->writeTest('ATest', 'function testA() { $this->assertTrue(true); }');
@@ -364,7 +364,7 @@ final class ExtensionsCest
 
     public function stopsProcessesAfterAFatalError(CliTester $I): void
     {
-        $I->amInAProject("suites: {Unit: {extensions: {enabled: [{Codeception\\Extension\\RunProcess: {0: php child.php, sleep: 0.5}}]}}}");
+        $I->amInAProject('suites: {Unit: {extensions: {enabled: [{Codeception\\Extension\\RunProcess: {0: php child.php, sleep: 0.5}}]}}}');
         $I->writeProjectFile('child.php', '<?php file_put_contents("pid", getmypid()); sleep(20);');
         $I->writeTest('ATest', 'function testA() { eval("class Broken implements Countable {}"); }');
         $I->runCodecept('run');

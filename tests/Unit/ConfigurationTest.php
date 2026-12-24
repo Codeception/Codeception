@@ -82,6 +82,15 @@ final class ConfigurationTest extends UnitTestCase
         Configuration::config($this->directory() . '/missing.yml');
     }
 
+    public function testExplainsThatAFileIsNotReadable(): void
+    {
+        chmod($file = $this->write('codeception.yml'), 0);
+        is_readable($file) && self::markTestSkipped('This user may read every file');
+        $this->expectException(ConfigurationException::class);
+        $this->expectExceptionMessage("codeception.yml isn't readable");
+        Configuration::config($file);
+    }
+
     public function testAcceptsADirectory(): void
     {
         $this->write('codeception.dist.yml', 'namespace: Shop');
@@ -91,7 +100,7 @@ final class ConfigurationTest extends UnitTestCase
 
     public function testResolvesDirectories(): void
     {
-        $this->load("paths: {tests: ./a/../checks, output: /tmp/../tmp, support: checks/Support/}");
+        $this->load('paths: {tests: ./a/../checks, output: /tmp/../tmp, support: checks/Support/}');
         $root = self::slashes(realpath($this->directory()));
         self::assertSame(
             ["$root/checks/", '/tmp/../tmp/', "$root/checks/Support/", "$root/checks/_data/"],

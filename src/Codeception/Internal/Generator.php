@@ -15,17 +15,12 @@ abstract class Generator extends Command
 {
     protected const array OPTIONS = self::OVERRIDE;
 
-    protected InputInterface $input;
-
-    protected OutputInterface $output;
-
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $this->loadConfig($input);
         chdir(Configuration::projectDir());
-        [$this->input, $this->output] = [$input, $output];
         try {
-            $this->generate(...array_slice(array_values($input->getArguments()), -count(static::ARGUMENTS)));
+            $this->generate($input, $output);
             return self::SUCCESS;
         } catch (ConfigurationException $e) {
             $output->writeln('<error>' . OutputFormatter::escape($e->getMessage()) . '</error>', OutputInterface::VERBOSITY_QUIET);
@@ -33,14 +28,16 @@ abstract class Generator extends Command
         }
     }
 
-    protected function write(string $file, string $content, string $what): void
+    abstract protected function generate(InputInterface $input, OutputInterface $output): void;
+
+    protected function write(OutputInterface $output, string $file, string $content, string $what): void
     {
         $path = self::shown($file);
         error_clear_last();
         if (!@$this->createFile($file, $content)) {
             throw new ConfigurationException("File $path " . (error_get_last() === null ? 'already exists' : "can't be written"));
         }
-        $this->output->writeln("<info>$what was created in $path</info>");
+        $output->writeln("<info>$what was created in $path</info>");
     }
 
     protected static function shown(string $file): string

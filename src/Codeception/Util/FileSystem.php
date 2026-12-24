@@ -8,12 +8,11 @@ class FileSystem
 {
     public static function doEmptyDir(string $path): void
     {
-        foreach (new \FilesystemIterator($path) as $item) {
-            if (in_array($item->getBasename(), ['.gitignore', '.gitkeep'], true)) {
+        foreach (new \FilesystemIterator($path) as $file => $item) {
+            if (in_array(basename($file), ['.gitignore', '.gitkeep'], true)) {
                 continue;
             }
-            $file = $item->getPathname();
-            if ($item->isLink() || !$item->isDir()) {
+            if (is_link($file) || !is_dir($file)) {
                 self::deleteFile($file);
                 continue;
             }
@@ -28,7 +27,7 @@ class FileSystem
             if (is_link($file) && @rmdir($file)) { // links to directories are directories themselves
                 return true;
             }
-            @chmod($file, 0666); // files that are read-only can't be deleted
+            @chmod($file, 0o666); // files that are read-only can't be deleted
         }
         return unlink($file);
     }
@@ -36,10 +35,10 @@ class FileSystem
     public static function deleteDir(string $path): bool
     {
         if (is_link($path) || !is_dir($path)) {
-            return !file_exists($path) && !is_link($path) || self::deleteFile($path);
+            return (!file_exists($path) && !is_link($path)) || self::deleteFile($path);
         }
-        foreach (new \FilesystemIterator($path) as $item) {
-            self::deleteDir($item->getPathname());
+        foreach (new \FilesystemIterator($path) as $file => $item) {
+            self::deleteDir($file);
         }
         return rmdir($path);
     }
@@ -49,10 +48,10 @@ class FileSystem
         if (!is_dir($source)) {
             return;
         }
-        is_dir($destination) || mkdir($destination, 0777, true);
-        foreach (new \FilesystemIterator($source) as $item) {
-            $target = $destination . DIRECTORY_SEPARATOR . $item->getBasename();
-            $item->isDir() ? self::copyDir($item->getPathname(), $target) : copy($item->getPathname(), $target);
+        is_dir($destination) || mkdir($destination, 0o777, true);
+        foreach (new \FilesystemIterator($source) as $file => $item) {
+            $target = $destination . DIRECTORY_SEPARATOR . basename($file);
+            is_dir($file) ? self::copyDir($file, $target) : copy($file, $target);
         }
     }
 }

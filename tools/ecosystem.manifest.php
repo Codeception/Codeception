@@ -45,8 +45,8 @@ return [
         'module-webdriver' => [
             'without' => 'testFailedSeeInPopup and testFailedDontSeeInPopup, which expect a message that PHPUnit has reworded',
             'lock' => 'port 8000', 'run' => [
-            'php vendor/bin/codecept build',
-            $serve([8000 => 'tests/data/app'], "$codecept --env headless --env chrome --filter '^(?!.*failed ?(dont ?)?see ?in ?popup)'"),
+                'php vendor/bin/codecept build',
+                $serve([8000 => 'tests/data/app'], "$codecept --env headless --env chrome --filter '^(?!.*failed ?(dont ?)?see ?in ?popup)'"),
             ]],
         'module-playwright' => [
             'lock' => 'port 8000',

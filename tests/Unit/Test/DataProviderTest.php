@@ -55,7 +55,7 @@ final class DataProviderTest extends UnitTestCase
 
     public function testAttributesHaveNamedArguments(): void
     {
-        $method = new \ReflectionMethod(new class () {
+        $method = new \ReflectionMethod(new class {
             #[Source(methodName: 'rows'), Given(description: 'a shop'), When(description: 'I buy'), Then(description: 'I pay')]
             public function test(): void
             {

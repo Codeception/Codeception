@@ -14,35 +14,30 @@ final class PhpUnit
     public static function prepare(): void
     {
         self::silence();
+        // versions before 13.4 don't take the emitter, and PHP ignores surplus arguments
         \PHPUnit\TextUI\Configuration\Registry::init(
-            new \PHPUnit\TextUI\CliArguments\Builder(...self::emitterArguments(\PHPUnit\TextUI\CliArguments\Builder::class))->fromParameters([]),
+            new \PHPUnit\TextUI\CliArguments\Builder(\PHPUnit\Event\Facade::emitter())->fromParameters([]),
             \PHPUnit\TextUI\XmlConfiguration\DefaultConfiguration::create(),
-            ...self::emitterArguments(\PHPUnit\TextUI\Configuration\Registry::class, 'init', 2),
+            \PHPUnit\Event\Facade::emitter(),
         );
     }
 
     private static function silence(): void
     {
-        $facade = \PHPUnit\Event\Facade::instance();
-        if (property_exists($facade, 'emitter')) {
+        $facade = new \ReflectionClass(\PHPUnit\Event\Facade::class);
+        if ($facade->hasProperty('emitter')) {
             $methods = array_map(
                 static fn(\ReflectionMethod $method) => "public function $method->name(...\$_): {$method->getReturnType()} {}",
                 new \ReflectionClass(\PHPUnit\Event\Emitter::class)->getMethods(),
             );
-            $emitter = eval('return new class implements \PHPUnit\Event\Emitter {' . implode($methods) . '};');
-            new \ReflectionProperty($facade, 'emitter')->setValue($facade, $emitter);
+            $emitter = eval('return new class implements \PHPUnit\Event\Emitter {' . implode('', $methods) . '};');
+            $facade->getProperty('emitter')->setValue(\PHPUnit\Event\Facade::instance(), $emitter);
         }
     }
 
-    /** PHPUnit passes its event emitter around since version 13.4. */
-    private static function emitterArguments(string $class, string $method = '__construct', int $position = 0): array
+    public static function skipUnlessRequirementsAreMet(\ReflectionClass $class, \ReflectionMethod $method): void
     {
-        return method_exists($class, $method) && new \ReflectionMethod($class, $method)->getNumberOfParameters() > $position ? [\PHPUnit\Event\Facade::emitter()] : [];
-    }
-
-    public static function skipUnlessRequirementsAreMet(string $class, string $method): void
-    {
-        $missing = new Requirements(...self::emitterArguments(Requirements::class))->requirementsNotSatisfiedFor($class, $method);
+        $missing = new Requirements(\PHPUnit\Event\Facade::emitter())->requirementsNotSatisfiedFor($class->name, $method->name);
         $missing && throw new SkippedWithMessageException(implode("\n", $missing));
     }
 
@@ -50,7 +45,7 @@ final class PhpUnit
     public static function addDeprecation(string $message): void
     {
         $collector = DeprecationCollector::collector();
-        if (property_exists($collector, 'deprecations')) {
+        if ($message !== '' && property_exists($collector, 'deprecations')) {
             (fn() => $this->deprecations[] = $message)->call($collector);
         }
     }

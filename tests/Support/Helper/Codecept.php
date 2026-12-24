@@ -90,7 +90,7 @@ final class Codecept extends Module
         $this->writeProjectFile("bin/$name.php", "<?php $code");
         $this->writeProjectFile("bin/$name.bat", '@"' . PHP_BINARY . "\" \"%~dp0$name.php\" %*");
         $this->writeProjectFile("bin/$name", "#!/bin/sh\nexec '" . PHP_BINARY . "' '$this->project/bin/$name.php' \"$@\"\n");
-        chmod("$this->project/bin/$name", 0755);
+        chmod("$this->project/bin/$name", 0o755);
         $this->haveVariable('PATH', "$this->project/bin" . PATH_SEPARATOR . getenv('PATH'));
     }
 
@@ -208,7 +208,7 @@ final class Codecept extends Module
 
     public function writeProjectFile(string $file, string $content): void
     {
-        is_dir(dirname("$this->project/$file")) || mkdir(dirname("$this->project/$file"), 0777, true);
+        is_dir(dirname("$this->project/$file")) || mkdir(dirname("$this->project/$file"), 0o777, true);
         file_put_contents("$this->project/$file", $content);
     }
 

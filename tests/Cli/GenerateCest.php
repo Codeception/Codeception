@@ -17,10 +17,10 @@ final class GenerateCest
     }
 
     #[Examples(['generate:cest', 'Unit', 'Login'], 'tests/Unit/LoginCest.php', "namespace Tests\\Unit;\n\nuse Tests\\Support\\UnitTester;\n\nfinal class LoginCest\n")]
-    #[Examples(['g:cest', 'unit', 'sub/dir/loginCest.php'], 'tests/Unit/sub/dir/loginCest.php', "namespace Tests\\Unit\\sub\\dir;")]
-    #[Examples(['g:cest', 'Unit', './Relative'], 'tests/Unit/RelativeCest.php', "namespace Tests\\Unit;")]
+    #[Examples(['g:cest', 'unit', 'sub/dir/loginCest.php'], 'tests/Unit/sub/dir/loginCest.php', 'namespace Tests\\Unit\\sub\\dir;')]
+    #[Examples(['g:cest', 'Unit', './Relative'], 'tests/Unit/RelativeCest.php', 'namespace Tests\\Unit;')]
     #[Examples(['g:cest', 'Unit', 'Überweisung'], 'tests/Unit/ÜberweisungCest.php', 'class ÜberweisungCest')]
-    #[Examples(['g:cest', 'Unit', 'App\Login'], 'tests/Unit/App/LoginCest.php', "namespace Tests\\Unit\\App;")]
+    #[Examples(['g:cest', 'Unit', 'App\Login'], 'tests/Unit/App/LoginCest.php', 'namespace Tests\\Unit\\App;')]
     #[Examples(['g:test', 'Unit', 'App\User'], 'tests/Unit/App/UserTest.php', "protected UnitTester \$tester;\n\n    protected function _before(): void")]
     #[Examples(['g:feature', 'Unit', 'shop/checkout'], 'tests/Unit/shop/checkout.feature', "Feature: checkout\n  In order to ...")]
     #[Examples(['g:env', 'firefox'], 'tests/_envs/firefox.yml', 'firefox')]
@@ -29,7 +29,7 @@ final class GenerateCest
     #[Examples(['g:helper', 'My\Helper'], 'tests/Support/Helper/My/Helper.php', "declare(strict_types=1);\n\nnamespace Tests\\Support\\Helper\\My;")]
     #[Examples(['generate:groupobject', 'Admin'], 'tests/Support/Group/Admin.php', "public static \$group = 'admin';")]
     #[Examples(['g:group', 'admin'], 'tests/Support/Group/Admin.php', 'extends \Codeception\GroupObject')]
-    #[Examples(['g:page', 'Login'], 'tests/Support/Page/Login.php', "namespace Tests\\Support\\Page;")]
+    #[Examples(['g:page', 'Login'], 'tests/Support/Page/Login.php', 'namespace Tests\\Support\\Page;')]
     #[Examples(['generate:pageobject', 'Acceptance', 'Login'], 'tests/Support/Page/Acceptance/Login.php', 'AcceptanceTester $I')]
     #[Examples(['g:page', 'unit', 'User/View'], 'tests/Support/Page/Unit/User/View.php', 'protected $unitTester;')]
     #[Examples(['g:page', 'User/View'], 'tests/Support/Page/User/View.php', 'namespace Tests\Support\Page\User;')]
@@ -64,7 +64,7 @@ final class GenerateCest
         }
         $I->willType('loginAsAdmin', '');
         $I->runCodecept('g:stepobject', 'Unit', 'Admin');
-        $I->assertStringContainsString("public function loginAsAdmin()", $I->grabProjectFile('tests/Support/Step/Unit/Admin.php'));
+        $I->assertStringContainsString('public function loginAsAdmin()', $I->grabProjectFile('tests/Support/Step/Unit/Admin.php'));
 
         $I->writeProjectFile('tests/Unit.suite.yml', "actor: UnitTester\nmodules:\n    enabled: [Asserts, \\Tests\\Support\\Helper\\Unit]\n");
         $I->writeProjectFile('codeception.yml', str_replace('Codeception\Extension\RunFailed', 'Tests\Support\Group\Slow', $I->grabProjectFile('codeception.yml')));
@@ -166,7 +166,7 @@ final class GenerateCest
                 public function documented() {}
                 public function haveMany(int|string|null $a, ?self $b = NULL, \Countable&\Traversable ...$rest): static { return $this; }
                 public function amStrict(string $text = "it's \$5\n", int $limit = self::LIMIT, array $list = ['a' => [1, NULL]], \RoundingMode $mode = \RoundingMode::HalfEven): never { throw new \Exception(); }
-                public function seeChanged(array &$list): void { $list[] = 1; }
+                /** Видит характер списка */ public function seeChanged(array &$list): void { $list[] = 1; }
                 #[\Deprecated('soon')] public function grabNothing(#[\SensitiveParameter] mixed $secret): null { return null; }
                 /** @return iterable<string> */ public function dontSeeThings(): iterable { return []; }
             }
@@ -179,6 +179,7 @@ final class GenerateCest
         $code = $I->grabProjectFile('tests/Support/_generated/UnitTesterActions.php');
         $texts = [
             'Tells what it does.',
+            "     * Видит характер списка\n",
             'public function haveMany(string|int|null $a, ?\Tests\Support\Helper\Odd $b = NULL, \Countable&\Traversable ...$rest): \Tests\Support\Helper\Odd',
             'int $limit = \Tests\Support\Helper\Odd::LIMIT, array $list = [\'a\' => [1, NULL]], \RoundingMode $mode = \RoundingMode::HalfEven): never',
             'public function seeChanged(array $list): void',

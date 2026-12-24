@@ -6,6 +6,7 @@ namespace Codeception\Lib;
 
 use Codeception\Exception\TestParseException;
 use Codeception\Internal\Attributes;
+use Codeception\Internal\Files;
 use Codeception\Internal\Terminated;
 use Codeception\Scenario;
 use Codeception\Step\Action;
@@ -127,7 +128,7 @@ class Parser
     /** @return list<string> */
     public static function getClassesFromFile(string $file): array
     {
-        $code = file_get_contents($file);
+        $code = Files::read($file);
         if (!preg_match('~\bclass\b~i', $code)) {
             return [];
         }

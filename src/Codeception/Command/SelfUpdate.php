@@ -76,7 +76,7 @@ class SelfUpdate extends Command
             throw new \RuntimeException("The checksum of $url doesn't match, nothing was changed");
         }
         $isWritten = is_writable($archive) && @file_put_contents("$archive.new", $content) !== false
-            && chmod("$archive.new", fileperms($archive) & 0777) && rename("$archive.new", $archive);
+            && chmod("$archive.new", fileperms($archive) & 0o777) && rename("$archive.new", $archive);
         $isWritten || throw new \RuntimeException("$archive can't be written");
     }
 

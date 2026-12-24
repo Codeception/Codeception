@@ -10,12 +10,11 @@ trait Classname
 {
     protected function removeSuffix(string $classname, string $suffix): string
     {
-        $classname = preg_replace('~\.php$~', '', $classname);
-        return $suffix !== '' && str_ends_with($classname, $suffix) ? substr($classname, 0, -strlen($suffix)) : $classname;
+        return preg_replace('~(?:' . preg_quote($suffix, '~') . ')?(?:\.php)?$~', '', $classname) ?? $classname;
     }
 
     protected function supportNamespace(): string
     {
-        return isset($this->settings) ? ActorGenerator::supportNamespace($this->settings) . '\\' : '\\';
+        return ActorGenerator::supportNamespace($this->settings ?? []) . '\\';
     }
 }

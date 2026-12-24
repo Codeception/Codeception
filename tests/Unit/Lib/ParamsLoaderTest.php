@@ -79,6 +79,17 @@ final class ParamsLoaderTest extends UnitTestCase
         ParamsLoader::load($this->write($name, $content));
     }
 
+    #[TestWith(['params.json'])]
+    #[TestWith(['.env'])]
+    public function testExplainsThatAFileIsNotReadable(string $name): void
+    {
+        chmod($file = $this->write($name), 0);
+        is_readable($file) && self::markTestSkipped('This user may read every file');
+        $this->expectException(ConfigurationException::class);
+        $this->expectExceptionMessage("$name isn't readable");
+        ParamsLoader::load($file);
+    }
+
     public function testRequiresTheFile(): void
     {
         $this->expectException(ConfigurationException::class);

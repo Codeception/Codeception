@@ -62,7 +62,7 @@ class DotReporter extends Extension implements ConsolePrinter
 
     private int $printed = 0;
 
-    private ?Console $standardReporter = null;
+    private Console $standardReporter;
 
     public function _initialize(): void
     {

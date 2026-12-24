@@ -49,8 +49,8 @@ class RunFailed extends Extension
     public function _initialize(): void
     {
         $file = $this->file();
-        $tests = is_file($file) && is_readable($file) ? file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [];
-        $existing = array_filter($tests, static fn(string $test) => file_exists(codecept_absolute_path(preg_replace('~(?<!^[A-Za-z]):.*$~s', '', $test))));
+        $tests = @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+        $existing = array_filter($tests, static fn(string $test) => file_exists(codecept_absolute_path(preg_replace('~(?<!^[A-Za-z]):.*$~s', '', $test) ?? $test)));
         foreach (array_diff($tests, $existing) as $deleted) {
             $this->writeln(OutputFormatter::escape("[RunFailed] Removed deleted test from failed group: $deleted"));
         }

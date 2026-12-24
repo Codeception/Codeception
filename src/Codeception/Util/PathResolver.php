@@ -15,18 +15,18 @@ class PathResolver
             if (strcasecmp($drive, $projectDrive) !== 0) {
                 return $path;
             }
-            [$path, $projDir] = str_replace('/', '\\', [$rest, $projDir]);
+            [$path, $projDir] = str_replace('\\', '/', [$rest, $projDir]);
         }
-        if (str_starts_with($path, $dirSep) !== str_starts_with($projDir, $dirSep)) {
-            return $path;
+        if (str_starts_with($path, '/') !== str_starts_with($projDir, '/')) {
+            return strtr($path, '/', $dirSep);
         }
-        if (rtrim($path, $dirSep) === rtrim($projDir, $dirSep)) {
+        if (rtrim($path, '/') === rtrim($projDir, '/')) {
             return '';
         }
-        $from = explode($dirSep, rtrim($projDir, $dirSep));
-        $to = explode($dirSep, $path);
+        $from = explode('/', rtrim($projDir, '/'));
+        $to = explode('/', $path);
         $equal = $isWindows ? static fn(string $a, string $b) => strcasecmp($a, $b) === 0 : static fn(string $a, string $b) => $a === $b;
-        while ($from && count($to) > 1 && $equal($from[0], $to[0])) {
+        while ($from && isset($to[1]) && $equal($from[0], $to[0])) {
             array_shift($from);
             array_shift($to);
         }

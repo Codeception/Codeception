@@ -33,13 +33,14 @@ class ErrorHandler implements EventSubscriberInterface
         $this->previousLevel = error_reporting($this->level);
         $this->throwDeprecations = (bool) ($event->getSettings()['convert_deprecations_to_exceptions'] ?? false);
         $mode = getenv('SYMFONY_DEPRECATIONS_HELPER');
-        $isBridged = $mode !== 'disabled' && class_exists(DeprecationErrorHandler::class);
-        if ($isBridged) {
+        $isBridged = false;
+        if ($mode !== 'disabled' && class_exists(DeprecationErrorHandler::class)) {
             $current = set_error_handler(null);
             restore_error_handler();
             // the bridge doesn't register itself on top of the handler of an application
-            is_array($current) && $current[0] instanceof \Symfony\Component\ErrorHandler\ErrorHandler && restore_error_handler();
+            class_exists(\Symfony\Component\ErrorHandler\ErrorHandler::class, false) && is_array($current) && $current[0] instanceof \Symfony\Component\ErrorHandler\ErrorHandler && restore_error_handler();
             DeprecationErrorHandler::register($mode);
+            $isBridged = true;
         }
         $previous = set_error_handler($this->errorHandler(...));
         $this->bridge = $isBridged && $previous ? $previous(...) : null;
@@ -79,7 +80,7 @@ class ErrorHandler implements EventSubscriberInterface
         if (is_int($setting) || preg_match('~^-?\d+$~', $setting)) {
             return (int) $setting;
         }
-        $setting = preg_replace('~\bE_STRICT\b~', '0', $setting);
+        $setting = preg_replace('~\bE_STRICT\b~', '0', $setting) ?? $setting;
         preg_match('~^(?:\bE_[A-Z_]+\b|[\d\s|&^\~()])+$~', $setting) || throw new Exception\ConfigurationException("Invalid error_level: $setting");
         return (int) eval("return $setting;");
     }
