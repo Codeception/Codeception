@@ -19,6 +19,11 @@ final class AutoloadTest extends UnitTestCase
         FakeAutoload::$files = $files;
     }
 
+    private static function load(string $class): string|false
+    {
+        return self::slashes(FakeAutoload::load($class) ?: '') ?: false;
+    }
+
     public function testLooksIntoTheDirectoriesOfTheMostSpecificNamespaceFirst(): void
     {
         FakeAutoload::addNamespace('Auto\Shop', '/shop/src');
@@ -26,12 +31,12 @@ final class AutoloadTest extends UnitTestCase
         FakeAutoload::addNamespace('Auto\Shop\Cart', '/cart');
         $this->files('/shop/src/Item.php', '/shop/tests/ItemTest.php', '/cart/Item.php', '/shop/src/Cart/Total.php');
 
-        self::assertSame('/shop/src/Item.php', FakeAutoload::load('Auto\Shop\Item'));
-        self::assertSame('/shop/tests/ItemTest.php', FakeAutoload::load('Auto\Shop\ItemTest'));
-        self::assertSame('/cart/Item.php', FakeAutoload::load('Auto\Shop\Cart\Item'));
-        self::assertSame('/shop/src/Cart/Total.php', FakeAutoload::load('Auto\Shop\Cart\Total'), 'falls back to the outer namespace');
-        self::assertFalse(FakeAutoload::load('Auto\Shopping\Item'), 'a name that starts alike is another namespace');
-        self::assertFalse(FakeAutoload::load('Auto\Shop\Missing'));
+        self::assertSame('/shop/src/Item.php', self::load('Auto\Shop\Item'));
+        self::assertSame('/shop/tests/ItemTest.php', self::load('Auto\Shop\ItemTest'));
+        self::assertSame('/cart/Item.php', self::load('Auto\Shop\Cart\Item'));
+        self::assertSame('/shop/src/Cart/Total.php', self::load('Auto\Shop\Cart\Total'), 'falls back to the outer namespace');
+        self::assertFalse(self::load('Auto\Shopping\Item'), 'a name that starts alike is another namespace');
+        self::assertFalse(self::load('Auto\Shop\Missing'));
     }
 
     public function testDirectoriesMayTakePrecedenceOverEarlierOnes(): void
@@ -39,8 +44,8 @@ final class AutoloadTest extends UnitTestCase
         FakeAutoload::addNamespace('Auto\Order', '/first');
         FakeAutoload::addNamespace('Auto\Order', '/second', true);
         $this->files('/first/A.php', '/second/A.php', '/first/B.php');
-        self::assertSame('/second/A.php', FakeAutoload::load('Auto\Order\A'));
-        self::assertSame('/first/B.php', FakeAutoload::load('Auto\Order\B'));
+        self::assertSame('/second/A.php', self::load('Auto\Order\A'));
+        self::assertSame('/first/B.php', self::load('Auto\Order\B'));
     }
 
     public function testClassesMayLackANamespace(): void
@@ -48,8 +53,8 @@ final class AutoloadTest extends UnitTestCase
         FakeAutoload::addNamespace('', '/global');
         FakeAutoload::addNamespace('Auto\Deep', '/deep');
         $this->files('/global/Auto/Deep/B.php', '/global/AutoC.php');
-        self::assertSame('/global/AutoC.php', FakeAutoload::load('AutoC'));
-        self::assertSame('/global/Auto/Deep/B.php', FakeAutoload::load('Auto\Deep\B'));
+        self::assertSame('/global/AutoC.php', self::load('AutoC'));
+        self::assertSame('/global/Auto/Deep/B.php', self::load('Auto\Deep\B'));
     }
 
     public function testIsUsedByPhp(): void
@@ -67,6 +72,6 @@ final class FakeAutoload extends Autoload
 
     protected static function requireFile(string $file): bool
     {
-        return in_array($file, self::$files, true);
+        return in_array(strtr($file, DIRECTORY_SEPARATOR, '/'), self::$files, true);
     }
 }

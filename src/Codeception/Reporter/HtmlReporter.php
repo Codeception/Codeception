@@ -159,7 +159,7 @@ class HtmlReporter implements EventSubscriberInterface
             $details .= '<pre>' . htmlspecialchars(trim(ConsoleReport::describe($fail))) . "</pre>\n";
         }
         foreach ($test->getMetadata()->getReports() as $type => $path) {
-            $file = htmlspecialchars(PathResolver::getRelativeDir($path, dirname($this->options['html'])));
+            $file = htmlspecialchars(strtr(PathResolver::getRelativeDir($path, dirname($this->options['html'])), DIRECTORY_SEPARATOR, '/'));
             $details .= match ($type) {
                 'html' => "<div>See <a href='$file' target='_blank'>HTML snapshot</a> of a failed page</div>\n",
                 'png' => "<div><img src=\"$file\" alt=\"Failed page\" width=\"100%\"></div>\n",

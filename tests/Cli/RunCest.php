@@ -90,7 +90,7 @@ final class RunCest
     public function rerunsFailedTests(CliTester $I): void
     {
         $I->runCodecept('run', 'Unit', '-e', 'RunFailed');
-        $I->assertSame("tests/Unit/BrokenCest.php:fails\ntests/Unit/BrokenCest.php:breaks", $I->grabProjectFile('tests/_output/failed'));
+        $I->assertSame("tests/Unit/BrokenCest.php:fails\ntests/Unit/BrokenCest.php:breaks", strtr($I->grabProjectFile('tests/_output/failed'), '\\', '/'));
         $I->runCodecept('run', 'Unit', '-g', 'failed', '-e', 'RunFailed');
         $I->seeInOutput('Tests: 2,');
     }

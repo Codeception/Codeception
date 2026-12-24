@@ -43,7 +43,7 @@ class RunBefore extends Extension
         $processes = [];
         foreach ($this->config as $commands) {
             $commands = array_map(trim(...), (array) $commands);
-            $command = PHP_OS_FAMILY === 'Windows' ? implode(' && ', $commands) : '(' . implode("\n) && (", $commands) . "\n)";
+            $command = PHP_OS_FAMILY === 'Windows' ? implode(" && cd /D \"{$this->getRootDir()}\" && ", $commands) : '(' . implode("\n) && (", $commands) . "\n)";
             $this->output->debug("[RunBefore] Starting $command");
             $log = @tmpfile() ?: $this->createLog();
             $process = proc_open($command, [['null'], $log, $log], $pipes, $this->getRootDir());

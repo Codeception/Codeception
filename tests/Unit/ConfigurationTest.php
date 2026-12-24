@@ -86,15 +86,17 @@ final class ConfigurationTest extends UnitTestCase
     {
         $this->write('codeception.dist.yml', 'namespace: Shop');
         self::assertSame('Shop', Configuration::config($this->directory())['namespace']);
-        self::assertSame(realpath($this->directory()) . '/', Configuration::projectDir());
+        self::assertSame(realpath($this->directory()) . DIRECTORY_SEPARATOR, Configuration::projectDir());
     }
 
     public function testResolvesDirectories(): void
     {
         $this->load("paths: {tests: ./a/../checks, output: /tmp/../tmp, support: checks/Support/}");
-        $root = realpath($this->directory());
-        self::assertSame(["$root/checks/", '/tmp/../tmp/', "$root/checks/Support/"], [Configuration::testsDir(), Configuration::outputDir(), Configuration::supportDir()]);
-        self::assertSame("$root/checks/_data/", Configuration::dataDir());
+        $root = self::slashes(realpath($this->directory()));
+        self::assertSame(
+            ["$root/checks/", '/tmp/../tmp/', "$root/checks/Support/", "$root/checks/_data/"],
+            self::slashes([Configuration::testsDir(), Configuration::outputDir(), Configuration::supportDir(), Configuration::dataDir()]),
+        );
     }
 
     public function testCreatesTheOutputDirectory(): void
@@ -133,7 +135,7 @@ final class ConfigurationTest extends UnitTestCase
         self::assertSame(['WebTester', true, true, 5], [$settings['actor'], $settings['shuffle'], $settings['backup_globals'], $settings['memory']]);
         self::assertSame(['user' => 'suite', 'password' => 'global'], $settings['modules']['config']['Db']);
         self::assertEqualsCanonicalizing(['Asserts', 'Db', 'Filesystem'], Configuration::modules($settings));
-        self::assertSame(realpath($this->directory()) . '/tests/pages/', $settings['path']);
+        self::assertSame(self::slashes(realpath($this->directory())) . '/tests/pages/', self::slashes($settings['path']));
         self::assertSame(['Shop', 'Support', 'Shop\Web'], [$settings['namespace'], $settings['support_namespace'], $settings['suite_namespace']]);
         self::assertSame('Shop\Support', Configuration::supportNamespace());
     }
@@ -145,7 +147,7 @@ final class ConfigurationTest extends UnitTestCase
     public function testLocatesTests(string $suite, string $expected): void
     {
         $config = $this->load("suites: {web: {{$suite}}}");
-        self::assertSame(realpath($this->directory()) . "/$expected", Configuration::suiteSettings('web', $config)['path']);
+        self::assertSame(self::slashes(realpath($this->directory())) . "/$expected", self::slashes(Configuration::suiteSettings('web', $config)['path']));
     }
 
     public function testSuitesHaveTheirOwnNamespace(): void
@@ -266,8 +268,8 @@ final class ConfigurationTest extends UnitTestCase
             $this->write($file);
         }
         $this->load('include: [a, packs/*, missing]');
-        $root = realpath($this->directory());
-        self::assertSame(["$root/a", "$root/packs/b", "$root/packs/b/deep/c", "$root/missing"], Configuration::includes());
+        $root = self::slashes(realpath($this->directory()));
+        self::assertSame(["$root/a", "$root/packs/b", "$root/packs/b/deep/c", "$root/missing"], self::slashes(Configuration::includes()));
     }
 
     public function testExplainsThatNoProjectIsIncluded(): void

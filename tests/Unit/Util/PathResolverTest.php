@@ -47,6 +47,7 @@ final class PathResolverTest extends UnitTestCase
         yield 'without drives' => ['\srv\lib\a.php', '\srv\app', '..\lib\a.php'];
         yield 'without drives, only the path is absolute' => ['\srv\a.php', 'srv\app', '\srv\a.php'];
         yield 'without drives, only the project is absolute' => ['srv\a.php', '\srv\app', 'srv\a.php'];
+        yield 'mixed slashes' => ['C:\app/tests\a/b.php', 'C:/app', 'tests\a\b.php'];
         yield 'another drive' => ['D:\app\a.php', 'C:\app', 'D:\app\a.php'];
         yield 'only the path has a drive' => ['C:\app\a.php', '\app', 'C:\app\a.php'];
         yield 'only the project has a drive' => ['\app\a.php', 'C:\app', '\app\a.php'];

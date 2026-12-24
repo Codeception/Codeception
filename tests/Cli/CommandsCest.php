@@ -92,12 +92,12 @@ final class CommandsCest
         $I->writeProjectFile('composer.json', '{"config": {"vendor-dir": "packages"}}');
         $I->writeProjectFile('packages/composer/autoload_classmap.php', '<?php return [];');
         $I->writeProjectFile('packages/composer/autoload_psr4.php', '<?php return [];');
-        $I->haveProgram('composer', 'echo "composer got: $*"');
+        $I->haveProgram('composer', 'echo "composer got: ", implode(" ", array_slice($argv, 1));');
         $I->willType('', '', '');
         $I->runCodecept('init', 'Api');
         $I->seeSuccess();
         $I->seeInOutput('composer got: require --dev codeception/module-rest');
-        $I->haveProgram('composer', 'exit 1');
+        $I->haveProgram('composer', 'exit(1);');
         $I->writeProjectFile('other/composer.json', '{}');
         $I->willType('', '', '');
         $I->runCodecept('init', 'Api', '--path', 'other');

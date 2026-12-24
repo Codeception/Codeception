@@ -182,12 +182,12 @@ final class CoverageCest
         }
         $I->writeProjectFile('codeception.yml', str_replace('[src/*]', "['*src/*']", $I->grabProjectFile('codeception.yml')));
         $I->writeProjectFile('index.php', '<?php require getenv("AUTOLOAD"); require __DIR__ . "/c3.php"; require __DIR__ . "/container/src/answer.php"; echo answer();');
-        [$container] = $I->grabProjectFiles('container');
+        $container = realpath($I->grabProjectFiles('container')[0]);
         $I->startServer('-d', "pcov.directory=$container");
         $I->runCodecept('run', 'Web', '--coverage-xml', '-o', "coverage: work_dir: $container");
         $I->seeSuccess();
         $files = simplexml_load_string($I->grabProjectFile('tests/_output/coverage.xml'))->xpath('//file[metrics/@coveredstatements="1"]/@name');
-        $I->assertSame($I->grabProjectFiles('src/answer.php'), array_map(strval(...), $files));
+        $I->assertSame(array_map(realpath(...), $I->grabProjectFiles('src/answer.php')), array_map(strval(...), $files));
     }
 
     public function mergesTheCoverageOfSuites(CliTester $I): void

@@ -69,19 +69,20 @@ final class HooksCest
 
     public function noticesEachFailureOfTheSameCommand(CliTester $I): void
     {
-        $I->amInAProject('suites: {Unit: {extensions: {enabled: [{RunBefore: {0: sh once.sh, 1: sh once.sh}}]}}}');
-        $I->writeProjectFile('once.sh', "mkdir lock 2>/dev/null && exit 3\nexit 0\n");
+        $I->amInAProject('suites: {Unit: {extensions: {enabled: [{RunBefore: {0: once, 1: once}}]}}}');
+        $I->haveProgram('once', 'exit(@mkdir("lock") ? 3 : 0);');
         $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
         $I->runCodecept('run');
         $I->seeFailure();
         $I->seeInOutput('Process failed with exit code 3');
     }
 
-    #[Examples("[['cd tests', 'touch made']]")]
-    #[Examples('[["touch one\n", "touch made\n"]]')]
+    #[Examples("[['cd tests', 'mark made']]")]
+    #[Examples('[["mark one\n", "mark made\n"]]')]
     public function separatesDependentCommands(CliTester $I, Example $example): void
     {
         $I->amInAProject("suites: {Unit: {extensions: {enabled: [{RunBefore: $example[0]}]}}}");
+        $I->haveProgram('mark', 'touch($argv[1]);');
         $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
         $I->runCodecept('run');
         $I->seeSuccess();

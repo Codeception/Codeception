@@ -315,7 +315,7 @@ final class ResultsCest
         $I->runCodecept('run', 'Unit', 'CalculatorTest', '--phpunit-xml', '-o', 'settings: strict_xml: true');
         $I->seeInOutput('- PHPUNIT XML report generated in file://');
         $suite = simplexml_load_string($I->grabProjectFile('tests/_output/phpunit-report.xml'))->testsuite->testsuite;
-        $I->assertStringEndsWith('tests/Unit/CalculatorTest.php', (string) $suite['file']);
+        $I->assertStringEndsWith('tests/Unit/CalculatorTest.php', strtr((string) $suite['file'], '\\', '/'));
         $I->assertSame(['adds with data set #0', 'adds with data set #1', 'adds with data set "large"'], array_map(static fn($case) => (string) $case['name'], $suite->xpath('testcase')));
         $I->runCodecept('run', 'Unit', 'BrokenCest:passes', '--phpunit-xml', '-o', 'settings: strict_xml: true');
         $I->assertStringNotContainsString('feature="', $I->grabProjectFile('tests/_output/phpunit-report.xml'));

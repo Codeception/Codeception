@@ -76,8 +76,8 @@ final class ReportsCest
     public function linksToTheEditor(CliTester $I): void
     {
         $I->runCodecept('run', 'Unit', 'KindsCest:differs', '-o', "settings: editor_url: 'edit://%%file%%?line=%%line%%'");
-        $I->seeInOutput(' Test  edit:///');
-        $I->assertSame(3, substr_count($I->grabOutput(), 'tests/Unit/KindsCest.php?line=5'), 'test, step and trace');
+        $I->assertMatchesRegularExpression('~ Test  edit://(/|\w:)~', $I->grabOutput());
+        $I->assertSame(3, substr_count(strtr($I->grabOutput(), '\\', '/'), 'tests/Unit/KindsCest.php?line=5'), 'test, step and trace');
     }
 
     public function writesJUnitReports(CliTester $I): void
@@ -91,8 +91,8 @@ final class ReportsCest
         $case = static fn(string $name) => $suite->xpath("testcase[@name='$name']")[0];
         $I->assertCount(2, $suite->xpath("testcase[@name='passes']"));
         $I->assertSame(['KindsCest', 'differs', '1'], $attributes($case('differs'), 'class', 'feature', 'assertions'));
-        $I->assertStringEndsWith('tests/Unit/KindsCest.php', (string) $case('differs')['file']);
-        $failure = (string) $case('differs')->failure;
+        $I->assertStringEndsWith('tests/Unit/KindsCest.php', strtr((string) $case('differs')['file'], '\\', '/'));
+        $failure = strtr((string) $case('differs')->failure, '\\', '/');
         foreach (["KindsCest::differs\nFailed asserting that two arrays are identical.", '--- Expected', "-    'a' => 1", 'tests/Unit/KindsCest.php:5'] as $text) {
             $I->assertStringContainsString($text, $failure);
         }
@@ -214,7 +214,7 @@ final class ReportsCest
         $xml = simplexml_load_string($I->grabProjectFile('out/phpunit-report.xml'));
         $I->assertSame(['SignCept.php', 'SignCept.php', 'ACest.php'], array_map(static fn($file) => basename((string) $file), $xml->xpath('/testsuites/testsuite/testsuite/@file')));
         $I->assertSame(['ACest::a | "x"', 'ACest::a | "y"'], array_map(static fn($error) => strtok((string) $error, "\n"), $xml->xpath('//error')));
-        $I->assertStringContainsString($I->grabProjectFiles('tests/Unit/ACest.php')[0] . ':1', (string) $xml->xpath('//error')[0]);
+        $I->assertMatchesRegularExpression('~\n(/|\w:)\S+[/\\\\]tests[/\\\\]Unit[/\\\\]ACest\.php:1$~', (string) $xml->xpath('//error')[0]);
     }
 
     #[Examples('exception', 'throw new Exception("bad");')]
@@ -223,7 +223,7 @@ final class ReportsCest
     {
         $I->writeProjectFile('tests/Unit/LineCest.php', "<?php class LineCest {\n function a() {\n $example[1]\n } }");
         $I->runCodecept('run', 'Unit', 'LineCest', '-o', "settings: editor_url: 'edit://%%file%%?line=%%line%%'");
-        $I->assertMatchesRegularExpression('~ Test  edit://\S+/LineCest.php\?line=3~', $I->grabOutput());
+        $I->assertMatchesRegularExpression('~ Test  edit://\S+[/\\\\]LineCest.php\?line=3~', $I->grabOutput());
     }
 
     public function warnsNoMatterWhoPrintsTheResults(CliTester $I): void

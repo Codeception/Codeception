@@ -24,8 +24,12 @@ class FileSystem
 
     private static function deleteFile(string $file): bool
     {
-        // Windows doesn't delete files that are read-only
-        PHP_OS_FAMILY === 'Windows' && @chmod($file, 0666);
+        if (PHP_OS_FAMILY === 'Windows') {
+            if (is_link($file) && @rmdir($file)) { // links to directories are directories themselves
+                return true;
+            }
+            @chmod($file, 0666); // files that are read-only can't be deleted
+        }
         return unlink($file);
     }
 

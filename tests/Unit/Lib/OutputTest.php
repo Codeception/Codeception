@@ -28,7 +28,7 @@ final class OutputTest extends UnitTestCase
     private function written(): string
     {
         rewind($this->stream);
-        return stream_get_contents($this->stream);
+        return str_replace(PHP_EOL, "\n", stream_get_contents($this->stream));
     }
 
     public function testWritesLinesAsTheyAre(): void

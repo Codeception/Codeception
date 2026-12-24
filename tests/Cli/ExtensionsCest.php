@@ -11,6 +11,8 @@ use Tests\Support\Helper\Codecept;
 
 final class ExtensionsCest
 {
+    private const float SECONDS_TO_START = PHP_OS_FAMILY === 'Windows' ? 3 : 0.5;
+
     private function enable(CliTester $I, string $suite, string $extension): void
     {
         $I->writeProjectFile("tests/$suite.suite.yml", $I->grabProjectFile("tests/$suite.suite.yml") . "extensions:\n    enabled:\n        - $extension\n");
@@ -43,15 +45,16 @@ final class ExtensionsCest
 
     public function runsProcessesBeforeTests(CliTester $I): void
     {
-        $this->enable($I, 'Unit', "Codeception\\Extension\\RunBefore:\n            - echo one >> order.txt\n            -\n                - sleep 0.2\n                - echo two >> order.txt");
+        $this->enable($I, 'Unit', "Codeception\\Extension\\RunBefore:\n            - echo one>> order.txt\n            -\n                - delay\n                - echo two>> order.txt");
+        $I->haveProgram('delay', 'usleep(200_000);');
         $I->runCodecept('run', 'Unit', 'CalculatorTest');
         $I->seeSuccess();
-        $I->assertSame("one\ntwo\n", $I->grabProjectFile('order.txt'));
+        $I->assertSame(['one', 'two'], preg_split('~\s+~', trim($I->grabProjectFile('order.txt'))));
     }
 
     public function reportsProcessesThatFail(CliTester $I): void
     {
-        $this->enable($I, 'Unit', "Codeception\\Extension\\RunBefore:\n            - echo why; exit 3");
+        $this->enable($I, 'Unit', "Codeception\\Extension\\RunBefore:\n            - echo why&& exit 3");
         $I->runCodecept('run', 'Unit', 'CalculatorTest');
         $I->seeFailure();
         $I->seeInOutput('exit code 3');
@@ -61,7 +64,7 @@ final class ExtensionsCest
     public function keepsProcessesDuringASuite(CliTester $I): void
     {
         $I->writeProjectFile('index.php', '<?php echo 42;');
-        $this->enable($I, 'Web', "Codeception\\Extension\\RunProcess:\n            0: '" . PHP_BINARY . " -S 127.0.0.1:{$I->grabPort()} index.php'\n            sleep: 0.5");
+        $this->enable($I, 'Web', "Codeception\\Extension\\RunProcess:\n            0: '" . PHP_BINARY . " -S 127.0.0.1:{$I->grabPort()} index.php'\n            sleep: " . self::SECONDS_TO_START);
         $I->runCodecept('run', 'Web');
         $I->seeSuccess();
         $I->assertFalse(@fsockopen('127.0.0.1', $I->grabPort()), 'The server should be stopped');
@@ -70,31 +73,33 @@ final class ExtensionsCest
     public function runsAnyKindOfProcess(CliTester $I): void
     {
         $server = PHP_BINARY . " -S 127.0.0.1:{$I->grabPort()}";
+        $seconds = self::SECONDS_TO_START;
+        [$shell, $finished] = PHP_OS_FAMILY === 'Windows' ? ['echo value> env.txt', 'ver'] : ["NAME=value sh -c 'echo \$NAME > env.txt'", 'true'];
         $configuration = $I->grabProjectFile('codeception.yml');
         $I->writeProjectFile('codeception.yml', $configuration . <<<YAML
 
             extensions:
                 enabled:
                     - Codeception\Extension\RunProcess:
-                        0: NAME=value sh -c 'echo \$NAME > env.txt'
+                        0: $shell
                         1: cd src && $server
-                        2: 'true'
+                        2: '$finished'
                         3: ~
-                        sleep: 0.5
+                        sleep: $seconds
             YAML);
         $I->runCodecept('run', 'Unit,Steps', '--filter', 'CalculatorTest|triesAndRetries', '-vv');
         $I->seeSuccess();
         foreach (['[RunProcess] Starting cd src', '[RunProcess] Stopping cd src'] as $text) {
             $I->assertSame(2, substr_count($I->grabOutput(), $text), 'once for each suite');
         }
-        $I->dontSeeInOutput('Stopping true');
-        $I->assertSame("value\n", $I->grabProjectFile('env.txt'));
+        $I->dontSeeInOutput("Stopping $finished");
+        $I->assertSame('value', trim($I->grabProjectFile('env.txt')));
         $I->assertFalse(@fsockopen('127.0.0.1', $I->grabPort()), 'The server should be stopped');
 
-        $I->writeProjectFile('codeception.yml', "$configuration\nextensions: {enabled: [{Codeception\\Extension\\RunProcess: {0: echo why; exit 4, sleep: 0.1}}]}");
+        $I->writeProjectFile('codeception.yml', "$configuration\nextensions: {enabled: [{Codeception\\Extension\\RunProcess: {0: echo why&& exit 4, sleep: $seconds}}]}");
         $I->runCodecept('run', 'Unit', 'CalculatorTest');
         $I->seeSuccess();
-        $I->seeInOutput("Process terminated: echo why; exit 4\n  why\n");
+        $I->seeInOutput("Process terminated: echo why&& exit 4\n  why\n");
         $I->dontSeeInOutput('Development Server');
     }
 
@@ -242,7 +247,7 @@ final class ExtensionsCest
     public function endsWholeCommandsWithoutPkill(CliTester $I): void
     {
         $I->amInAProject("suites: {Unit: {extensions: {enabled: [{Codeception\\Extension\\RunProcess: {0: \"cd . && php child.php\", sleep: 0.5}}]}}}");
-        $I->haveProgram('pkill', 'exit 127');
+        $I->haveProgram('pkill', 'exit(127);');
         $I->writeProjectFile('child.php', '<?php file_put_contents("pid", getmypid()); sleep(20);');
         $I->writeTest('ATest', 'function testA() { $this->assertTrue(true); }');
         $I->runCodecept('run');
