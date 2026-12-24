@@ -60,19 +60,19 @@ return [
 
         'module-symfony' => ['run' => 'php vendor/bin/phpunit tests'],
         'symfony-module-tests' => [
-            'repo' => 'symfony-module-tests', 'branch' => '8.2', 'modules' => ['module-symfony'],
+            'branch' => '8.2', 'modules' => ['module-symfony'],
             // the event profiler needs symfony/stopwatch, which it got through the linters that the harness leaves out
             'require' => ['phpunit/phpunit' => '^12.5', 'symfony/stopwatch' => '*'],
             'install' => ['composer update -n --no-progress', 'php bin/console doctrine:schema:update --force', 'php bin/console doctrine:fixtures:load --quiet', 'APP_ENV=test php bin/console cache:warmup'],
             'run' => "$codecept Functional",
         ],
         'laravel-module-tests' => [
-            'repo' => 'laravel-module-tests', 'branch' => '12.x', 'modules' => ['module-laravel'], 'require' => ['phpunit/phpunit' => '^12.5'],
+            'branch' => '12.x', 'modules' => ['module-laravel'], 'require' => ['phpunit/phpunit' => '^12.5'],
             'install' => ['composer update -n --no-progress', 'cp .env.testing .env', 'php artisan config:cache', 'touch database/database.sqlite', 'php artisan migrate --seed --env=testing --force'],
             'run' => "$codecept Functional",
         ],
         'lumen-module-tests' => [
-            'repo' => 'lumen-module-tests', 'branch' => 'codeception5', 'modules' => ['module-lumen'], 'require' => ['phpunit/phpunit' => '^12.5'],
+            'branch' => 'codeception5', 'modules' => ['module-lumen'], 'require' => ['phpunit/phpunit' => '^12.5'],
             'install' => ['composer update -n --no-progress', 'cp .env.testing .env', 'php artisan cache:clear', 'touch database/database.sqlite', 'php artisan migrate --seed --env=testing --force'],
             'run' => ['php vendor/bin/codecept build', "$codecept Functional"],
         ],
@@ -128,7 +128,7 @@ return [
             'source' => __DIR__ . '/retrocompatibility',
             'install' => [
                 '[ -d ../.core-tests ] || (git init -q ../.core-tests && cd ../.core-tests && git sparse-checkout set --no-cone /tests/'
-                    . ' && git fetch -q --filter=blob:none --depth 1 https://github.com/Codeception/Codeception 449e578ad17699a7b02952b14992c75618402c50 && git checkout -q FETCH_HEAD)',
+                    . ' && git fetch -q --filter=blob:none --depth 1 https://github.com/Codeception/Codeception ef18b3aa01de576611a321a4d46763dc7406ce58 && git checkout -q FETCH_HEAD)',
                 'rm -rf tests src && cp -r ../.core-tests/tests tests'
                     . ' && cp -r ' . dirname(__DIR__) . '/{src,autoload.php} .',
                 'composer update -n --no-progress',
@@ -164,7 +164,7 @@ return [
         'WordPress-plugin-testing' => 'bundles a WordPress of 2013, which PHP 8 cannot parse',
         'phpunit-wrapper' => 'abandoned adapter for PHPUnit 9, replaced by this package',
 
-        'c3' => 'its CI runs the suite of Codeception 5; covered by tests/ of this repository',
+        'c3' => 'its CI runs the suite of Codeception 5; tests/ of this repository collect coverage with it',
         'lib-asserts' => 'no tests; exercised by module-asserts',
         'lib-xml' => 'no tests; exercised by module-soap',
         'util-universalframework' => 'no tests; exercised by lib-innerbrowser and module-soap',

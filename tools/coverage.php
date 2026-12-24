@@ -37,7 +37,7 @@ $command !== '' || exit("Usage: php tools/coverage.php [--save=file] [--compare=
 $root = dirname(__DIR__);
 
 $directory = sys_get_temp_dir() . '/coverage-' . getmypid();
-mkdir("$directory/php.d", 0777, true);
+mkdir("$directory/php.d", 0700, true) || exit("Can't create $directory\n");
 file_put_contents("$directory/php.d/coverage.ini", 'auto_prepend_file=' . __FILE__ . "\npcov.enabled=1\npcov.directory=$root\npcov.exclude=\"~/vendor/(?!codeception/codeception/)~\"\n");
 passthru('COVERAGE_OF_PROCESSES=' . escapeshellarg($directory) . ' PHP_INI_SCAN_DIR=' . escapeshellarg(getenv('PHP_INI_SCAN_DIR') . ":$directory/php.d") . " $command", $exitCode);
 

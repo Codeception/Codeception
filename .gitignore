@@ -1,6 +1,5 @@
 /vendor/
 /composer.lock
-/.ecosystem/
 _generated/
 /tests/_output/
 /tools/untested-modules/tests/Support/*Tester.php

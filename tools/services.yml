@@ -2,18 +2,18 @@ name: codeception
 services:
   mysql:
     image: mysql:5.7
-    ports: ['3306:3306']
+    ports: ['127.0.0.1:3306:3306']
     environment: { MYSQL_ALLOW_EMPTY_PASSWORD: 'true', MYSQL_DATABASE: codeception_test }
     configs: [{ source: mysql-databases, target: /docker-entrypoint-initdb.d/databases.sql }]
     healthcheck: { test: mysqladmin ping -h 127.0.0.1, interval: 2s, retries: 60 }
   postgres:
     image: postgres:16.4
-    ports: ['5432:5432']
+    ports: ['127.0.0.1:5432:5432']
     environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: codeception_test }
     healthcheck: { test: pg_isready, interval: 2s, retries: 60 }
   mssql:
     image: mcr.microsoft.com/mssql/server:2022-latest
-    ports: ['1433:1433']
+    ports: ['127.0.0.1:1433:1433']
     environment: { ACCEPT_EULA: 'Y', SA_PASSWORD: P@ssw0rd }
     healthcheck:
       test: /opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P P@ssw0rd -Q "IF DB_ID('codeception_test') IS NULL CREATE DATABASE codeception_test"
@@ -21,25 +21,25 @@ services:
       retries: 60
   redis:
     image: redis:7-alpine
-    ports: ['6379:6379']
+    ports: ['127.0.0.1:6379:6379']
     healthcheck: { test: redis-cli ping, interval: 2s, retries: 30 }
   mongo:
     image: mongo:7
-    ports: ['27017:27017']
+    ports: ['127.0.0.1:27017:27017']
     healthcheck: { test: mongosh --quiet --eval 'db.version()', interval: 5s, retries: 30 }
   rabbitmq:
     image: rabbitmq:3
-    ports: ['5672:5672']
+    ports: ['127.0.0.1:5672:5672']
     healthcheck: { test: rabbitmq-diagnostics -q check_port_connectivity, interval: 5s, timeout: 10s, retries: 30 }
   memcached:
     image: memcached:1.6-alpine
-    ports: ['11211:11211']
+    ports: ['127.0.0.1:11211:11211']
   beanstalkd:
     image: schickling/beanstalkd
-    ports: ['11300:11300']
+    ports: ['127.0.0.1:11300:11300']
   sftp:
     image: atmoz/sftp
-    ports: ['2222:22']
+    ports: ['127.0.0.1:2222:22']
     environment: { SFTP_USERS: 'user:password:::upload' }
   selenium:
     image: selenium/standalone-chrome:3.141.59-oxygen
@@ -49,7 +49,7 @@ services:
   phantomjs:
     image: wernight/phantomjs
     command: phantomjs --webdriver=4444 --ignore-ssl-errors=true
-    ports: ['4445:4444']
+    ports: ['127.0.0.1:4445:4444']
     extra_hosts: ['httpserver:host-gateway']
 
 configs:
