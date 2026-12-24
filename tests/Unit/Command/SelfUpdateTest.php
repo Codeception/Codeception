@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Command;
+
+use Codeception\Codecept;
+use Codeception\Command\SelfUpdate;
+use PHPUnit\Framework\Attributes\TestWith;
+use Symfony\Component\Console\Tester\CommandTester;
+use Tests\Support\UnitTestCase;
+
+final class SelfUpdateTest extends UnitTestCase
+{
+    private const string URL = 'https://github.com/Codeception/Codeception/releases/download/6.99.0/codecept.phar';
+
+    private function update(string $archive, string $version = '6.99.0', ?string $checksum = null): string
+    {
+        $files = [
+            'https://repo.packagist.org/p2/codeception/codeception.json' => json_encode(['packages' => ['codeception/codeception' => [
+                ['version' => '7.0.0', 'require' => ['php' => '^8.4']],
+                ['version' => $version],
+            ]]]),
+            self::URL => 'new archive',
+            self::URL . '.sha256' => ($checksum ?? hash('sha256', 'new archive')) . "  codecept.phar\n",
+        ];
+        $command = new class ($archive, $files) extends SelfUpdate {
+            public function __construct(private readonly string $file, private readonly array $files)
+            {
+                parent::__construct('self-update');
+            }
+
+            protected function archive(): string
+            {
+                return $this->file;
+            }
+
+            protected function download(string $url): string
+            {
+                return $this->files[$url] ?? throw new \RuntimeException("$url was not expected");
+            }
+        };
+        $tester = new CommandTester($command);
+        $tester->execute([]);
+        return $tester->getDisplay();
+    }
+
+    public function testReplacesTheArchive(): void
+    {
+        $archive = $this->write('codecept.phar', 'old archive');
+        chmod($archive, 0755);
+        self::assertStringContainsString('has been updated to version 6.99.0', $this->update($archive));
+        self::assertStringEqualsFile($archive, 'new archive');
+        clearstatcache();
+        self::assertSame(0755, fileperms($archive) & 0777);
+        self::assertFileDoesNotExist("$archive.new");
+    }
+
+    public function testKeepsTheArchiveIfTheDownloadIsDamaged(): void
+    {
+        $archive = $this->write('codecept.phar', 'old archive');
+        try {
+            $this->update($archive, checksum: 'other');
+            self::fail('The checksum should be verified');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('checksum', $e->getMessage());
+        }
+        self::assertStringEqualsFile($archive, 'old archive');
+    }
+
+    public function testLeavesOtherInstallationsToComposer(): void
+    {
+        self::assertStringContainsString('composer update codeception/codeception', $this->update(''));
+    }
+
+    #[TestWith([Codecept::VERSION])]
+    #[TestWith(['5.99.0'])]
+    #[TestWith(['dev-main'])]
+    public function testIsUpToDate(string $version): void
+    {
+        $archive = $this->write('codecept.phar', 'old archive');
+        self::assertStringContainsString('up to date', $this->update($archive, $version));
+        self::assertStringEqualsFile($archive, 'old archive');
+    }
+}

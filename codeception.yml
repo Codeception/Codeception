@@ -2,26 +2,9 @@ namespace: Tests
 support_namespace: Support
 paths:
     tests: tests
-    output: tests/log
-    data: tests/data
+    output: tests/_output
+    data: tests/_data
     support: tests/Support
-    envs: tests/envs
+actor_suffix: Tester
 settings:
-    shuffle: true
-    colors: true
-    memory_limit: 1024M
-    log: true
-    lint: false
-    be_strict_about_changes_to_global_state: false
     report_useless_tests: true
-
-extensions:
-    enabled: [Codeception\Extension\RunFailed]
-    config:
-        Codeception\Extension\RunFailed:
-            fail-group: failed
-
-coverage:
-    enabled: true
-    include:
-        - src/Codeception/Command/*

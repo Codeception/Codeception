@@ -1,0 +1,86 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Lib;
+
+use Codeception\Attribute\Group;
+use Codeception\Exception\ConfigurationException;
+use Codeception\Lib\GroupManager;
+use Codeception\Test\Cest;
+use Codeception\Test\Test;
+use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Support\UnitTestCase;
+
+final class GroupManagerTest extends UnitTestCase
+{
+    private const string FILE = 'tests/Unit/Lib/GroupManagerTest.php';
+
+    private static function cest(int|string|null $index = null): Test
+    {
+        $test = new Cest(new GroupedCest(), 'buys', __FILE__);
+        $test->getMetadata()->setIndex($index);
+        return $test;
+    }
+
+    #[TestWith(['tests/Unit/Lib/GroupManagerTest.php', true])]
+    #[TestWith(['tests/Unit/Lib', true])]
+    #[TestWith(['tests//Unit/', true])]
+    #[TestWith(['tests\Unit\Lib', true])]
+    #[TestWith(['tests/Unit/Util', false])]
+    #[TestWith(['tests/Unit/Lib/GroupManagerTest.php:buys', true])]
+    #[TestWith(['tests/Unit/Lib/GroupManagerTest.php:buy', true])]
+    #[TestWith(['tests/Unit/Lib/GroupManagerTest.php:sells', false])]
+    public function testMatchesPaths(string $path, bool $isMember): void
+    {
+        $manager = new GroupManager(['shop' => [$path]]);
+        self::assertSame($isMember ? ['own', 'shop'] : ['own'], $manager->groupsForTest(self::cest()));
+    }
+
+    #[TestWith([':buys#1', 1, true])]
+    #[TestWith([':buys#1', 2, false])]
+    #[TestWith([':buys@book', 'book', true])]
+    #[TestWith([':buys', 2, true])]
+    public function testMatchesExamples(string $name, int|string $index, bool $isMember): void
+    {
+        $manager = new GroupManager(['shop' => [self::FILE . $name]]);
+        self::assertSame($isMember, in_array('shop', $manager->groupsForTest(self::cest($index)), true));
+    }
+
+    public function testReadsFiles(): void
+    {
+        $directory = codecept_relative_path($this->directory());
+        $this->write('part_1', self::FILE . "\n\n  tests/Unit/Util  \n");
+        $this->write('part_2', "tests/Unit/Util\r\n");
+        $this->write('part_empty');
+        $manager = new GroupManager(['p*' => "$directory/part_*", 'failed' => "$directory/part_1", 'later' => "$directory/missing"]);
+        self::assertSame(['own', 'p1', 'failed'], $manager->groupsForTest(self::cest()));
+        self::assertSame(['p1', 'p2', 'failed'], array_keys($manager->toArray()));
+        self::assertSame([codecept_root_dir('tests/Unit/Util')], $manager->toArray()['p2']);
+    }
+
+    public function testNoticesWhatIsMissing(): void
+    {
+        $this->expectException(ConfigurationException::class);
+        $this->expectExceptionMessageMatches('~tests/MissingCest.php.* in shop group does not exist~');
+        new GroupManager(['shop' => ['tests/MissingCest.php:buys']]);
+    }
+
+    public function testKnowsGroupsOfPlainTestCases(): void
+    {
+        self::assertSame(['unit'], new GroupManager([])->groupsForTest(new self('grouped')));
+    }
+
+    #[Group('unit')]
+    public function grouped(): void
+    {
+    }
+}
+
+#[Group('own')]
+final class GroupedCest
+{
+    public function buys(): void
+    {
+    }
+}

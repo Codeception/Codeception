@@ -1,0 +1,7 @@
+actor: FeatureTester
+modules:
+    enabled: [Asserts]
+gherkin:
+    contexts:
+        tag:
+            shortcut: [Support\Shortcut]

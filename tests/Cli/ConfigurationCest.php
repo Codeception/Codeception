@@ -1,0 +1,228 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Cli;
+
+use Codeception\Attribute\Examples;
+use Codeception\Example;
+use Tests\Support\CliTester;
+use Tests\Support\Helper\Codecept;
+
+final class ConfigurationCest
+{
+    public function survivesAnotherDirectory(CliTester $I): void
+    {
+        $I->amInAnEmptyProject();
+        $I->writeProjectFile('app/codeception.yml', "paths: {output: out}\nbootstrap: boot.php\ninclude: [part]\nsuites: {Unit: {}}");
+        $I->writeProjectFile('app/tests/boot.php', '<?php chdir(__DIR__);');
+        $I->writeProjectFile('app/tests/Unit/MoveCest.php', '<?php class MoveCest { function moves() { chdir(sys_get_temp_dir()); } }');
+        $I->writeProjectFile('app/part/codeception.yml', 'suites: {Unit: {}}');
+        $I->writeProjectFile('app/part/tests/Unit/PartCest.php', '<?php class PartCest { function runs() {} }');
+        $I->runCodecept('run', '-c', 'app', '-o', 'settings: shuffle: false');
+        $I->seeSuccess();
+        $I->seeInOutput('OK (2 tests');
+    }
+
+    public function noticesThatTheBootstrapFileExits(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: boot.php\nsuites: {Unit: {}}");
+        $I->writeProjectFile('tests/boot.php', '<?php exit;');
+        $I->runCodecept('run');
+        $I->seeFailure();
+        $I->seeInOutput('The bootstrap file has ended the process');
+    }
+
+    public function givesModulesOnlyTheSettingsOfTheirEnvironment(CliTester $I): void
+    {
+        $I->amInAnEmptyProject();
+        $I->writeProjectFile('codeception.yml', "paths: {output: out}\nbootstrap: ../classes.php\nsuites: {Unit: {modules: {enabled: [{Shows: {dsn: local, dump: yes}}]}, env: {staging: {modules: {enabled: [{Shows: {dsn: staging}}]}}}}}");
+        $I->writeProjectFile('classes.php', '<?php class Shows extends Codeception\Module { protected array $config = ["dump" => null]; function _beforeSuite($s = []) { echo json_encode($this->config); } }');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run', '--env', 'staging');
+        $I->seeInOutput('"dsn":"staging"');
+        $I->dontSeeInOutput('"dump":true');
+        $I->seeInOutput('"dump":null');
+    }
+
+    #[Examples('--filter=test(', 'Invalid filter `test(`')]
+    #[Examples('--fail-fast=0', '--fail-fast takes the number of failures')]
+    #[Examples('--fail-fast=abc', '--fail-fast takes the number of failures')]
+    public function explainsInvalidOptions(CliTester $I, Example $example): void
+    {
+        $I->runCodecept('run', 'Unit', $example[0]);
+        $I->seeFailure();
+        $I->seeInOutput($example[1]);
+    }
+
+    public function missesNoProject(CliTester $I): void
+    {
+        $I->amInAProject("include: [packs/*]\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        foreach (['one' => Codecept::PASS, 'two' => '{ $this->fail(); }'] as $name => $body) {
+            $I->writeProjectFile("packs/$name/codeception.yml", 'suites: {Unit: {}}');
+            $I->writeProjectFile("packs/$name/tests/Unit/{$name}Test.php", "<?php class {$name}Test extends PHPUnit\\Framework\\TestCase { function testIt() $body }");
+        }
+        $I->runCodecept('run', 'packs');
+        $I->seeInOutput('Tests: 2, Assertions: 1, Failures: 1.');
+        $I->runCodecept('run', 'Unit,packs/one::Typo');
+        $I->seeFailure();
+        $I->seeInOutput("Suite 'packs/one::Typo' could not be found");
+    }
+
+    public function readsFilesWithWindowsLineEndings(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/CrlfTest.php', str_replace("\n", "\r\n", '<?php class CrlfTest extends PHPUnit\Framework\TestCase {
+            function testA() { $this->assertTrue(true); return 5; }
+            /**
+             * @depends testA
+             */
+            function testB($x) { $this->assertSame(5, $x); }
+            /**
+             * @dataProvider data
+             */
+            function testC($x) { $this->assertTrue($x); }
+            static function data() { return [[true]]; } }'));
+        $I->runCodecept('run', 'Unit', 'CrlfTest');
+        $I->seeInOutput('OK (3 tests, 3 assertions)');
+    }
+
+    public function keepsPlaceholdersOfDirectoriesWhenItCleansUp(CliTester $I): void
+    {
+        $I->amInAProject('suites: {}');
+        $I->writeProjectFile('out/debug/.gitkeep', '');
+        $I->writeProjectFile('out/debug/deep/file', '');
+        $I->runCodecept('clean');
+        $I->grabProjectFile('out/debug/.gitkeep');
+        $I->dontSeeProjectFile('out/debug/deep');
+    }
+
+    public function enablesExtensionsForAnEnvironment(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {env: {traced: {extensions: {enabled: [Tracer]}}}}}');
+        $I->writeProjectFile('Tracer.php', '<?php class Tracer extends Codeception\Extension { static $events = ["test.fail.vip" => "note"]; function note() { echo "[vip failed]"; } }');
+        $I->willAutoload('Tracer', 'Tracer.php');
+        $I->writeTest('ATest', '/** @group vip */ function testA() { $this->fail(); }');
+        $I->runCodecept('run', '--env', 'traced');
+        $I->seeInOutput('[vip failed]');
+        $I->runCodecept('run');
+        $I->dontSeeInOutput('[vip failed]');
+    }
+
+    #[Examples('settings: {report_useless_tests: true}', "report_useless_tests => true")]
+    #[Examples('modules: config: Db: {user: root, pass: x}', "      user => root\n      pass => x")]
+    #[Examples('modules: config: Db: dsn: "mysql: a"', 'dsn => mysql: a')]
+    #[Examples('extensions: config: Some: [{a: 1}, {b: 2}]', "        a => 1\n")]
+    public function overridesWithAnyYaml(CliTester $I, Example $example): void
+    {
+        $I->runCodecept('config:validate', '-o', $example[0]);
+        $I->seeSuccess();
+        $I->seeInOutput($example[1]);
+    }
+
+    public function overridesNoVariablesOfTheEnvironment(CliTester $I): void
+    {
+        $I->amInAProject("params: [.env]\nsuites: {Unit: {}}");
+        $I->writeProjectFile('.env', "HOME=file\nOTHER=file");
+        $I->writeTest('ATest', 'function testA() { $this->assertNotSame("file", $_SERVER["HOME"]); $this->assertSame("file", $_SERVER["OTHER"]); }');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (1 test, 2 assertions)');
+    }
+
+    public function warnsAboutEmptyProvidersAndMissingBootstrapFiles(CliTester $I): void
+    {
+        $I->amInAProject("settings: {bootstrap: missing.php}\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', '/** @dataProvider none */ function testA($x) {} static function none() { return []; } function testB() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeInOutput('Tests: 2, Assertions: 1, Errors: 1.');
+        $I->seeInOutput('Data providers returned nothing');
+        $I->seeInOutput("doesn't exist");
+        $I->dontSeeInOutput('2x');
+        $I->runCodecept('run', '-o', 'suites: Unit: path: missing');
+        $I->seeFailure();
+        $I->seeInOutput('of the suite does not exist');
+    }
+
+    public function findsTheConfigurationAfterADirectoryChange(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: boot.php\nsuites: {Unit: {}}");
+        $I->writeProjectFile('tests/boot.php', '<?php chdir(sys_get_temp_dir());');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run', '-c', '.');
+        $I->seeInOutput('OK (1 test');
+    }
+
+    public function appliesTheMemoryLimit(CliTester $I): void
+    {
+        $I->amInAProject("settings: {memory_limit: 300M}\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testA() { $this->assertSame("300M", ini_get("memory_limit")); }');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (1 test');
+    }
+
+    public function readsEmptyParameters(CliTester $I): void
+    {
+        $I->amInAProject("params: [params.php]\nbootstrap: ../classes.php\nsuites: {Unit: {modules: {enabled: [{Shows: {none: %NONE%, tilde: %TILDE%, quoted: %QUOTED%, dash: %DASH%, text: %TEXT%, number: %NUMBER%}}]}}}");
+        $I->writeProjectFile('params.php', '<?php return ["NONE" => "", "TILDE" => "~", "QUOTED" => "\"12\"", "DASH" => "-", "TEXT" => "a: b", "NUMBER" => "12"];');
+        $I->writeProjectFile('classes.php', '<?php class Shows extends Codeception\Module { function _initialize() { echo json_encode($this->config); } }');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeInOutput('{"none":null,"tilde":null,"quoted":"12","dash":"-","text":"a: b","number":12}');
+    }
+
+    public function keepsActorsOfProjectsApart(CliTester $I): void
+    {
+        $actor = '%s class WebTester extends \Codeception\Actor { use _generated\WebTesterActions; /** @Given I buy */ function buy() { echo "[%s]"; } }';
+        $I->amInAnEmptyProject();
+        $I->writeProjectFile('codeception.yml', "paths: {output: out, support: tests/Support}\ninclude: [app]\nsuites: {Web: {actor: WebTester}}");
+        $I->writeProjectFile('app/codeception.yml', "namespace: App\npaths: {support: tests/Support}\nsuites: {Web: {actor: WebTester}}");
+        foreach (['' => ['<?php', 'root'], 'app/' => ['<?php namespace App;', 'app']] as $directory => $values) {
+            $I->writeProjectFile("{$directory}tests/Support/WebTester.php", vsprintf($actor, $values));
+            $I->writeProjectFile("{$directory}tests/Web/shop.feature", "Feature: shop\n Scenario: buy\n  Given I buy\n");
+        }
+        foreach ([[], ['tests']] as $arguments) {
+            $I->runCodecept('run', ...$arguments);
+            $I->seeInOutput('[root]');
+            $I->seeInOutput('[app]');
+        }
+        $I->runCodecept('run', 'app/tests');
+        $I->seeInOutput('[app]');
+        $I->dontSeeInOutput('[root]');
+    }
+
+    public function loadsTheBootstrapFileOfTheSuiteFirst(CliTester $I): void
+    {
+        $I->amInAProject("settings: {bootstrap: boot.php}\nsuites: {Unit: {}, Api: {}}");
+        $I->writeProjectFile('tests/boot.php', '<?php echo "[common]";');
+        $I->writeProjectFile('tests/Unit/boot.php', '<?php echo "[unit]";');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->writeTest('BTest', 'function testB() ' . Codecept::PASS, 'Api');
+        $I->runCodecept('run', 'Unit');
+        $I->seeInOutput('[unit]');
+        $I->dontSeeInOutput('[common]');
+        $I->runCodecept('run', 'Api');
+        $I->seeInOutput('[common]');
+    }
+
+    public function cleansUpWithoutFollowingLinks(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile('precious/file.txt', 'keep me');
+        $I->writeProjectFile('out/old.txt', '');
+        $I->writeProjectFile('out/deep/old.txt', '');
+        $I->linkProjectFile('precious', 'out/link');
+        $I->linkProjectFile('precious', 'out/deep/link');
+        $I->runCodecept('clean');
+        $I->dontSeeProjectFile('out/old.txt');
+        $I->assertSame('keep me', $I->grabProjectFile('precious/file.txt'));
+    }
+
+    public function loadsItsLibrariesBeforeTheOnesOfTheProject(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: boot.php\nsuites: {Unit: {}}");
+        $I->writeProjectFile('tests/boot.php', '<?php spl_autoload_register(static fn(string $class) => str_starts_with($class, "Symfony\Component\Console\Command\Command") && exit("another version"), true, true);');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (1 test');
+    }
+}

@@ -1,0 +1,119 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Cli;
+
+use Codeception\Attribute\ExampleRow;
+use Codeception\Attribute\Examples;
+use Codeception\Example;
+use Tests\Support\CliTester;
+
+final class IncludeCest
+{
+    public function _before(CliTester $I): void
+    {
+        $I->amInAnEmptyProject();
+        $I->writeProjectFile('codeception.yml', "include: [packages/shop]\nsuites: {Unit: {path: Unit}}\npaths: {tests: tests, output: out}");
+        $this->writeTest($I, 'tests/Unit/Root', '', 'passes');
+        $I->writeProjectFile('packages/shop/codeception.yml', "namespace: Shop\ninclude: ['parts/*']\nsuites: {Unit: {path: Unit}, Api: {path: Api}}");
+        $this->writeTest($I, 'packages/shop/tests/Unit/Shop', 'Shop', 'passes');
+        $this->writeTest($I, 'packages/shop/tests/Api/Order', 'Shop', 'fails');
+        $I->writeProjectFile('packages/shop/parts/cart/codeception.yml', "namespace: Cart\nsuites: {Unit: {path: Unit, actor: UnitTester}}");
+        $this->writeTest($I, 'packages/shop/parts/cart/tests/Unit/Cart', 'Cart', 'passes');
+    }
+
+    private function writeTest(CliTester $I, string $name, string $namespace, string $method): void
+    {
+        $I->writeProjectFile("{$name}Test.php", '<?php ' . ($namespace ? "namespace $namespace; " : '') . 'class ' . basename($name)
+            . "Test extends \\PHPUnit\\Framework\\TestCase { function test$method() { \$this->assertTrue(" . ($method === 'passes' ? 'true' : 'false') . '); } }');
+    }
+
+    public function runsProjectsAtAnyDepth(CliTester $I): void
+    {
+        $I->runCodecept('run');
+        $I->seeInOutput('[Shop]: tests from');
+        $I->seeInOutput('[Cart]: tests from');
+        $I->seeInOutput('Tests: 4, Assertions: 4, Failures: 1.');
+    }
+
+    #[ExampleRow(['Unit'], ['RootTest'])]
+    #[ExampleRow(['*::Unit'], ['ShopTest', 'CartTest'])]
+    #[ExampleRow(['Unit,*::Unit'], ['RootTest', 'ShopTest', 'CartTest'])]
+    #[ExampleRow(['Cart::Unit'], ['CartTest'])]
+    #[ExampleRow(['packages/shop::Unit'], ['ShopTest'])]
+    #[ExampleRow(['Shop::unit,Cart::Unit'], ['ShopTest', 'CartTest'])]
+    #[ExampleRow(['packages/shop/parts/cart/tests/Unit/CartTest.php'], ['CartTest'])]
+    #[ExampleRow(['packages/shop/tests/Unit'], ['ShopTest'])]
+    #[ExampleRow(['--skip', 'Api'], ['RootTest', 'ShopTest', 'CartTest'])]
+    public function selectsProjects(CliTester $I, Example $example): void
+    {
+        [$arguments, $expected] = $example;
+        $I->runCodecept('run', ...$arguments);
+        $I->seeSuccess();
+        preg_match_all('~^✔ (?:\w+\\\\)?(\w+)~mu', $I->grabOutput(), $tests);
+        $I->assertSame($expected, $tests[1]);
+    }
+
+    #[Examples(['Typo'], "Suite 'Typo' could not be found")]
+    #[Examples(['Unit,Typo'], "Suite 'Typo' could not be found")]
+    #[Examples(['*::Typo'], "Suite '*::Typo' could not be found")]
+    #[Examples(['Typo::Unit'], "Suite 'Typo::Unit' could not be found")]
+    #[Examples(['--skip', 'Unit', '--skip', 'Api'], 'There are no suites to run')]
+    public function failsWhenNothingIsSelected(CliTester $I, Example $example): void
+    {
+        $I->runCodecept('run', ...$example[0]);
+        $I->seeFailure();
+        $I->seeInOutput($example[1]);
+    }
+
+    public function observesIncludedProjectsWithTheExtensionsOfTheRoot(CliTester $I): void
+    {
+        $I->writeProjectFile('codeception.yml', "include: [packages/shop]\npaths: {output: out}\nextensions: {enabled: [Codeception\\Extension\\RunFailed]}");
+        $I->runCodecept('run');
+        $I->seeFailure();
+        $I->assertSame('packages/shop/tests/Api/OrderTest.php:testfails', $I->grabProjectFile('out/failed'));
+        $I->runCodecept('run', '-g', 'failed');
+        $I->seeInOutput('Tests: 1, Assertions: 1, Failures: 1.');
+        $I->seeInOutput('OrderTest');
+    }
+
+    public function printsWithTheReporterOfTheRoot(CliTester $I): void
+    {
+        $I->runCodecept('run', '--ext', 'dotReporter', '--skip', 'Api');
+        $I->seeSuccess();
+        $I->assertSame(3, preg_match_all('~^\.$~m', $I->grabOutput()));
+        $I->dontSeeInOutput('✔');
+        $I->assertSame(1, substr_count($I->grabOutput(), 'Time:'));
+    }
+
+    public function buildsAndCleansAllProjects(CliTester $I): void
+    {
+        $I->runCodecept('build');
+        $I->seeSuccess();
+        $I->grabProjectFile('packages/shop/parts/cart/tests/_support/UnitTester.php');
+        $I->writeProjectFile('packages/shop/parts/cart/tests/_output/old.txt', 'x');
+        $I->writeProjectFile('out/old.txt', 'x');
+        $I->runCodecept('clean');
+        $I->seeSuccess();
+        $I->dontSeeProjectFile('packages/shop/parts/cart/tests/_output/old.txt');
+        $I->dontSeeProjectFile('out/old.txt');
+    }
+
+    public function findsProjectsBelowAMask(CliTester $I): void
+    {
+        $I->writeProjectFile('codeception.yml', "include: ['pack*']");
+        $I->writeProjectFile('packages/shop/vendor/other/codeception.yml', "namespace: Other\nsuites: {Unit: {path: Unit}}");
+        $I->runCodecept('run', '*::Unit');
+        $I->seeInOutput('OK (2 tests, 2 assertions)');
+        $I->dontSeeInOutput('[Other]');
+    }
+
+    public function complainsAboutMissingProjects(CliTester $I): void
+    {
+        $I->writeProjectFile('codeception.yml', 'include: [packages/shopp]');
+        $I->runCodecept('run');
+        $I->seeFailure();
+        $I->seeInOutput('packages/shopp');
+    }
+}

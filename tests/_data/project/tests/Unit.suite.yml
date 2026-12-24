@@ -1,0 +1,3 @@
+actor: UnitTester
+modules:
+    enabled: [Asserts]

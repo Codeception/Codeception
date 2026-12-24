@@ -1,0 +1,78 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Config;
+
+use Codeception\Internal\Config\Params;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use Tests\Support\UnitTestCase;
+
+final class ParamsTest extends UnitTestCase
+{
+    private const array PARAMS = ['host' => 'db', 'port' => 3306, 'debug' => false, 'nothing' => null, 'db' => ['user' => 'root', 'ports' => [1, 2]], 'a.b' => 'flat'];
+
+    public static function values(): iterable
+    {
+        yield 'type is kept' => ['%port%', 3306];
+        yield 'false' => ['%debug%', false];
+        yield 'null' => ['%nothing%', null];
+        yield 'array' => ['%db%', self::PARAMS['db']];
+        yield 'nested' => ['%db.user%', 'root'];
+        yield 'item of a list' => ['%db.ports.1%', 2];
+        yield 'name with a dot comes first' => ['%a.b%', 'flat'];
+        yield 'within text' => ['mysql:host=%host%;port=%port%', 'mysql:host=db;port=3306'];
+        yield 'unknown' => ['%unknown%', '%unknown%'];
+        yield 'unknown within text' => ['x %unknown% %db.none%', 'x %unknown% %db.none%'];
+        yield 'array within text' => ['x %db%', 'x %db%'];
+        yield 'percentage' => ['100% of 20%', '100% of 20%'];
+        yield 'other types' => [[1, true, null], [1, true, null]];
+        yield 'deep' => [['a' => ['b' => '%host%']], ['a' => ['b' => 'db']]];
+    }
+
+    #[DataProvider('values')]
+    public function testReplacesPlaceholders(mixed $config, mixed $expected): void
+    {
+        self::assertSame($expected, Params::apply($config, self::PARAMS));
+    }
+
+    public static function yaml(): iterable
+    {
+        yield 'value' => ['a: %host%', 'db'];
+        yield 'type' => ["a: %port% # default\n", 3306];
+        yield 'type of a string' => ['a: [%number%, %flag%, %list%, %none%]', [80, false, ['x', 'y'], null]];
+        yield 'quoted string' => ["a: ['%number%', \"%flag%\"]", ['80', 'false']];
+        yield 'string that is no YAML' => ['a: %password%', '@pass: [word'];
+        yield 'inline map' => ['a: {b: %host%, c: %debug%}', ['b' => 'db', 'c' => false]];
+        yield 'list' => ["a:\n  - %db.ports%", [[1, 2]]];
+        yield 'start of a text' => ['a: %host%/%db.user%', 'db/root'];
+        yield 'middle of a text' => ['a: php -S %host%', 'php -S db'];
+        yield 'item with spaces' => ['a: [run %host%, x]', ['run db', 'x']];
+        yield 'quoted text' => ["a: 'x: %host%, y'", 'x: db, y'];
+        yield 'text in double quotes' => ['a: "host %host%, port %port%"', 'host db, port 3306'];
+        yield 'block' => ["a: |\n  server: %host%\n  port %port%\n", "server: db\nport 3306\n"];
+        yield 'null within a text' => ['a: "x%nothing%"', 'x'];
+        yield 'unknown' => ['a: %unknown%', '%unknown%'];
+    }
+
+    #[DataProvider('yaml')]
+    public function testReplacesPlaceholdersOfYaml(string $yaml, mixed $expected): void
+    {
+        $params = self::PARAMS + ['number' => '80', 'flag' => 'false', 'list' => '[x, y]', 'none' => 'null', 'password' => '@pass: [word'];
+        self::assertSame(['a' => $expected], Params::parseYaml($yaml, $params));
+    }
+
+    public function testReplacesPlaceholdersInKeys(): void
+    {
+        self::assertSame(['db' => 1, 5 => 2], Params::parseYaml("%host%: 1\n5: 2", self::PARAMS));
+    }
+
+    #[RunInSeparateProcess]
+    public function testCombinesSources(): void
+    {
+        $env = $this->write('.env', "HOST=file\nUSER_NAME=davert\n");
+        self::assertSame(['HOST' => 'inline', 'USER_NAME' => 'davert'], Params::load([$env, ['HOST' => 'inline']]));
+        self::assertSame(['file', 'davert'], [$_ENV['HOST'], $_SERVER['USER_NAME']]);
+    }
+}
