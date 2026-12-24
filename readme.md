@@ -48,11 +48,19 @@ For unit testing you can stay on classic PHPUnit tests, as Codeception can run t
 composer require "codeception/codeception" --dev
 ```
 
+Codeception 6 requires PHP 8.4 and PHPUnit 12.5 or 13. Modules whose releases only accept Codeception 5 work as well, given an alias:
+
+```bash
+composer require "codeception/codeception:6.0.0 as 5.4.0" --dev
+```
+
+See the [changelog](CHANGELOG-6.x.md) when upgrading.
+
 ### Phar
 
 Download `codecept.phar` from the [latest release](https://github.com/Codeception/Codeception/releases/latest).
 Phars of older versions are attached to their [releases](https://github.com/Codeception/Codeception/releases).
-The phar requires PHP 8.2 or newer.
+The phar requires PHP 8.4 or newer.
 
 Copy it into your project.
 
@@ -80,7 +88,7 @@ See also [Installation](https://codeception.com/install) | **[QuickStart](https:
 
 ## Getting Started
 
-After you successfully installed Codeception, run this command:
+After you successfully installed Codeception, run this command, or `vendor/bin/codecept bootstrap` if you installed it with Composer:
 
 ```
 codecept bootstrap

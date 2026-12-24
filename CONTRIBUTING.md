@@ -1,34 +1,56 @@
 # How to contribute
 
-At Codeception we are glad to receive contributions and patches from the community. There are a few guidelines that we need contributors to follow so that we can have a chance of keeping on top of things.
+At Codeception we are glad to receive contributions and patches from the community. A few guidelines keep things manageable:
 
-1. [Fork](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo) the repository, clone your fork and add the main repository as `upstream` remote:
-   `git remote add upstream git@github.com:Codeception/Codeception.git`
-2. Before starting new work, update your local `main`: `git pull upstream main`
-3. Create a new branch based on `main` for each bug fix or feature
-4. Make your changes and add tests for them (see [Tests](#tests))
-5. Push the branch to your fork and open a pull request against `main`. Each pull request should contain a single change.
+1. [Fork](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo) the repository and create a branch based on `main` for each fix or feature.
+2. Make your changes, along with tests for them.
+3. Open a pull request against `main`. Each one should contain a single change.
 
-Bigger changes should have an issue, so they can be discussed before you spend time on them. If there already is one, leave a comment that you are working on it. Small changes and documentation fixes don't need an issue.
+Bigger changes should have an issue first, so they can be discussed before you spend time on them. If there already is one, leave a comment that you are working on it. Small changes and fixes of the documentation don't need an issue.
 
-## Coding Standards
-All contributions must follow [PSR-12](https://www.php-fig.org/psr/psr-12/) coding standard.
-Check it with `composer cs-prod` and `composer cs-tests` before sending a pull request.
+Bug reports with a failing test, or a repository that shows the failure, are the fastest to be fixed.
 
 ## Code
-**All pull requests should be sent to the `main` branch.**
+
+* `src/Codeception` is what projects, modules and extensions rely on: classes, methods and settings that are there have to stay.
+* `src/Codeception/Internal` is not covered by that and may change at any time.
+* `ext` are the extensions that come with the framework.
+
+The code follows [PSR-12](https://www.php-fig.org/psr/psr-12/). `composer cs` and `composer stan` check it, given that `phpcs` and `phpstan` are installed.
 
 ## Tests
 
-Check the [tests/README.md](tests/README.md) to learn how to run and write internal tests.
-We encourage you to write a test for a patch you are implementing. If this doesn't seem possible, such PRs are still valid and can be accepted.
+Released modules only accept Codeception 5, so Composer has to be told that this is compatible:
 
-We also encourage you to submit bug reports with a failing test or test environment (3rd party repo with Codeception installation) with demonstration of a failure. That makes it easier for us to find the cause and fix it.
+```bash
+COMPOSER_ROOT_VERSION=5.4.x-dev composer install
+```
+
+`composer test` runs them all:
+
+* `tests/Unit` are test cases of PHPUnit, for classes on their own. PHPUnit itself runs them, so that they tell what is wrong even if the framework doesn't start.
+* `tests/Cli` run `codecept` in a copy of the project in `tests/_data/project`, and look at what a person would see. Most features belong here.
+
+`php tools/coverage.php` measures what all processes of a command execute. It needs the extension pcov.
+
+### Modules and extensions
+
+`tools/ecosystem.php` takes clones of the repositories of [github.com/Codeception](https://github.com/Codeception) from `../codeception`, installs them with this version of the framework and runs their own tests:
+
+```bash
+docker compose -f tools/services.yml up -d --wait
+php tools/ecosystem.php install
+php tools/ecosystem.php run
+```
+
+Both commands accept names of targets, and `JOBS` sets how many run at once. `php tools/ecosystem.php list` shows all targets, and the repositories that are left out with the reason for each.
+
+* `retrocompatibility` runs the tests of Codeception 5. It needs Xdebug installed, but not enabled.
+* `untested-modules` checks the modules that have no tests of their own.
+* `codeception.github.com` compares the generated reference with the published one.
+
+The harness needs `rsync`, and PHP the extensions that the modules use: apcu, curl, intl, mbstring, memcached, mongodb, pdo_mysql, pdo_pgsql, pdo_sqlite, pdo_dblib, pdo_sqlsrv, soap, phalcon, imagick, and pcov for coverage. `mongosh`, the MongoDB database tools, Node.js and a browser installed by Playwright are required as well.
 
 ## Documentation
 
-### Guides
-If you want to contribute documentation to the guides you are asked to send your changes to the website repository: [codeception.github.com](https://github.com/Codeception/codeception.github.com/tree/master/docs)
-
-### Modules Documentation
-The documentation for each module is directly generated from the corresponding docblock which can be found in each module (src/Codeception/Module/*.php in corresponding codeception/module-NAME repository).
+The guides are in the repository of the website: [codeception.github.com](https://github.com/Codeception/codeception.github.com/tree/master/docs). The reference of commands, extensions, `Module`, `InitTemplate` and other classes is generated from the comments in this repository, so mind how they read there.
