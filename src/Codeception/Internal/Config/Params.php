@@ -16,7 +16,8 @@ final class Params
     /** @param list<string|array> $sources */
     public static function load(array $sources): array
     {
-        return array_merge(...array_map(ParamsLoader::load(...), $sources));
+        $params = array_merge(...array_map(ParamsLoader::load(...), $sources));
+        return self::apply($params, $params);
     }
 
     public static function parseYaml(string $yaml, array $params): mixed

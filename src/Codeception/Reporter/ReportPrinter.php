@@ -18,9 +18,9 @@ class ReportPrinter implements EventSubscriberInterface, ConsolePrinter
     private readonly Output $output;
 
     /** @param Output|array $output options are given if it's enabled as an extension */
-    public function __construct(protected array $options, Output|array $output = [])
+    public function __construct(array $options, Output|array $output = [])
     {
-        $this->output = $output instanceof Output ? $output : new Output($output);
+        $this->output = $output instanceof Output ? $output : new Output($output ?: $options);
     }
 
     public static function getSubscribedEvents(): array
@@ -38,7 +38,7 @@ class ReportPrinter implements EventSubscriberInterface, ConsolePrinter
 
     private function printTestResult(TestEvent $event, string $result, string $style): void
     {
-        $this->output->line(mb_str_pad(Descriptor::getTestAsString($event->getTest()), 75, '.') . $result, $style);
+        $this->output->line(mb_str_pad(mb_strimwidth(Descriptor::getTestAsString($event->getTest()), 0, 70), 75, '.') . $result, $style);
     }
 
     public function testSuccess(TestEvent $event): void
@@ -74,8 +74,8 @@ class ReportPrinter implements EventSubscriberInterface, ConsolePrinter
     public function afterResult(PrintResultEvent $event): void
     {
         $result = $event->getResult();
-        $counts = array_filter(['Successful' => $result->successfulCount(), 'Failed' => $result->defects(), 'Incomplete' => $result->incompleteCount(), 'Skipped' => $result->skippedCount(), 'Useless' => $result->uselessCount()])
-            ?: ['Successful' => 0];
+        $counts = ['Successful' => $result->successfulCount()]
+            + array_filter(['Failed' => count($result->failedTests()), 'Incomplete' => $result->incompleteCount(), 'Skipped' => $result->skippedCount(), 'Useless' => $result->uselessCount()]);
         $this->output->line("\nCodeception Results\n" . implode('. ', array_map(static fn(string $kind, int $count) => "$kind: $count", array_keys($counts), $counts)) . '.');
     }
 }

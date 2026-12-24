@@ -8,7 +8,7 @@ parameters:
     ignoreErrors:
         # packages that aren't required, and versions of the libraries of PHPUnit other than the installed one
         - '#Doctrine\\ORM\\EntityManagerInterface#'
-        - '#unknown class Dotenv\\Repository\\RepositoryBuilder#'
+        - '#[cC]lass Dotenv\\#'
         - '#Symfony\\Component\\ErrorHandler\\ErrorHandler#'
         - '#unknown class Symfony\\Bridge\\PhpUnit\\DeprecationErrorHandler#'
         - '#Facebook\\WebDriver\\WebDriverBy not found#'
@@ -17,8 +17,6 @@ parameters:
         - '#SebastianBergmann\\CodeCoverage\\(Report\\PHP|Test\\TestStatus\\TestStatus|Test\\TestStatus)#'
         # each generator has parameters of its own
         - '#undefined method Codeception\\Internal\\Generator::generate\(\)#'
-        # earlier versions of symfony/console
-        - '#undefined method Codeception\\Application::add\(\)#'
         # subclasses keep the constructor
         -
             identifier: new.static

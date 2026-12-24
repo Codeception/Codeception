@@ -14,13 +14,11 @@ class Suite
     /** @var array<string, Module> */
     private array $modules = [];
 
-    private string $name = '';
-
     private string $baseName = '';
 
     private bool $backupsGlobals = false;
 
-    public function __construct(protected EventDispatcherInterface $dispatcher)
+    public function __construct(protected EventDispatcherInterface $dispatcher, private string $name = '')
     {
     }
 

@@ -10,6 +10,7 @@ use Codeception\Events;
 use Codeception\Extension;
 use Codeception\Internal\TestOrder;
 use Codeception\Test\Descriptor;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 
 /**
  * Saves failed tests into `tests/_output/failed` in order to rerun failed tests.
@@ -49,9 +50,9 @@ class RunFailed extends Extension
     {
         $file = $this->file();
         $tests = is_file($file) && is_readable($file) ? file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [];
-        $existing = array_filter($tests, static fn(string $test) => file_exists(codecept_absolute_path(preg_replace('~(\.(?:php|feature)):.*$~s', '$1', $test))));
+        $existing = array_filter($tests, static fn(string $test) => file_exists(codecept_absolute_path(preg_replace('~(?<!^[A-Za-z]):.*$~s', '', $test))));
         foreach (array_diff($tests, $existing) as $deleted) {
-            $this->writeln("[RunFailed] Removed deleted test from failed group: $deleted");
+            $this->writeln(OutputFormatter::escape("[RunFailed] Removed deleted test from failed group: $deleted"));
         }
         $existing === $tests || $this->save($existing);
         $this->_reconfigure(['groups' => [$this->config['fail-group'] => codecept_relative_path($file)]]);
@@ -63,10 +64,10 @@ class RunFailed extends Extension
             return;
         }
         $names = [];
-        foreach ($event->getResult()->failed() as $failure) {
-            $names[] = Descriptor::getTestFullName($failure->getTest());
+        foreach ($event->getResult()->failedTests() as $test) {
+            $names[] = Descriptor::getTestFullName($test);
             // without the tests it depends on it would be skipped
-            array_push($names, ...$this->dependencies(Descriptor::getTestSignature($failure->getTest())));
+            array_push($names, ...$this->dependencies(Descriptor::getTestSignature($test)));
         }
         $this->save($names);
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codeception\Template;
 
 use Codeception\Configuration;
+use Codeception\Extension\RunFailed;
 use Codeception\InitTemplate;
 use Symfony\Component\Yaml\Yaml;
 
@@ -45,7 +46,7 @@ class Bootstrap extends InitTemplate
             'support_namespace' => $this->supportNamespace,
             'paths' => ['tests' => 'tests', 'output' => $this->outputDir, 'data' => $this->dataDir, 'support' => $this->supportDir, 'envs' => $this->envsDir],
             'actor_suffix' => $this->actorSuffix,
-            'extensions' => ['enabled' => ['Codeception\Extension\RunFailed']],
+            'extensions' => ['enabled' => [RunFailed::class]],
         ]), 4));
         $this->sayInfo('Created codeception.yml');
         Configuration::config(getcwd());
@@ -87,7 +88,7 @@ class Bootstrap extends InitTemplate
     protected function createAcceptanceSuite(string $actor = 'Acceptance'): void
     {
         $this->createSuite('Acceptance', $actor, <<<YAML
-            # The application is used the way a visitor does. PHP requests the pages; use WebDriver for a real browser.
+            # Uses the application the way a visitor does. PHP requests the pages; use WebDriver for a real browser.
             actor: $actor$this->actorSuffix
             modules:
                 enabled:

@@ -24,7 +24,7 @@ class TestCaseWrapper extends Test
         $this->metadata->setName($testCase->name());
         $this->metadata->setFilename((string) new \ReflectionClass($testCase)->getFileName());
         $this->metadata->setParams($params ?? Attributes::ofMethod($testCase::class, $testCase->name()));
-        $this->metadata->setFeature(Cest::humanize(preg_replace('~^test_?~', '', $testCase->name())));
+        $this->metadata->setFeature(Descriptor::getTestCaseNameAsString($testCase->name()));
         if ($testCase->dataName() !== '' || $testCase->usesDataProvider()) {
             $this->metadata->setIndex($testCase->dataName());
         }
@@ -33,6 +33,14 @@ class TestCaseWrapper extends Test
     public function getTestCase(): TestCase
     {
         return $this->testCase;
+    }
+
+    public function prepare(): void
+    {
+        $this->testCase instanceof Unit && $this->metadata->getService('di')->set($this->testCase->getScenario());
+        foreach ($this->metadata->getParam('prepare') ?? [] as $method) {
+            $this->metadata->getService('di')->injectDependencies($this->testCase, $method);
+        }
     }
 
     public function test(): void
@@ -44,9 +52,8 @@ class TestCaseWrapper extends Test
             if (array_key_exists($name, self::$results)) {
                 $result = self::$results[$name];
                 $input[$name] = match (true) {
-                    !is_object($result) => $result,
                     (bool) preg_match('~^clone\s~', $dependency) => self::deepClone($result),
-                    (bool) preg_match('~^shallow\s?clone\s~i', $dependency) => clone $result,
+                    is_object($result) && preg_match('~^shallow\s?clone\s~i', $dependency) => clone $result,
                     default => $result,
                 };
             }
@@ -99,9 +106,9 @@ class TestCaseWrapper extends Test
         return array_map(fn(string $name) => self::dependencyName($name, $this->testCase::class), $this->metadata->getDependencies());
     }
 
-    private static function deepClone(object $result): object
+    private static function deepClone(mixed $result): mixed
     {
-        // earlier releases of PHPUnit 12.5 and 13 require this library
+        // PHPUnit required myclabs/deep-copy until it got a cloner of its own
         return class_exists(\PHPUnit\Util\DeepCloner::class) ? \PHPUnit\Util\DeepCloner::clone($result) : new \DeepCopy\DeepCopy()->copy($result);
     }
 
@@ -128,6 +135,6 @@ class TestCaseWrapper extends Test
 
     public function toString(): string
     {
-        return ReflectionHelper::getClassShortName($this->testCase) . ': ' . ucfirst($this->metadata->getFeature()) . Descriptor::exampleSuffix($this->metadata);
+        return ReflectionHelper::getClassShortName($this->testCase) . ': ' . $this->metadata->getFeature() . Descriptor::exampleSuffix($this->metadata);
     }
 }

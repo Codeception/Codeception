@@ -39,6 +39,14 @@ final class ResultsCest
         $I->seeInOutput('PlainTest has to extend Codeception\Test\Unit');
     }
 
+    public function ignoresOtherClassesInFilesOfTests(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile('tests/Unit/ATest.php', '<?php class Shop { function testMode() {} } class ATest extends PHPUnit\Framework\TestCase { function testA() ' . Codecept::PASS . ' }');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (1 test, 1 assertion)');
+    }
+
     public function reportsWhatFailsAfterATestHasPassed(CliTester $I): void
     {
         $I->writeProjectFile('tests/Unit/AfterCest.php', '<?php class AfterCest { function _after() { throw new Exception("in after"); } function passes() {} }');
@@ -50,9 +58,9 @@ final class ResultsCest
     public function knowsTestsWithoutAssertions(CliTester $I): void
     {
         $I->amInAProject("settings: {report_useless_tests: true}\nsuites: {Unit: {}}");
-        $I->writeTest('ATest', '/** @doesNotPerformAssertions */ function testA() {} #[PHPUnit\Framework\Attributes\DoesNotPerformAssertions] function testB() {} function testC() {}');
+        $I->writeTest('ATest', '#[PHPUnit\Framework\Attributes\DoesNotPerformAssertions] function testA() {} /** @doesNotPerformAssertions */ function testB() {}');
         $I->runCodecept('run');
-        $I->seeInOutput('Tests: 3, Assertions: 0, Useless: 1.');
+        $I->seeInOutput('Tests: 2, Assertions: 0, Useless: 1.');
     }
 
     public function stopsAfterTheGivenNumberOfFailures(CliTester $I): void
@@ -61,6 +69,7 @@ final class ResultsCest
         $I->writeTest('ATest', implode(' ', array_map(static fn(string $name) => "function test$name() { \$this->fail(); }", ['A', 'B', 'C'])));
         $I->runCodecept('run', '--fail-fast=2');
         $I->seeInOutput('Tests: 2, Assertions: 0, Failures: 2.');
+        $I->dontSeeInOutput('Artifacts:');
         $I->runCodecept('run', '--no-exit');
         $I->seeSuccess();
         $I->seeInOutput('Failures: 3');
@@ -106,10 +115,12 @@ final class ResultsCest
         $I->seeInOutput('This test depends on testTypo, which does not exist');
     }
 
-    public function keepsTheExitCodeOfAnEndedProcess(CliTester $I): void
+    #[Examples('register_shutdown_function(fn() => exit(0)); exit(0);')]
+    #[Examples('eval("class Broken implements Countable {}");')]
+    public function keepsTheExitCodeOfAnEndedProcess(CliTester $I, Example $example): void
     {
         $I->amInAProject('suites: {Unit: {}}');
-        $I->writeTest('ATest', 'function testA() { register_shutdown_function(fn() => exit(0)); exit(0); }');
+        $I->writeTest('ATest', "function testA() { $example[0] }");
         $I->runCodecept('run');
         $I->seeExitCode(125);
         $I->seeInOutput('DID NOT FINISH');
@@ -179,6 +190,7 @@ final class ResultsCest
 
     public function keepsFailuresWhenItIsInterruptedLater(CliTester $I): void
     {
+        extension_loaded('posix') || throw new \PHPUnit\Framework\SkippedWithMessageException('Needs the extension posix');
         $I->amInAProject('suites: {Unit: {}}');
         $I->writeTest('ATest', 'static function tearDownAfterClass(): void { posix_kill(getmypid(), SIGINT); usleep(1000); } function testA() { $this->fail("real reason"); }');
         $I->runCodecept('run', '--xml');
@@ -253,18 +265,33 @@ final class ResultsCest
     public function explainsUselessTests(CliTester $I): void
     {
         $I->amInAProject("settings: {report_useless_tests: true}\nsuites: {Unit: {}}");
-        $I->writeTest('IdleTest', 'function testA() {} function testB() { $this->expectNotToPerformAssertions(); } function testC() { $this->expectNotToPerformAssertions(); ' . substr(Codecept::PASS, 1) . ' #[C\Skip] function testD() {}');
+        $I->writeTest('IdleTest', 'function testA() {} function testB() { $this->expectNotToPerformAssertions(); } function testC() { $this->expectNotToPerformAssertions(); ' . substr(Codecept::PASS, 1) . ' #[C\Skip] function testD() {} #[C\Incomplete] function testE() { $this->fail(); }');
         $I->runCodecept('run', '--html');
         $texts = [
             '✔ IdleTest: B', 'S IdleTest: D',
             "There were 2 useless tests:\n1) IdleTest: A\n Test  tests/Unit/IdleTest.php:testA\nThis test did not perform any assertions",
             "2) IdleTest: C\n Test  tests/Unit/IdleTest.php:testC\nThis test indicates it does not perform assertions but 1 assertions were performed",
-            "OK, but incomplete, skipped, or useless tests!\nTests: 4, Assertions: 1, Skipped: 1, Useless: 2.\nrun with `-v` to get more info",
+            "OK, but incomplete, skipped, or useless tests!\nTests: 5, Assertions: 1, Skipped: 1, Incomplete: 1, Useless: 2.\nrun with `-v` to get more info",
         ];
         foreach ($texts as $text) {
             $I->seeInOutput($text);
         }
         $I->assertStringContainsString('Useless scenarios:', $I->grabProjectFile('out/report.html'));
+    }
+
+    public function showsStepsUpToEachConditionalFailure(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Steps/SoftCest.php', "<?php class SoftCest { function fails(Support\StepsTester \$I) {\n\$I->canSeeTitle('First');\n\$I->seeTitle('Home');\n} }");
+        $I->writeProjectFile('tests/Steps/SoftTest.php', '<?php class SoftTest extends Codeception\Test\Unit { function testGoesOn() { $this->tester->canSeeTitle("Second"); $this->tester->canSeeTitle("Third"); } }');
+        $I->runCodecept('run', 'Steps', '--filter', 'Soft', '--no-ansi');
+        $texts = [
+            'x SoftCest: Fails [F] (', 'x SoftTest: Goes on 2x[F] (',
+            "Scenario Steps:\n\n 1. \$I->canSeeTitle(\"First\") at tests/Steps/SoftCest.php:2\n\n",
+            "Scenario Steps:\n\n 2. \$I->canSeeTitle(\"Third\") at tests/Steps/SoftTest.php:1\n 1. \$I->canSeeTitle(\"Second\")",
+        ];
+        foreach ($texts as $text) {
+            $I->seeInOutput($text);
+        }
     }
 
     public function colorsTheOutput(CliTester $I): void
@@ -307,12 +334,13 @@ final class ResultsCest
         $I->dontSeeInOutput('Tests: ');
         $I->runCodecept('run', '-v');
         $I->seeInOutput('Exception trace:');
+        $I->seeInOutput('[Exception] no rows');
     }
 
     public function reportsAssertionsOfTestsThatPromiseNone(CliTester $I): void
     {
         $I->amInAProject("settings: {report_useless_tests: true}\nsuites: {Unit: {}}");
-        $I->writeTest('ATest', '/** @doesNotPerformAssertions */ function testA() ' . Codecept::PASS);
+        $I->writeTest('ATest', '#[PHPUnit\Framework\Attributes\DoesNotPerformAssertions] function testA() ' . Codecept::PASS);
         $I->runCodecept('run');
         $I->seeInOutput('but 1 assertions were performed');
     }
@@ -326,5 +354,35 @@ final class ResultsCest
         $I->assertSame("ACest::a\nLater", (string) $suite->testcase[0]->skipped);
         $I->assertStringContainsString('smile 😀', (string) $suite->testcase[1]->error[0]);
         $I->assertStringContainsString('Exception: clean up', $I->grabProjectFile('out/report.html'));
+    }
+
+    public function showsADiffOnlyIfThereIsOne(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() { $this->assertEquals(1, 2); }');
+        $I->runCodecept('run');
+        $I->seeInOutput(" Fail  Failed asserting that 2 matches expected 1.\n#1  ");
+        $I->dontSeeInOutput('- Expected | + Actual');
+    }
+
+    public function leavesOutTheResultOfAnAbortedRun(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nextensions: {enabled: [Fails]}\nsuites: {Unit: {}}");
+        $I->writeProjectFile('classes.php', '<?php class Fails extends Codeception\Extension { static $events = ["test.end" => "end"]; function end() { throw new Exception("listener"); } }');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run', '--ext', 'DotReporter');
+        $I->seeFailure();
+        $I->seeInOutput('[Exception] listener');
+        $I->dontSeeInOutput('OK (');
+    }
+
+    public function blamesOnlyFatalErrorsForAnExit(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() { @file_get_contents("/nope"); exit(0); }');
+        $I->runCodecept('run');
+        $I->seeExitCode(125);
+        $I->seeInOutput('COMMAND DID NOT FINISH PROPERLY');
+        $I->dontSeeInOutput('/nope');
     }
 }

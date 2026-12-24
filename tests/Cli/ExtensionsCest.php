@@ -20,7 +20,7 @@ final class ExtensionsCest
     {
         $I->runCodecept('run', 'Unit', '--ext', 'DotReporter');
         $I->seeFailure();
-        $I->seeInOutput("\nFESSI.....\n");
+        $I->assertMatchesRegularExpression('~\nFESSI\.{5}\n.*\nTime: \d\d:\d\d\.\d{3}, Memory: \d+\.\d+ MB\n~s', $I->grabOutput());
         $I->dontSeeInOutput('BrokenCest: Passes');
         $I->seeInOutput('[LogicException] Broken');
     }
@@ -70,8 +70,9 @@ final class ExtensionsCest
     public function runsAnyKindOfProcess(CliTester $I): void
     {
         $server = PHP_BINARY . " -S 127.0.0.1:{$I->grabPort()}";
-        $I->writeProjectFile('codeception.yml', <<<YAML
-            support_namespace: Support
+        $configuration = $I->grabProjectFile('codeception.yml');
+        $I->writeProjectFile('codeception.yml', $configuration . <<<YAML
+
             extensions:
                 enabled:
                     - Codeception\Extension\RunProcess:
@@ -81,17 +82,19 @@ final class ExtensionsCest
                         3: ~
                         sleep: 0.5
             YAML);
-        $I->runCodecept('run', 'Unit,Steps', 'CalculatorTest', '-vv');
-        $I->seeInOutput('[RunProcess] Starting cd src');
-        $I->seeInOutput('[RunProcess] Stopping cd src');
+        $I->runCodecept('run', 'Unit,Steps', '--filter', 'CalculatorTest|triesAndRetries', '-vv');
+        $I->seeSuccess();
+        foreach (['[RunProcess] Starting cd src', '[RunProcess] Stopping cd src'] as $text) {
+            $I->assertSame(2, substr_count($I->grabOutput(), $text), 'once for each suite');
+        }
         $I->dontSeeInOutput('Stopping true');
         $I->assertSame("value\n", $I->grabProjectFile('env.txt'));
         $I->assertFalse(@fsockopen('127.0.0.1', $I->grabPort()), 'The server should be stopped');
 
-        $I->writeProjectFile('codeception.yml', "support_namespace: Support\nextensions: {enabled: [{Codeception\\Extension\\RunProcess: {0: exit 4, sleep: 0.1}}]}");
+        $I->writeProjectFile('codeception.yml', "$configuration\nextensions: {enabled: [{Codeception\\Extension\\RunProcess: {0: echo why; exit 4, sleep: 0.1}}]}");
         $I->runCodecept('run', 'Unit', 'CalculatorTest');
-        $I->seeFailure();
-        $I->seeInOutput('Process terminated: exit 4');
+        $I->seeSuccess();
+        $I->seeInOutput("Process terminated: echo why; exit 4\n  why\n");
         $I->dontSeeInOutput('Development Server');
     }
 
@@ -100,9 +103,9 @@ final class ExtensionsCest
         $I->runCodecept('run', 'Unit', 'BrokenCest', '--ext', 'Logger');
         $log = $I->grabProjectFile('tests/_output/Unit-' . date('Y-m-d') . '.log');
         $I->assertStringContainsString('I assert same 4,3', $log);
-        $I->assertStringContainsString('Broken', $log);
+        $I->assertStringContainsString('ALERT: Broken', $log);
         $I->assertMatchesRegularExpression('~:dependsOnFailure\.INFO: # Skipped #~', $log);
-        $I->assertStringContainsString('Unit', $I->grabProjectFile('tests/_output/codeception-' . date('Y-m-d') . '.log'));
+        $I->assertStringContainsString('Suite Unit started', $I->grabProjectFile('tests/_output/codeception-' . date('Y-m-d') . '.log'));
     }
 
     public function recordsFailedTests(CliTester $I): void
@@ -128,11 +131,11 @@ final class ExtensionsCest
 
     public function forgetsFailedTestsThatWereDeleted(CliTester $I): void
     {
-        $I->writeProjectFile('tests/_output/failed', "tests/Unit/GoneCest.php:test\ntests/Unit/CalculatorTest.php:adds");
+        $I->writeProjectFile('tests/_output/failed', "tests/Unit/GoneCest.php:<fg=nope>\ntests/Unit/CalculatorTest.php:adds");
         $I->runCodecept('run', 'Unit', '-g', 'failed', '-e', 'RunFailed');
         $I->seeSuccess();
         $I->seeInOutput('OK (3 tests');
-        $I->seeInOutput('[RunFailed] Removed deleted test from failed group: tests/Unit/GoneCest.php:test');
+        $I->seeInOutput('[RunFailed] Removed deleted test from failed group: tests/Unit/GoneCest.php:<fg=nope>');
     }
 
     public function namesTheGroupOfFailedTests(CliTester $I): void
@@ -154,7 +157,7 @@ final class ExtensionsCest
                 #[Examples('a/b'), Examples('a b')] public function shows(StepsTester $I, Codeception\Example $e) { $I->seeTitle('Home'); }
                 /** @skipRecording OPENS */ public function hides(StepsTester $I, Support\Sample $page) { $page->opens($I); $I->seeTitle('Home'); }
                 #[Codeception\Attribute\DataProvider('rows')] public function many(StepsTester $I) { $I->seeTitle('Home'); }
-                protected function rows() { return ['a_b' => [1], 'a b' => [1], 'a/b' => [1]]; }
+                protected function rows() { return ['a_b' => [1], 'a b' => [1], 'a/b' => [1], str_repeat('long ', 100) => [1]]; }
                 public function breaks() { throw new Exception('early'); }
             }
             PHP);
@@ -166,6 +169,7 @@ final class ExtensionsCest
             $I->assertStringContainsString($text, $index);
         }
         $I->assertCount(3, $I->grabProjectFiles('tests/_output/record_*_ManyCest.php_many_a_b*/index.html'));
+        $I->assertCount(1, $I->grabProjectFiles('tests/_output/record_*_ManyCest.php_many_long_*/index.html'));
         $page = static function (string $test) use ($I, $index): string {
             preg_match("~href=\"(record_\w+_ManyCest\.php_$test/index\.html)\"~", $index, $match);
             return $I->grabProjectFile("tests/_output/$match[1]");
@@ -180,11 +184,16 @@ final class ExtensionsCest
     {
         $I->writeProjectFile('tests/Unit/KindsCest.php', '<?php class KindsCest { function a() {} function b() { throw new Exception(); } function c() { PHPUnit\Framework\Assert::fail(); } #[Codeception\Attribute\Skip] function d() {} #[Codeception\Attribute\Incomplete] function e() {} }');
         $I->runCodecept('run', 'Unit', 'KindsCest', '--ext', 'DotReporter', '-o', 'settings: report_useless_tests: true');
-        $I->seeInOutput('REFSI');
+        $I->seeInOutput('UEFSI');
         $I->runCodecept('run', 'Unit', 'KindsCest', '--ext', 'SimpleReporter', '-o', 'settings: report_useless_tests: true');
         foreach (['[U] KindsCest:a', '[E] KindsCest:b', '[-] KindsCest:c', '[S] KindsCest:d', '[I] KindsCest:e'] as $text) {
             $I->seeInOutput($text);
         }
+        $I->writeProjectFile('tests/Unit/tags.feature', "Feature: Tags\n Scenario: shows <fg=nope>\n");
+        $I->runCodecept('run', 'Unit', 'tags.feature', '--ext', 'SimpleReporter');
+        $I->seeInOutput('tags:shows <fg=nope>');
+        $I->runCodecept('run', 'Unit', 'KindsCest', '--ext', 'Logger', '-o', 'settings: report_useless_tests: true');
+        $I->assertStringContainsString('# Useless # This test did not perform any assertions', $I->grabProjectFile('tests/_output/Unit-' . date('Y-m-d') . '.log'));
     }
 
     public function tellsWhyTheRecorderCannotWork(CliTester $I): void
@@ -215,9 +224,19 @@ final class ExtensionsCest
         $I->writeProjectFile('tests/both.php', '<?php require_once __DIR__ . "/../src/Calculator.php"; require_once __DIR__ . "/extension.php";');
         $I->runCodecept('run', 'Unit', 'CalculatorTest');
         $I->seeSuccess();
-        foreach (['x tests/ tests/_data/ tests/_output/', 'Support Asserts Unit Codeception\Module\Asserts', 'passed: ', '[group]'] as $text) {
+        foreach (['x tests/ tests/_data/ tests/_output/', 'Support Asserts Unit Codeception\Module\Asserts', 'passed: 3', 'step of adds', '[group]'] as $text) {
             $I->seeInOutput($text);
         }
+    }
+
+    private function seeEndedChild(CliTester $I): void
+    {
+        extension_loaded('posix') || throw new \PHPUnit\Framework\SkippedWithMessageException('Needs the extension posix');
+        $pid = (int) $I->grabProjectFile('pid');
+        for ($start = microtime(true); posix_kill($pid, 0) && microtime(true) - $start < 5;) {
+            usleep(10_000);
+        }
+        $I->assertFalse(posix_kill($pid, 0));
     }
 
     public function endsWholeCommandsWithoutPkill(CliTester $I): void
@@ -228,11 +247,7 @@ final class ExtensionsCest
         $I->writeTest('ATest', 'function testA() { $this->assertTrue(true); }');
         $I->runCodecept('run');
         $I->seeSuccess();
-        $pid = (int) $I->grabProjectFile('pid');
-        for ($start = microtime(true); posix_kill($pid, 0) && microtime(true) - $start < 5;) {
-            usleep(10_000);
-        }
-        $I->assertFalse(posix_kill($pid, 0));
+        $this->seeEndedChild($I);
     }
 
     public function measuresTheTimeWithTheSampleReporter(CliTester $I): void
@@ -320,13 +335,35 @@ final class ExtensionsCest
         $recorder = '{Codeception\Extension\Recorder: {module: \Camera, delete_successful: false, delete_orphaned: true}}';
         $suites = array_map(static fn(string $name) => "$name: {actor: UnitTester, modules: {enabled: [\\Camera]}, extensions: {enabled: [$recorder]}}", ['One', 'Two']);
         $I->amInAProject("bootstrap: ../classes.php\nsuites: {" . implode(', ', $suites) . '}');
-        $I->writeProjectFile('classes.php', '<?php class Camera extends Codeception\Module implements Codeception\Lib\Interfaces\ScreenshotSaver { function _saveScreenshot($file) { str_contains($file, "Two") ? throw new Exception("no display") : file_put_contents($file, "png"); } function seeIt() {} }');
+        $I->writeProjectFile('classes.php', '<?php class Camera extends Codeception\Module implements Codeception\Lib\Interfaces\ScreenshotSaver { function _saveScreenshot($file) { str_contains($file, "Two") ? throw new Exception("no <fg=nope>display</>") : file_put_contents($file, "png"); } function seeIt() {} }');
         foreach (['One', 'Two'] as $suite) {
             $I->writeProjectFile("tests/$suite/{$suite}Cest.php", "<?php class {$suite}Cest { function test(UnitTester \$I) { \$I->seeIt(); } }");
         }
         $I->runCodecept('run');
-        $I->seeInOutput('(no display)');
+        $I->seeInOutput('(no <fg=nope>display</>)');
         $I->assertCount(2, $I->grabProjectFiles('out/record_*'));
         $I->assertMatchesRegularExpression('~OneCest.*TwoCest~s', $I->grabProjectFile('out/records.html'));
+    }
+
+    public function letsReportersOfVersion5PrintInEachSuite(CliTester $I): void
+    {
+        $reporter = '{extensions: {enabled: [Prints]}}';
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {One: $reporter, Two: $reporter}");
+        $I->writeProjectFile('classes.php', '<?php class Prints extends Codeception\Extension { static $events = ["suite.after" => "after"]; function _initialize(): void { $this->_reconfigure(["settings" => ["silent" => true]]); } function after($e) { $this->writeln("done {$e->getSuite()->getName()}"); } }');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS, 'One');
+        $I->writeTest('BTest', 'function testB() ' . Codecept::PASS, 'Two');
+        $I->runCodecept('run');
+        $I->seeInOutput('done One');
+        $I->seeInOutput('done Two');
+    }
+
+    public function stopsProcessesAfterAFatalError(CliTester $I): void
+    {
+        $I->amInAProject("suites: {Unit: {extensions: {enabled: [{Codeception\\Extension\\RunProcess: {0: php child.php, sleep: 0.5}}]}}}");
+        $I->writeProjectFile('child.php', '<?php file_put_contents("pid", getmypid()); sleep(20);');
+        $I->writeTest('ATest', 'function testA() { eval("class Broken implements Countable {}"); }');
+        $I->runCodecept('run');
+        $I->seeExitCode(125);
+        $this->seeEndedChild($I);
     }
 }

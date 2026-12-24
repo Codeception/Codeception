@@ -16,7 +16,7 @@ class ErrorHandler implements EventSubscriberInterface
 {
     private bool $throwDeprecations = false;
 
-    private int $level = E_ALL;
+    private int $level = E_ALL & ~E_DEPRECATED;
 
     private ?int $previousLevel = null;
 

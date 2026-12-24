@@ -4,24 +4,26 @@ declare(strict_types=1);
 
 namespace Codeception\Test;
 
+use Behat\Gherkin\Node\ArgumentInterface;
 use Behat\Gherkin\Node\FeatureNode;
 use Behat\Gherkin\Node\PyStringNode;
-use Behat\Gherkin\Node\ScenarioInterface;
+use Behat\Gherkin\Node\ScenarioNode;
 use Behat\Gherkin\Node\StepNode;
 use Behat\Gherkin\Node\TableNode;
 use Codeception\Scenario;
 use Codeception\Step\Comment;
 use Codeception\Step\Meta;
+use Codeception\Util\ReflectionHelper;
 
 class Gherkin extends ScenarioTest
 {
-    /** @var array<int, array<string, array{class-string, string, list<string>}>> */
+    /** @var array<int, array<string, array{class-string, string, list<string|PyStringNode>}>> */
     private array $matches = [];
 
     /** @param array<string, array{class-string, string}> $steps */
     public function __construct(
         private readonly FeatureNode $featureNode,
-        private readonly ScenarioInterface $scenarioNode,
+        private readonly ScenarioNode $scenarioNode,
         private readonly array $steps = [],
         ?int $index = null,
     ) {
@@ -36,16 +38,18 @@ class Gherkin extends ScenarioTest
     public function preload(): void
     {
         $problems = [];
+        $hint = '';
         foreach ($this->stepNodes() as $step) {
             $matches = $this->match($step);
             if (!$matches) {
                 $problems[] = 'Step definition for `' . self::textOf($step) . '` not found in contexts';
+                $hint = "\nRun gherkin:snippets to define missing steps";
             } elseif (count($matches) > 1) {
                 $problems[] = "Ambiguous step: `{$step->getText()}` matches multiple definitions:\n"
                     . implode("\n", array_map(static fn(string $regex, array $match) => "- $regex ($match[0]:$match[1])", array_keys($matches), $matches));
             }
         }
-        $problems && $this->getMetadata()->setIncomplete(implode("\n", array_unique($problems)));
+        $problems && $this->getMetadata()->setIncomplete(implode("\n", array_unique($problems)) . $hint);
     }
 
     public function test(): void
@@ -61,7 +65,7 @@ class Gherkin extends ScenarioTest
                         $arguments[] = $argument;
                     }
                 }
-                new \ReflectionMethod($class, $method)->invokeArgs($di->instantiate($class), $arguments);
+                ReflectionHelper::invokePrivateMethod($di->instantiate($class), $method, $arguments, $class);
             }
         }
     }
@@ -86,7 +90,7 @@ class Gherkin extends ScenarioTest
 
     private static function argumentsAsText(StepNode $step): string
     {
-        return implode('', array_map(static fn($argument) => "\n   " . str_replace("\n", "\n   ", $argument instanceof PyStringNode ? "\"\"\"\n$argument\n\"\"\"" : (string) $argument), $step->getArguments()));
+        return implode('', array_map(static fn(ArgumentInterface $argument) => "\n   " . str_replace("\n", "\n   ", $argument instanceof PyStringNode ? "\"\"\"\n$argument\n\"\"\"" : (string) $argument), $step->getArguments()));
     }
 
     /** @return StepNode[] */
@@ -103,17 +107,17 @@ class Gherkin extends ScenarioTest
 
     public static function textOf(StepNode $step): string
     {
-        return $step->getText() . str_repeat(' ""', count(array_filter($step->getArguments(), static fn($argument) => $argument instanceof PyStringNode)));
+        return $step->getText() . str_repeat(' ""', count(array_filter($step->getArguments(), static fn(ArgumentInterface $argument) => $argument instanceof PyStringNode)));
     }
 
-    /** @return array<string, array{class-string, string, list<string>}> */
+    /** @return array<string, array{class-string, string, list<string|PyStringNode>}> */
     private function match(StepNode $step): array
     {
         if (isset($this->matches[$id = spl_object_id($step)])) {
             return $this->matches[$id];
         }
         $matches = [];
-        $strings = array_values(array_filter($step->getArguments(), static fn($argument) => $argument instanceof PyStringNode));
+        $strings = array_values(array_filter($step->getArguments(), static fn(ArgumentInterface $argument) => $argument instanceof PyStringNode));
         $text = self::textOf($step);
         foreach ($this->steps as $regex => [$class, $method]) {
             if (preg_match($regex, $text, $arguments)) {
@@ -160,7 +164,7 @@ class Gherkin extends ScenarioTest
         return $this->featureNode;
     }
 
-    public function getScenarioNode(): ScenarioInterface
+    public function getScenarioNode(): ScenarioNode
     {
         return $this->scenarioNode;
     }

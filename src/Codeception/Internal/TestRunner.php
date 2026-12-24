@@ -8,6 +8,7 @@ use Codeception\Event\FailEvent;
 use Codeception\Event\TestEvent;
 use Codeception\Events;
 use Codeception\Exception\InvalidTestException;
+use Codeception\Exception\UselessTestException;
 use Codeception\ResultAggregator;
 use Codeception\Test\Cest;
 use Codeception\Test\Descriptor;
@@ -41,11 +42,10 @@ final readonly class TestRunner
             if ($failure ??= $this->unmetDependency($test)) {
                 throw $failure;
             }
-            $this->failIfBlocked($test);
+            self::failIfBlocked($test);
             $isStarted = true;
-            $this->fireForGroups(Events::TEST_BEFORE, new TestEvent($test));
-            $this->dispatcher->dispatch(new TestEvent($test), Events::TEST_BEFORE);
-            $this->failIfBlocked($test);
+            $this->fire(Events::TEST_BEFORE, new TestEvent($test));
+            self::failIfBlocked($test);
             Assert::resetCount();
             DeprecationCollector::collector()->testPrepared();
             $start = hrtime(true);
@@ -68,16 +68,17 @@ final readonly class TestRunner
         }
         $status = $this->status($test, $fails, $assertions);
         if ($status === Status::Useless) {
-            $fails[] = new UselessTest($assertions === 0 ? 'This test did not perform any assertions' : "This test indicates it does not perform assertions but $assertions assertions were performed");
+            $fails[] = new UselessTestException($assertions === 0 ? 'This test did not perform any assertions' : "This test indicates it does not perform assertions but $assertions assertions were performed");
         }
         $fail = array_find(array_reverse($fails), static fn(\Throwable $fail) => Status::of($fail) === $status);
         $fails = [...$fails, ...$test instanceof Cest ? $test->hookFailures : []];
         $problem = null;
         try {
-            $this->report($test, $fail, $time);
+            $fail
+                ? $this->fire(Status::of($fail)->event(), new FailEvent($test, $fail, $time))
+                : $this->fire(Events::TEST_SUCCESS, new TestEvent($test, $time));
             if ($isStarted) {
-                $this->fireForGroups(Events::TEST_AFTER, new TestEvent($test, $time));
-                $this->dispatcher->dispatch(new TestEvent($test, $time), Events::TEST_AFTER);
+                $this->fire(Events::TEST_AFTER, new TestEvent($test, $time));
             }
             if ($problems = $this->hooks->takeProblems()) {
                 $status = Status::Error;
@@ -91,16 +92,7 @@ final readonly class TestRunner
         return new Outcome($test, $status, $time, max(0, $assertions), $this->suite, $fails, $problem);
     }
 
-    private function report(TestInterface $test, ?\Throwable $fail, float $time): void
-    {
-        [$name, $event] = $fail
-            ? [Status::of($fail)->event(), new FailEvent($test, $fail, $time)]
-            : [Events::TEST_SUCCESS, new TestEvent($test, $time)];
-        $this->fireForGroups($name, $event);
-        $this->dispatcher->dispatch($event, $name);
-    }
-
-    private function failIfBlocked(TestInterface $test): void
+    private static function failIfBlocked(TestInterface $test): void
     {
         $metadata = $test->getMetadata();
         if ($metadata->isBlocked()) {
@@ -118,15 +110,17 @@ final readonly class TestRunner
                 return $status;
             }
         }
-        $expectsNone = $test instanceof TestCaseWrapper && ($test->getTestCase()->doesNotPerformAssertions() || $test->getMetadata()->getParam('doesnotperformassertions') !== null);
+        $expectsNone = $test instanceof TestCaseWrapper && $test->getTestCase()->doesNotPerformAssertions();
         return $this->reportUseless && ($assertions === 0) !== $expectsNone ? Status::Useless : Status::Success;
     }
 
-    private function fireForGroups(string $name, TestEvent $event): void
+    /** Listeners of the groups come first. */
+    private function fire(string $name, TestEvent $event): void
     {
         foreach ($event->getTest()->getMetadata()->getGroups() as $group) {
-            $this->dispatcher->hasListeners("$name.$group") && $this->dispatcher->dispatch($event, "$name.$group");
+            $this->dispatcher->dispatch($event, "$name.$group");
         }
+        $this->dispatcher->dispatch($event, $name);
     }
 
     private function unmetDependency(TestInterface $test): ?\Throwable

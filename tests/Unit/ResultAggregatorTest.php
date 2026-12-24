@@ -5,16 +5,20 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use Codeception\Event\FailEvent;
+use Codeception\Event\TestEvent;
+use Codeception\Exception\TestParseException;
+use Codeception\Exception\UselessTestException;
 use Codeception\Internal\Outcome;
 use Codeception\Internal\Status;
-use Codeception\Internal\UselessTest;
 use Codeception\ResultAggregator;
+use Codeception\Suite;
 use Codeception\Test\Cept;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\IncompleteTestError;
 use PHPUnit\Framework\SkippedWithMessageException;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Tests\Support\UnitTestCase;
 
 final class ResultAggregatorTest extends UnitTestCase
@@ -76,7 +80,7 @@ final class ResultAggregatorTest extends UnitTestCase
         yield [new AssertionFailedError(), Status::Failure];
         yield [new SkippedWithMessageException(''), Status::Skipped];
         yield [new IncompleteTestError(), Status::Incomplete];
-        yield [new UselessTest(), Status::Useless];
+        yield [new UselessTestException(), Status::Useless];
         yield [new \TypeError(), Status::Error];
     }
 
@@ -94,5 +98,13 @@ final class ResultAggregatorTest extends UnitTestCase
     {
         self::assertSame($expected, $status->noun($count));
         self::assertMatchesRegularExpression('~^[ -\~]$~', $status->symbol(true));
+    }
+
+    public function testKeepsSignaturesOfVersion5(): void
+    {
+        $test = new Cept('Any', __FILE__);
+        self::assertSame([0.0, 0.0, 0], [new TestEvent($test, null)->getTime(), new FailEvent($test, new \Exception(), null)->getTime(), new ResultAggregator()->warningCount()]);
+        self::assertSame("Couldn't parse test 'ACest.php'", trim(new TestParseException('ACest.php')->getMessage()));
+        self::assertSame('Unit', new Suite(new EventDispatcher(), 'Unit')->getName());
     }
 }

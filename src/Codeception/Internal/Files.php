@@ -39,7 +39,7 @@ final class Files
         return implode(DIRECTORY_SEPARATOR, $segments);
     }
 
-    /** Lets paths of directories be compared by their beginning. */
+    /** Ends with a slash, so that /tests2 isn't taken for a part of /tests. */
     public static function unify(string $path): string
     {
         return rtrim(strtr($path, DIRECTORY_SEPARATOR, '/'), '/') . '/';

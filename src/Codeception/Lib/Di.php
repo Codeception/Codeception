@@ -63,7 +63,7 @@ class Di
     {
         if (method_exists($object, $method)) {
             $reflection = new \ReflectionMethod($object, $method);
-            $reflection->invokeArgs($object, $this->resolve($reflection, $defaults));
+            $reflection->invokeArgs($reflection->isStatic() ? null : $object, $this->resolve($reflection, $defaults));
         }
     }
 

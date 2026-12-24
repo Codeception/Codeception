@@ -25,8 +25,7 @@ class GenerateScenarios extends Command
 {
     protected const array ARGUMENTS = ['suite' => self::REQUIRED];
 
-    protected const array OPTIONS = [
-        'override' => ['o', self::VALUES, 'Override config values'],
+    protected const array OPTIONS = self::OVERRIDE + [
         'path' => ['p', self::VALUE, 'Directory to write to'],
         'single-file' => ['', self::FLAG, 'Write all scenarios to the same file'],
         'format' => ['f', self::VALUE, 'Format: html or text (default)'],

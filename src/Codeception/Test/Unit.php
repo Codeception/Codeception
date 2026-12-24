@@ -59,9 +59,8 @@ class Unit extends TestCase implements TestInterface
                 $I = new $actor($this->getScenario());
                 $di->set($I);
                 $di->injectDependencies($I);
-                preg_match('~(\w*?([A-Z][a-z\d]*)?)$~', $actor, $match);
-                $names = array_map(lcfirst(...), [(string) Configuration::config()['actor_suffix'], 'tester', $match[1], $match[2] ?? '']);
-                $this->{array_find($names, fn(string $name) => $name !== '' && property_exists($this, $name)) ?? ($names[0] ?: 'tester')} = $I;
+                $name = lcfirst((string) Configuration::config()['actor_suffix']) ?: 'tester';
+                $this->{!property_exists($this, $name) && property_exists($this, 'tester') ? 'tester' : $name} = $I;
             }
             $di->set($this->getScenario());
             $di->injectDependencies($this);

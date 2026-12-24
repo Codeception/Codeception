@@ -28,7 +28,7 @@ class Notification
     /** @return string[] */
     public static function all(): array
     {
-        $messages = array_map(static fn($message, $times) => $times > 1 ? "{$times}x $message" : $message, array_keys(self::$messages), self::$messages);
+        $messages = array_map(static fn(string $message, int $times) => $times > 1 ? "{$times}x $message" : $message, array_keys(self::$messages), self::$messages);
         self::$messages = [];
         return $messages;
     }

@@ -15,6 +15,7 @@ use Codeception\Module;
 use Codeception\Step;
 use Codeception\Step\Meta;
 use Codeception\Test\Cest;
+use Codeception\Test\TestCaseWrapper;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 final class ModuleHooks implements EventSubscriberInterface
@@ -84,7 +85,7 @@ final class ModuleHooks implements EventSubscriberInterface
     public function before(TestEvent $event): void
     {
         $test = $event->getTest();
-        $test instanceof Cest && $test->prepare();
+        ($test instanceof Cest || $test instanceof TestCaseWrapper) && $test->prepare();
         foreach ($this->implementing('_before') as $module) {
             $module->_before($test);
         }

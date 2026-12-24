@@ -18,6 +18,7 @@ use Codeception\Lib\Notification;
 use Codeception\ResultAggregator;
 use Codeception\Step;
 use Codeception\Step\Comment;
+use Codeception\Step\ConditionalAssertion;
 use Codeception\Step\Meta;
 use Codeception\Suite;
 use Codeception\Test\Descriptor;
@@ -48,7 +49,7 @@ final class ConsoleReport implements EventSubscriberInterface
     public function __construct(private readonly Output $output, private readonly Options $options = new Options())
     {
         $this->start = hrtime(true);
-        $this->isInteractive = $output->isDecorated() && !getenv('CI') && stream_isatty(STDOUT);
+        $this->isInteractive = $options->interactive && $output->isDecorated() && !getenv('CI') && stream_isatty(STDOUT);
     }
 
     private function isDetailed(TestInterface $test): bool
@@ -99,7 +100,7 @@ final class ConsoleReport implements EventSubscriberInterface
     private static function sentenceOf(Step $step): string
     {
         return $step instanceof Meta && $step->isSentence()
-            ? $step->getPrefix() . mb_strtolower(mb_substr($step->getAction(), 0, 1)) . mb_substr($step->getAction(), 1)
+            ? $step->getPrefix() . mb_lcfirst($step->getAction())
             : $step->getSentence();
     }
 
@@ -186,7 +187,7 @@ final class ConsoleReport implements EventSubscriberInterface
         $this->output->line(' Test  ' . self::link($test->getMetadata()->getFilename(), self::lineOf($fail, $test), Descriptor::getTestFullName($test)));
         if ($failed !== null) {
             $step = $steps[$failed]->getMetaStep()?->isSentence() ? $steps[$failed]->getMetaStep() : $steps[$failed];
-            $this->output->line(' Step  ' . ucfirst(trim((string) $step)));
+            $this->output->line(' Step  ' . mb_ucfirst(trim((string) $step)));
         }
 
         $message = trim($fail->getMessage());
@@ -197,12 +198,10 @@ final class ConsoleReport implements EventSubscriberInterface
             $status->isDefect() => '<fail> [' . $fail::class . '] ' . OutputFormatter::escape($message) . '</fail>',
             default => '<pending>' . OutputFormatter::escape($message) . '</pending>',
         });
-        if ($fail instanceof ExpectationFailedException && $fail->getComparisonFailure()) {
-            $diff = (string) new DiffFactory()->createDiff($fail->getComparisonFailure());
+        $comparison = $fail instanceof ExpectationFailedException ? $fail->getComparisonFailure() : null;
+        if ($comparison && $diff = new DiffFactory()->createDiff($comparison)) {
             $this->output->line('- Expected | + Actual');
-            foreach (explode("\n", rtrim($diff)) as $line) {
-                $this->output->writeln(new Colorizer()->colorize(OutputFormatter::escape($line)));
-            }
+            $this->output->writeln(new Colorizer()->colorize(OutputFormatter::escape(rtrim($diff))));
         }
         if ($status->isDefect() || $status === Status::Useless) {
             $this->printSteps($steps, $failed);
@@ -217,7 +216,9 @@ final class ConsoleReport implements EventSubscriberInterface
     /** @param Step[] $steps */
     private function printSteps(array $steps, ?int $failed): void
     {
-        $steps = array_slice($steps, 0, $failed === null ? null : $failed + 1, true);
+        if ($failed !== null && $steps[$failed] instanceof ConditionalAssertion) {
+            $steps = array_slice($steps, 0, $failed + 1, true);
+        }
         if (!$steps) {
             return;
         }
@@ -240,8 +241,9 @@ final class ConsoleReport implements EventSubscriberInterface
         $isComplete = $this->output->getVerbosity() >= Output::VERBOSITY_DEBUG;
         for ($e = $fail; $e; $e = $e->getPrevious()) {
             $e === $fail || $this->output->line('Caused by: [' . $e::class . "] {$e->getMessage()}");
-            foreach (array_slice(self::trace($e, $isComplete, true), 0, $isComplete ? null : self::MAX_FRAMES) as $i => $frame) {
-                $this->output->line('#' . ($i + 1) . "  $frame");
+            foreach (array_slice(self::framesOf($e, $isComplete), 0, $isComplete ? null : self::MAX_FRAMES) as $i => ['file' => $file, 'line' => $line]) {
+                $path = codecept_relative_path($file);
+                $this->output->line('#' . ($i + 1) . '  ' . self::link($file, $line, (str_starts_with($path, '..') ? $file : $path) . ":$line"));
             }
         }
     }
@@ -267,27 +269,25 @@ final class ConsoleReport implements EventSubscriberInterface
         }
     }
 
-    /** @return string[] */
-    private static function trace(\Throwable $fail, bool $isComplete = false, bool $hasLinks = false): array
+    /** @return list<array{file: string, line: int}> */
+    private static function framesOf(\Throwable $fail, bool $isComplete = false): array
     {
         $frames = array_values(array_filter($fail->getTrace(), static fn(array $frame) => isset($frame['file'])));
         $origin = ['file' => $fail->getFile(), 'line' => $fail->getLine()];
         if (!$frames || array_diff_assoc($origin, array_intersect_key($frames[0], $origin))) {
             array_unshift($frames, $origin);
         }
-        $relevant = $isComplete ? [] : array_filter($frames, static fn(array $frame) => !self::isInternal($frame['file']));
-        return array_values(array_map(static function (array $frame) use ($hasLinks): string {
-            $path = codecept_relative_path($frame['file']);
-            $location = (str_starts_with($path, '..') ? $frame['file'] : $path) . ":$frame[line]";
-            return $hasLinks ? self::link($frame['file'], $frame['line'], $location) : $location;
-        }, $relevant ?: array_slice($frames, 0, $isComplete ? null : 1)));
+        if ($isComplete) {
+            return $frames;
+        }
+        return array_values(array_filter($frames, static fn(array $frame) => !self::isInternal($frame['file']))) ?: [$frames[0]];
     }
 
     private static function isInternal(string $file): bool
     {
         $root = dirname(__DIR__, 4) . DIRECTORY_SEPARATOR;
-        return array_any([$root . 'src', $root . 'app.php', $root . 'codecept'], static fn(string $path) => str_starts_with($file, $path))
-            || preg_match('~[/\\\\](?:bin[/\\\\]codecept$|vendor[/\\\\](?:phpunit|codeception|symfony[/\\\\](?:console|event-dispatcher))[/\\\\]|_generated[/\\\\])~', $file);
+        return array_any([$root . 'src', $root . 'app.php'], static fn(string $path) => str_starts_with($file, $path))
+            || preg_match('~[/\\\\](?:codecept(?:\.phar)?$|vendor[/\\\\](?:phpunit|codeception|symfony[/\\\\](?:console|event-dispatcher))[/\\\\]|_generated[/\\\\])~', $file);
     }
 
     public static function describe(\Throwable $fail): string
@@ -295,8 +295,10 @@ final class ConsoleReport implements EventSubscriberInterface
         if (!Status::of($fail)->isDefect()) {
             return $fail->getMessage();
         }
-        $diff = $fail instanceof ExpectationFailedException ? $fail->getComparisonFailure()?->getDiff() : null;
-        return ($fail instanceof AssertionFailedError ? '' : $fail::class . ': ') . $fail->getMessage() . ($diff ? "\n" . trim($diff) : '') . "\n\n" . implode("\n", self::trace($fail));
+        $comparison = $fail instanceof ExpectationFailedException ? $fail->getComparisonFailure() : null;
+        $diff = $comparison ? trim(DiffFactory::diffOf($comparison)) : '';
+        $trace = array_map(static fn(array $frame) => "$frame[file]:$frame[line]", self::framesOf($fail));
+        return ($fail instanceof AssertionFailedError ? '' : $fail::class . ': ') . $fail->getMessage() . ($diff === '' ? '' : "\n$diff") . "\n\n" . implode("\n", $trace);
     }
 
     private function printSummary(ResultAggregator $result): void

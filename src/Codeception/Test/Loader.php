@@ -6,6 +6,7 @@ namespace Codeception\Test;
 
 use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
+use Codeception\Internal\Files;
 use Codeception\Test\Loader\LoaderInterface;
 
 class Loader
@@ -15,7 +16,7 @@ class Loader
 
     private readonly string $path;
 
-    /** @param array{path: string, formats?: list<class-string<LoaderInterface>>} $suiteSettings */
+    /** @param array{path?: string, formats?: list<class-string<LoaderInterface>>} $suiteSettings */
     public function __construct(array $suiteSettings)
     {
         $path = (string) ($suiteSettings['path'] ?? '');
@@ -80,10 +81,15 @@ class Loader
         $foreign = [Configuration::projectDir() . 'vendor', Configuration::projectDir() . 'node_modules'];
         $iterator = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
             new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::FOLLOW_SYMLINKS | \FilesystemIterator::CURRENT_AS_PATHNAME),
-            static fn(string $path, string $key, \RecursiveDirectoryIterator $it) => basename($path)[0] !== '.' && ($it->hasChildren() ? !in_array($path, $foreign, true) : is_file($path) && $isTest($path)),
+            static fn(string $path, string $key, \RecursiveDirectoryIterator $it) => basename($path)[0] !== '.' && ($it->hasChildren() ? !in_array($path, $foreign, true) && !self::isLoop($path) : is_file($path) && $isTest($path)),
         ));
         $files = iterator_to_array($iterator, false);
         sort($files);
         array_map($this->loadFile(...), $files);
+    }
+
+    private static function isLoop(string $directory): bool
+    {
+        return is_link($directory) && str_starts_with(Files::unify(realpath(dirname($directory))), Files::unify(realpath($directory)));
     }
 }

@@ -7,7 +7,6 @@ namespace Codeception\Internal;
 use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Lib\ModuleContainer;
-use Codeception\Module;
 use Codeception\Util\ReflectionHelper;
 use Codeception\Util\Template;
 
@@ -111,7 +110,7 @@ final readonly class ActorGenerator
         if (is_file($file) && fgets(fopen($file, 'r')) === $this->marker()) {
             return;
         }
-        is_dir(dirname($file)) || mkdir(dirname($file), 0777, true);
+        is_dir(dirname($file)) || @mkdir(dirname($file), 0777, true);
         if (is_file($file) && !is_writable(dirname($file))) {
             return;
         }
@@ -119,7 +118,7 @@ final readonly class ActorGenerator
         $code = $this->actionsCode();
         if (@file_put_contents($temporary, $code) !== strlen($code)) {
             @unlink($temporary);
-            throw new ConfigurationException("Actions of the actor can't be written to $file");
+            throw new ConfigurationException("$file can't be written");
         }
         rename($temporary, $file);
     }
@@ -142,10 +141,10 @@ final readonly class ActorGenerator
             . "trait {$this->class}Actions\n{\n"
             . "    abstract protected function getScenario(): \\Codeception\\Scenario;\n";
         $decorators = (array) ($this->settings['step_decorators'] ?? []);
-        if (in_array(\Codeception\Step\Retry::class, array_map(static fn($name) => ltrim($name, '\\'), $decorators), true)) {
+        if (in_array(\Codeception\Step\Retry::class, array_map(static fn(string $name) => ltrim($name, '\\'), $decorators), true)) {
             $code .= "\n    use \\Codeception\\Lib\\Actor\\Shared\\Retry;\n";
         }
-        $aliases = [];
+        $aliases = $this->modules->getActions();
         foreach ($this->modules->getActions() as $action => $name) {
             $module = $this->modules->getModule($name);
             $method = new \ReflectionMethod($module, $module::$aliases[$action] ?? $action);
@@ -166,7 +165,7 @@ final readonly class ActorGenerator
         $returnType = $method->getReturnType() ? ': ' . $this->type($method->getReturnType(), $method) : '';
         $comment = (string) ($method->getDocComment() ?: ($method->hasPrototype() ? $method->getPrototype()->getDocComment() : ''));
         $lines = preg_split('~\R~', trim(preg_replace(['~^/\*+~', '~\*+/$~'], '', $comment)));
-        $doc = trim(implode("\n", array_map(static fn(string $line) => '     * ' . preg_replace('~^\h*\*?\h?~', '', $line), $lines)));
+        $doc = trim(implode("\n", array_map(static fn(string $line) => rtrim('     * ' . preg_replace('~^\h*\*?\h?~', '', $line)), $lines)));
 
         return new Template(self::METHOD)->setVars([
             'doc' => $doc,
@@ -174,7 +173,7 @@ final readonly class ActorGenerator
             'method' => $action,
             'action' => $action,
             'attributes' => implode('', array_map(static fn(string $attribute) => "\n    $attribute", preg_grep('~^#\[\\\\Override\(~', ReflectionHelper::encodeAttributes($method), PREG_GREP_INVERT))),
-            'params' => implode(', ', array_map(fn($parameter) => $this->parameter($parameter, $method), $method->getParameters())),
+            'params' => implode(', ', array_map(fn(\ReflectionParameter $parameter) => $this->parameter($parameter, $method), $method->getParameters())),
             'return_type' => $returnType,
             'return' => in_array($returnType, [': void', ': never'], true) ? '' : 'return ',
             'step' => preg_match('~^(?:see|dontSee|assert)~', $action) ? 'Assertion' : (preg_match('~^am(?![a-z])~', $action) ? 'Condition' : 'Action'),
@@ -187,7 +186,7 @@ final readonly class ActorGenerator
         $attributes = implode('', ReflectionHelper::encodeAttributes($parameter));
         $default = $parameter->isDefaultValueAvailable() ? ReflectionHelper::getDefaultValue($parameter) : null;
         $type = $parameter->getType() ? $this->type($parameter->getType(), $method) : '';
-        if ($default === 'null' && $type !== '' && !$parameter->getType()->allowsNull()) { // an object, which can't be exported
+        if ($default === 'null' && $type !== '' && !$parameter->getType()->allowsNull()) { // the default is an object, which can't be written as code
             $type = match (true) {
                 $parameter->getType() instanceof \ReflectionIntersectionType => "($type)|null",
                 $parameter->getType() instanceof \ReflectionUnionType => "$type|null",

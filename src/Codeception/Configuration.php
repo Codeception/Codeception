@@ -68,12 +68,18 @@ class Configuration
 
     private static string $file = '';
 
+    /** Configurations that only include projects don't run the tests next to them. */
+    private static bool $hasTests = true;
+
     /** @var array<string, array> */
     private static array $appended = [];
 
     private static ?array $params = [];
 
     private static array $overrides = [];
+
+    /** @var array<string, array>|null */
+    private static ?array $environments = null;
 
     public static function config(?string $file = null, array $overrides = []): array
     {
@@ -95,7 +101,7 @@ class Configuration
         self::$file = self::$directory . basename($file);
         self::$overrides = $overrides;
 
-        self::$params = null;
+        self::$params = self::$environments = null;
         $parse = static fn() => Merge::deep(self::parse($dist), $file === $dist ? [] : self::parse($file));
         $own = $parse();
         self::$params = Params::load(array_values((array) ($own['params'] ?? [])));
@@ -104,6 +110,7 @@ class Configuration
         }
         $config = Merge::all(self::$defaultConfig, $own, self::$appended[self::$file] ?? [], $overrides);
         $config['namespace'] = trim((string) $config['namespace'], '\\');
+        self::$hasTests = isset($config['paths']['tests']) || !$config['include'];
         $config['paths'] += [
             'tests' => 'tests',
             'support' => $config['paths']['helpers'] ?? null,
@@ -130,7 +137,7 @@ class Configuration
 
     public static function isEmpty(): bool
     {
-        return self::$config === null;
+        return self::$config === null || !self::$hasTests;
     }
 
     public static function exists(): bool
@@ -193,6 +200,12 @@ class Configuration
         return self::append($config);
     }
 
+    /** @return array<string, mixed> given on the command line */
+    public static function overrides(): array
+    {
+        return self::$overrides;
+    }
+
     public static function mergeConfigs(array $base, array $override): array
     {
         return Merge::deep($base, $override);
@@ -200,7 +213,7 @@ class Configuration
 
     public static function isExtensionEnabled(string $class): bool
     {
-        return array_any(self::config()['extensions']['enabled'], static fn($entry) => ltrim(is_array($entry) ? (string) key($entry) : $entry, '\\') === ltrim($class, '\\'));
+        return array_any(self::config()['extensions']['enabled'], static fn(array|string $entry) => ltrim(is_array($entry) ? (string) key($entry) : $entry, '\\') === ltrim($class, '\\'));
     }
 
     /** @return string[] */
@@ -208,10 +221,10 @@ class Configuration
     {
         $files = array_map(
             static fn(string $file) => strstr(basename($file), '.suite', true),
-            Files::matching(self::testsDir(), '*.suite.yml', '*.suite.dist.yml'),
+            self::$hasTests ? Files::matching(self::testsDir(), '*.suite.yml', '*.suite.dist.yml') : [],
         );
         sort($files);
-        return array_values(array_unique([...array_keys(self::config()['suites']), ...$files]));
+        return array_values(array_unique([...array_map(strval(...), array_keys(self::config()['suites'])), ...$files]));
     }
 
     public static function suiteSettings(string $suite, array $config, ?string $env = null): array
@@ -221,12 +234,12 @@ class Configuration
         $file = self::testsDir() . "$suite.suite";
         $settings = Merge::all(self::$defaultSuiteSettings, self::sharedWithSuites($config), $config['suites'][$suite] ?? [], self::parse("$file.dist.yml"), self::parse("$file.yml"));
         $overrides = self::sharedWithSuites(self::$overrides) + array_diff_key(self::$overrides, self::$defaultConfig);
-        $settings['env'] = Merge::all($settings['env'], self::environments(), $overrides['env'] ?? []);
+        $settings['env'] = Merge::all($settings['env'], self::$environments ??= self::environments(), $overrides['env'] ?? []);
         foreach ($env === null ? [] : explode(',', $env) as $name) {
             array_key_exists($name, $settings['env']) || throw new ConfigurationException("Environment $name is not defined for suite $suite");
             $settings = Merge::deep($settings, $settings['env'][$name] ?? []);
         }
-        $settings = Merge::deep($settings, $overrides);
+        $settings = Merge::all($settings, $overrides, self::$overrides['suites'][$suite] ?? []);
 
         $settings['name'] = $settings['suite'] = $suite;
         $settings['current_environment'] = $env;
@@ -301,7 +314,7 @@ class Configuration
     {
         $iterator = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
             new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::CURRENT_AS_PATHNAME),
-            static fn(string $path) => is_dir($path) && !in_array(basename($path), ['vendor', 'node_modules'], true) && basename($path)[0] !== '.',
+            static fn(string $path, mixed $key, \RecursiveDirectoryIterator $files) => $files->hasChildren() && !in_array(basename($path), ['vendor', 'node_modules'], true) && basename($path)[0] !== '.',
         ), \RecursiveIteratorIterator::SELF_FIRST);
         return array_values(array_filter([$directory, ...iterator_to_array($iterator, false)], self::isProject(...)));
     }
@@ -339,6 +352,7 @@ class Configuration
 
     public static function outputDir(): string
     {
+        self::config()['paths']['output'] || throw new ConfigurationException('Path for output is empty, set `paths: output:`');
         $directory = self::path('output');
         if (!is_dir($directory) && !@mkdir($directory, 0777, true) && !is_dir($directory)) {
             throw new ConfigurationException("Output directory `$directory` can't be created, please check its permissions");

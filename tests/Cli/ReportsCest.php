@@ -26,7 +26,7 @@ final class ReportsCest
                 public function breaks() { throw new RuntimeException("Out of \x07 <paper>", 5, new LogicException('No trees')); }
                 #[Skip('Later')] public function skipped() {}
                 #[Incomplete('Soon')] public function incomplete() {}
-                public function useless() {}
+                public function useless(UnitTester $I) { $I->comment('Thinking'); }
             }
             PHP);
         $I->writeProjectFile('tests/Unit/PrintsTest.php', '<?php class PrintsTest extends PHPUnit\Framework\TestCase { function testPrints() { echo "Some <output>"; $this->assertTrue(true); } }');
@@ -40,17 +40,25 @@ final class ReportsCest
             '✔ KindsCest: Passes | "a"', '✖ KindsCest: Differs', '✖ KindsCest: Fails twice 2x[F]', 'E KindsCest: Breaks', 'S KindsCest: Skipped', 'I KindsCest: Incomplete', 'U KindsCest: Useless', '✔ PrintsTest: Prints',
             "There was 1 error:\n1) KindsCest: Breaks\n Test  tests/Unit/KindsCest.php:breaks\n [RuntimeException]", 'Caused by: [LogicException] No trees',
             "There were 3 failures:\n1) KindsCest: Differs", "-    'a' => 1,\n+    'a' => 2,", ' Step  Can see value 1,2', ' Step  Can see value 3,4', 'at tests/Unit/KindsCest.php:5',
-            'Html: ', "ERRORS!\nTests: 9, Assertions: 7, Errors: 1, Failures: 3, Skipped: 1, Incomplete: 1, Useless: 1.",
+            "Scenario Steps:\n\n 1. // Thinking\n", 'Html: ', "ERRORS!\nTests: 9, Assertions: 7, Errors: 1, Failures: 3, Skipped: 1, Incomplete: 1, Useless: 1.",
         ];
         foreach ($texts as $text) {
             $I->seeInOutput($text);
         }
         $I->dontSeeInOutput('Later');
+        $I->seeInOutput('run with `-v` to get more info');
         $I->runCodecept('run', '-v', '--no-artifacts');
         $I->seeInOutput('Later');
         $I->seeInOutput('Soon');
+        $I->dontSeeInOutput('run with `-v`');
         $I->seeInOutput('Modules: Seer');
         $I->dontSeeInOutput('Html: ');
+    }
+
+    public function printsNothingElseWhenAllIsWell(CliTester $I): void
+    {
+        $I->runCodecept('run', 'Unit', 'PrintsTest');
+        $I->assertMatchesRegularExpression('~^Codeception PHP Testing Framework .*\n\nUnit Tests \(1\) -+\n✔ PrintsTest: Prints \(\d+\.\d\ds\)\n-{72}\n\nTime: \d\d:\d\d\.\d{3}, Memory: \d+\.\d\d MB\n\nOK \(1 test, 1 assertion\)\n$~', $I->grabOutput());
     }
 
     public function showsAsMuchOfATraceAsIsAskedFor(CliTester $I): void
@@ -96,16 +104,31 @@ final class ReportsCest
         $I->assertSame('Some <output>', (string) $case('testPrints')->{'system-out'});
 
         $xml = simplexml_load_string($I->grabProjectFile('out/other.xml'));
+        $I->assertSame(['Unit', '9', '7', '1', '2', '2', '1'], $attributes($xml->testsuite, 'name', 'tests', 'assertions', 'errors', 'failures', 'skipped', 'useless'));
+        $I->assertSame('differs', (string) $xml->xpath('//testcase[@name="differs"]')[0]['feature']);
         $I->assertSame(['KindsCest', '8', '2'], $attributes($xml->testsuite->testsuite[0], 'name', 'tests', 'failures'));
         $I->assertSame(['PrintsTest', '1', '0'], $attributes($xml->testsuite->testsuite[1], 'name', 'tests', 'failures'));
     }
 
     public function leavesOutWhatIsNotPartOfTheSchema(CliTester $I): void
     {
-        $I->runCodecept('run', '--xml', '-o', 'settings: strict_xml: true');
-        $report = $I->grabProjectFile('out/report.xml');
-        $I->assertStringNotContainsString('useless="', $report);
-        $I->assertStringNotContainsString('feature="', $report);
+        $I->runCodecept('run', '--xml', '--phpunit-xml', '-o', 'settings: strict_xml: true');
+        foreach (['report.xml', 'phpunit-report.xml'] as $file) {
+            $report = $I->grabProjectFile("out/$file");
+            $I->assertSame(9, substr_count($report, '<testcase '));
+            $I->assertStringNotContainsString('useless="', $report);
+            $I->assertStringNotContainsString('feature="', $report);
+        }
+    }
+
+    public function groupsTheStepsOfEachCall(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/helper.php', $I->grabProjectFile('tests/helper.php') . ' class Shop { function __construct(private UnitTester $I) {} function buys() { $this->I->seeValue(1, 1); } function pays() { $this->buys(); $this->I->comment("paid"); } }');
+        $I->writeProjectFile('tests/Unit/ShopCest.php', "<?php class ShopCest { function shops(UnitTester \$I, Shop \$shop) {\n\$shop->buys();\n\$shop->buys();\n\$shop->pays();\n\$I->comment('out'); } }");
+        $I->runCodecept('run', 'Unit', 'ShopCest', '--html');
+        $page = \Dom\HTMLDocument::createFromString($I->grabProjectFile('out/report.html'), LIBXML_NOERROR);
+        $steps = array_map(static fn($step) => ($step->closest('.substeps') ? '> ' : '') . trim($step->textContent), iterator_to_array($page->querySelectorAll('.stepName')));
+        $I->assertSame(['Shop: buys', '> I see value 1,1', 'Shop: buys', '> I see value 1,1', 'Shop: pays', '> I see value 1,1', '> paid', 'out'], $steps);
     }
 
     public function writesAPage(CliTester $I): void
@@ -134,7 +157,7 @@ final class ReportsCest
         $I->seeInOutput(str_pad('KindsCest: Differs', 75, '.') . 'FAIL');
         $I->seeInOutput(str_pad('KindsCest: Breaks', 75, '.') . 'ERROR');
         $I->assertSame(1, substr_count($I->grabOutput(), 'KindsCest: Fails twice'));
-        $I->seeInOutput("Codeception Results\nSuccessful: 3. Failed: 4. Incomplete: 1. Skipped: 1. Useless: 1.");
+        $I->seeInOutput("Codeception Results\nSuccessful: 3. Failed: 3. Incomplete: 1. Skipped: 1. Useless: 1.");
         $I->dontSeeInOutput('Time:');
     }
 
@@ -155,8 +178,8 @@ final class ReportsCest
         $I->dontSeeInOutput('Time:');
         $I->dontSeeInOutput('✔');
         $I->runCodecept('run', '-o', 'settings: silent: true');
-        $I->dontSeeInOutput('Time:');
-        $I->dontSeeInOutput('✔');
+        $I->seeFailure();
+        $I->assertMatchesRegularExpression('~^Codeception PHP Testing Framework .*\n$~', $I->grabOutput());
     }
 
     public function reportsDeprecationsAndTurnsOtherErrorsIntoExceptions(CliTester $I): void
@@ -178,5 +201,35 @@ final class ReportsCest
         $I->seeInOutput('Errors: 2, Useless: 2');
         $I->runCodecept('run', 'Unit', 'PhpCest:deprecated', '-o', 'suites: Unit: convert_deprecations_to_exceptions: true');
         $I->seeInOutput('[Codeception\Exception\Deprecation] old');
+    }
+
+    public function tellsFilesAndDataSetsApart(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {actor: UnitTester}}');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { #[Codeception\Attribute\Examples("x"), Codeception\Attribute\Examples("y")] function a() { throw new Exception("broken"); } }');
+        foreach (['one', 'two'] as $directory) {
+            $I->writeProjectFile("tests/Unit/$directory/SignCept.php", '<?php $I = new UnitTester($scenario);');
+        }
+        $I->runCodecept('run', '--phpunit-xml', '-o', 'settings: strict_xml: true');
+        $xml = simplexml_load_string($I->grabProjectFile('out/phpunit-report.xml'));
+        $I->assertSame(['SignCept.php', 'SignCept.php', 'ACest.php'], array_map(static fn($file) => basename((string) $file), $xml->xpath('/testsuites/testsuite/testsuite/@file')));
+        $I->assertSame(['ACest::a | "x"', 'ACest::a | "y"'], array_map(static fn($error) => strtok((string) $error, "\n"), $xml->xpath('//error')));
+        $I->assertStringContainsString($I->grabProjectFiles('tests/Unit/ACest.php')[0] . ':1', (string) $xml->xpath('//error')[0]);
+    }
+
+    #[Examples('exception', 'throw new Exception("bad");')]
+    #[Examples('assertion', 'PHPUnit\Framework\Assert::assertTrue(false);')]
+    public function linksToTheLineThatFailed(CliTester $I, Example $example): void
+    {
+        $I->writeProjectFile('tests/Unit/LineCest.php', "<?php class LineCest {\n function a() {\n $example[1]\n } }");
+        $I->runCodecept('run', 'Unit', 'LineCest', '-o', "settings: editor_url: 'edit://%%file%%?line=%%line%%'");
+        $I->assertMatchesRegularExpression('~ Test  edit://\S+/LineCest.php\?line=3~', $I->grabOutput());
+    }
+
+    public function warnsNoMatterWhoPrintsTheResults(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/EnvCest.php', '<?php class EnvCest { /** @env mars */ function a() {} }');
+        $I->runCodecept('run', '--report');
+        $I->seeInOutput('Environment mars was not configured');
     }
 }

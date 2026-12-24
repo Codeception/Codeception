@@ -30,6 +30,8 @@ final class ConfigurationTest extends UnitTestCase
         self::assertSame(['tests/_output', 'tests/_support', 'tests/_data', 'tests/_envs'], array_map(static fn($path) => $config['paths'][$path], ['output', 'support', 'data', 'envs']));
         self::assertSame([false, true, 'Tester'], [$config['settings']['shuffle'], $config['settings']['colors'], $config['actor_suffix']]);
         self::assertSame([], Configuration::suites());
+        $this->load('suites: {2: ~}');
+        self::assertSame(['2'], Configuration::suites());
     }
 
     public function testReadsNamesOfEarlierVersions(): void
@@ -89,9 +91,9 @@ final class ConfigurationTest extends UnitTestCase
 
     public function testResolvesDirectories(): void
     {
-        $this->load("paths: {tests: ./a/../checks, output: /tmp/../var, support: checks/Support/}");
+        $this->load("paths: {tests: ./a/../checks, output: /tmp/../tmp, support: checks/Support/}");
         $root = realpath($this->directory());
-        self::assertSame(["$root/checks/", '/tmp/../var/', "$root/checks/Support/"], [Configuration::testsDir(), Configuration::outputDir(), Configuration::supportDir()]);
+        self::assertSame(["$root/checks/", '/tmp/../tmp/', "$root/checks/Support/"], [Configuration::testsDir(), Configuration::outputDir(), Configuration::supportDir()]);
         self::assertSame("$root/checks/_data/", Configuration::dataDir());
     }
 
@@ -180,7 +182,7 @@ final class ConfigurationTest extends UnitTestCase
         self::assertSame(['none', null, null, null, null], $read(null));
         self::assertSame(['chrome', 'large', 2, null, 'chrome'], $read('chrome'));
         self::assertSame(['chrome', 'large', 2, 'cloud.test', 'chrome,cloud'], $read('chrome,cloud'));
-        self::assertSame('localhost', $read('cloud,dev')[3]);
+        self::assertSame(['localhost', 'cloud.test'], [$read('cloud,dev')[3], $read('dev,cloud')[3]]);
         $this->expectExceptionMessage('Environment safari is not defined for suite web');
         $read('safari');
     }
@@ -207,14 +209,16 @@ final class ConfigurationTest extends UnitTestCase
         $yaml = 'namespace: Shop';
         $this->load($yaml);
         Configuration::append(['modules' => ['config' => ['Db' => ['dsn' => 'x']]]]);
+        Configuration::append(['note' => 'added']);
         self::assertSame('x', $this->load($yaml, ['settings' => ['colors' => false]])['modules']['config']['Db']['dsn']);
     }
 
     public function testAllowsPlaceholdersInParents(): void
     {
         $this->write('tests/web.suite.yml', 'extends: %preset%.yml');
-        $this->write('tests/base.yml', 'actor: Base');
-        self::assertSame('Base', Configuration::suiteSettings('web', $this->load('params: [{preset: base}]'))['actor']);
+        $this->write('tests/base.yml', "actor: Base\nshuffle: false");
+        $settings = Configuration::suiteSettings('web', $this->load("params: [{preset: base}]\nsettings: {shuffle: true}"));
+        self::assertSame(['Base', false], [$settings['actor'], $settings['shuffle']]);
     }
 
     public function testFindsSuitesInAnyDirectory(): void
@@ -229,7 +233,7 @@ final class ConfigurationTest extends UnitTestCase
         yield 'maps' => [['a' => ['b' => 1, 'c' => 2]], ['a' => ['b' => 3]], ['a' => ['b' => 3, 'c' => 2]]];
         yield 'lists' => [['a' => [1, 2]], ['a' => [3, 2]], ['a' => [3, 2, 1]]];
         yield 'list instead of a value' => [['a' => 1], ['a' => [2]], ['a' => [2]]];
-        yield 'value instead of a map' => [['a' => ['b' => 1]], ['a' => false], ['a' => false]];
+        yield 'value instead of a map' => [['a' => ['b' => 1]], ['a' => false], ['a' => ['b' => 1]]];
         yield 'empty value' => [['a' => ['b' => 1]], ['a' => null], ['a' => ['b' => 1]]];
         yield 'nothing' => [['a' => ['b' => 1]], [], ['a' => ['b' => 1]]];
     }
@@ -282,5 +286,24 @@ final class ConfigurationTest extends UnitTestCase
             Configuration::$lock = false;
         }
         self::assertTrue(Configuration::exists());
+    }
+
+    public function testResolvesParamsInParams(): void
+    {
+        $config = $this->load("params: [{host: db.test, port: 3306, dsn: 'mysql://%host%/app', alias: '%port%'}]\nmodules: {config: {Db: {dsn: '%dsn%', port: '%alias%'}}}");
+        self::assertSame(['dsn' => 'mysql://db.test/app', 'port' => 3306], $config['modules']['config']['Db']);
+    }
+
+    public function testPrefersOverridesOfASuiteToItsFile(): void
+    {
+        $this->write('tests/web.suite.yml', 'shuffle: false');
+        self::assertTrue(Configuration::suiteSettings('web', $this->load('', ['suites' => ['web' => ['shuffle' => true]]]))['shuffle']);
+    }
+
+    public function testRefusesAnEmptyOutputDirectory(): void
+    {
+        $this->load("paths: {output: ''}");
+        $this->expectExceptionMessage('Path for output is empty');
+        Configuration::outputDir();
     }
 }

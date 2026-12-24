@@ -24,7 +24,11 @@ final class DryModules extends ModuleContainer
     {
         $module = $this->modules->moduleForAction($action);
         $method = $module::$aliases[$action] ?? $action;
-        $result = self::valueOf(new \ReflectionMethod($module, $method)->getReturnType(), $module);
+        return $this->returning(self::valueOf(new \ReflectionMethod($module, $method)->getReturnType(), $module));
+    }
+
+    private function returning(mixed $result): Module
+    {
         return new class ($this, $result) extends Module {
             public function __construct(ModuleContainer $container, private readonly mixed $result)
             {
@@ -40,7 +44,8 @@ final class DryModules extends ModuleContainer
 
     public function getModule(string $name): Module
     {
-        return $this->modules->getModule($name);
+        $this->modules->getModule($name);
+        return $this->returning(new Maybe());
     }
 
     private static function valueOf(?\ReflectionType $type, Module $module): mixed

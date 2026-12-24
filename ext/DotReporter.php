@@ -96,7 +96,7 @@ class DotReporter extends Extension implements ConsolePrinter
 
     public function useless(FailEvent $event): void
     {
-        $this->printChar('<pending>R</pending>');
+        $this->printChar('<pending>U</pending>');
     }
 
     public function start(SuiteEvent $event): void

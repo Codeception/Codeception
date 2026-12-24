@@ -105,7 +105,6 @@ final class Attributes
             $params[$key] = [...$params[$key] ?? [], ...match (true) {
                 $key === 'group' => preg_split('~\s*,\s*|\s+~', implode(' ', $values), flags: PREG_SPLIT_NO_EMPTY),
                 $key === 'env' => array_map(static fn(string $names) => str_replace(' ', '', $names), $values),
-                $key === 'example' => array_map(Annotation::arrayValue(...), $values),
                 in_array($key, ['depends', 'before', 'after', 'prepare', 'dataprovider'], true) => array_filter($values),
                 default => $values,
             }];

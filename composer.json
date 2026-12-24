@@ -43,9 +43,12 @@
         "codeception/lib-innerbrowser": "<3.1.3",
         "codeception/module-filesystem": "<3.0",
         "codeception/module-phpbrowser": "<2.5",
-        "lucatume/wp-browser": "<4.3"
+        "lucatume/wp-browser": "<4.3",
+        "magento/magento2-functional-testing-framework": "<=7.0.1",
+        "spryker/testify": "<=3.67.2"
     },
     "suggest": {
+        "ext-pcntl": "To report the results of an interrupted run",
         "ext-pcov": "To collect code coverage",
         "ext-simplexml": "To load params from XML files",
         "codeception/verify": "BDD-style assertions",

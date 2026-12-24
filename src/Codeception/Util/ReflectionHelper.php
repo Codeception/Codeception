@@ -16,9 +16,10 @@ class ReflectionHelper
         new \ReflectionProperty($class ?? self::declaringClass($object, $property), $property)->setValue($object, $value);
     }
 
-    public static function invokePrivateMethod(?object $object, string $method, array $arguments = [], ?string $class = null): mixed
+    public static function invokePrivateMethod(?object $object, string $method, array $args = [], ?string $class = null): mixed
     {
-        return new \ReflectionMethod($class ?? $object::class, $method)->invokeArgs($object, $arguments);
+        $reflection = new \ReflectionMethod($class ?? $object::class, $method);
+        return $reflection->invokeArgs($reflection->isStatic() ? null : $object, $args);
     }
 
     private static function declaringClass(object $object, string $property): string
@@ -87,7 +88,7 @@ class ReflectionHelper
     public static function phpEncodeArray(array $array): string
     {
         return '[' . implode(', ', array_map(
-            static fn($key, $value) => (array_is_list($array) ? '' : var_export($key, true) . ' => ') . self::phpEncodeValue($value),
+            static fn(int|string $key, mixed $value) => (array_is_list($array) ? '' : var_export($key, true) . ' => ') . self::phpEncodeValue($value),
             array_keys($array),
             $array,
         )) . ']';
@@ -96,7 +97,7 @@ class ReflectionHelper
     public static function encodeAttributes(\ReflectionFunctionAbstract|\ReflectionParameter $reflection): array
     {
         return array_map(static fn(\ReflectionAttribute $attribute) => "#[\\{$attribute->getName()}(" . implode(', ', array_map(
-            static fn($name, $value) => (is_string($name) ? "$name: " : '') . self::phpEncodeValue($value),
+            static fn(int|string $name, mixed $value) => (is_string($name) ? "$name: " : '') . self::phpEncodeValue($value),
             array_keys($attribute->getArguments()),
             $attribute->getArguments(),
         )) . ')]', $reflection->getAttributes());

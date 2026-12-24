@@ -35,11 +35,6 @@ final readonly class Outcome
         return count($this->test->getMetadata()->getSoftFailures());
     }
 
-    public function getTest(): TestInterface
-    {
-        return $this->test;
-    }
-
     public function getFail(): ?\Throwable
     {
         return $this->fails[0] ?? null;

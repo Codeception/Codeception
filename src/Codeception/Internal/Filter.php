@@ -18,7 +18,7 @@ final readonly class Filter
     private ?\Closure $matchesIndex;
 
     /** @param bool $isMethod whether the filter was given behind a file, where `^` stands for the beginning of the method */
-    public function __construct(string $filter, private bool $isMethod = false)
+    public function __construct(private string $filter, private bool $isMethod = false)
     {
         if (@preg_match($filter, '') !== false) {
             [$this->pattern, $this->method, $this->matchesIndex] = [$filter, '', null];
@@ -45,11 +45,14 @@ final readonly class Filter
 
     public function accepts(TestInterface $test): bool
     {
+        if (str_ends_with(Descriptor::getTestFullName($test), ":$this->filter")) { // the name that reports print
+            return true;
+        }
         $metadata = $test->getMetadata();
         if ($this->matchesIndex && !($this->matchesIndex)($metadata->getIndex())) {
             return false;
         }
-        if ($this->pattern === '~~i' || strcasecmp($metadata->getName(), $this->method) === 0) {
+        if ($this->pattern === '~~i') {
             return true;
         }
         $index = $metadata->getIndex();
@@ -59,12 +62,10 @@ final readonly class Filter
         if (preg_match($this->isMethod ? preg_replace('~(?<![\[\\\\])\^~', ':', $this->pattern) : $this->pattern, $full)) {
             return true;
         }
-        if (preg_match('~\(\?<?!|\[\^~', $this->pattern)) { // a pattern that excludes something would match one of the other names
+        if (preg_match('~\(\?<?!|\[\^~', $this->pattern)) { // a pattern that excludes something would match the name without the data set
             return false;
         }
-        $names = [$metadata->getName(), $signature, $metadata->getFeature()];
         // names of classes contain backslashes, which mean something else in a pattern
-        $isClass = str_contains($this->method, '\\');
-        return array_any($names, fn(string $name) => preg_match($this->pattern, $name) || $isClass && stripos($name, $this->method) !== false);
+        return preg_match($this->pattern, $signature) || str_contains($this->method, '\\') && stripos($signature, $this->method) !== false;
     }
 }

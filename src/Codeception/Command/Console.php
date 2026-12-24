@@ -32,8 +32,7 @@ class Console extends Command
 {
     protected const array ARGUMENTS = ['suite' => self::REQUIRED];
 
-    protected const array OPTIONS = [
-        'override' => ['o', self::VALUES, 'Override config values'],
+    protected const array OPTIONS = self::OVERRIDE + [
         'env' => ['', self::VALUE, 'Environment to use'],
     ];
 
@@ -47,7 +46,7 @@ class Console extends Command
         $actor = ActorGenerator::actorClass($settings) ?? throw new ConfigurationException("Interactive shell can't be started without an actor, which suite $name doesn't have");
         PhpUnit::prepare();
         $dispatcher = new EventDispatcher();
-        Extensions::load($settings['extensions'], $dispatcher, $input->getOptions() + $config['settings']);
+        Extensions::load($settings['extensions'], $dispatcher, ['verbosity' => $output->getVerbosity(), 'colors' => $output->isDecorated()] + $input->getOptions() + $config['settings']);
         $manager = new SuiteManager($dispatcher, $name, $settings);
         $manager->initialize();
         $test = new Cept('console', '');

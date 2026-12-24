@@ -13,7 +13,7 @@ trait FileSystemTrait
     protected function createDirectoryFor(string $basePath, string $className = ''): string
     {
         $path = implode(DIRECTORY_SEPARATOR, [rtrim($basePath, '/\\'), ...$this->getNamespaces($className)]);
-        is_dir($path) || mkdir($path, 0777, true);
+        is_dir($path) || @mkdir($path, 0777, true);
         return $path . DIRECTORY_SEPARATOR;
     }
 

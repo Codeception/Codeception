@@ -9,6 +9,7 @@ use Codeception\Exception\ConditionalAssertionFailed;
 use Codeception\Step\Comment;
 use Codeception\Step\Meta;
 use Codeception\Test\Metadata;
+use PHPUnit\Framework\Assert;
 
 class Scenario
 {
@@ -54,6 +55,9 @@ class Scenario
         if ($step instanceof Meta) {
             return;
         }
+        $isOutside = static fn(array $frame) => isset($frame['file']) && !str_starts_with($frame['file'], __DIR__) && !str_contains($frame['file'], DIRECTORY_SEPARATOR . '_generated' . DIRECTORY_SEPARATOR);
+        $caller = array_find(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8), $isOutside);
+        $caller && $step->setLocation($caller['file'], $caller['line']);
         if (str_ends_with($test, '.feature')) {
             $step->setMetaStep($previous instanceof Meta ? $previous : $previous?->getMetaStep());
             return;
@@ -62,9 +66,6 @@ class Scenario
         if ($this->test instanceof Test\Cest) {
             $files[] = new \ReflectionMethod($this->test->getTestInstance(), $this->test->getTestMethod())->getFileName();
         }
-        $isOutside = static fn(array $frame) => isset($frame['file']) && !str_starts_with($frame['file'], __DIR__) && !str_contains($frame['file'], '_generated');
-        $caller = array_find(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8), $isOutside);
-        $caller && $step->setLocation($caller['file'], $caller['line']);
         if (!in_array($caller['file'] ?? null, $files, true)) {
             $this->setMetaStep($step, array_find(debug_backtrace(), static fn(array $frame) => in_array($frame['file'] ?? null, $files, true)), $previous);
         }
@@ -128,7 +129,7 @@ class Scenario
         return 'I WANT TO ' . mb_strtoupper($this->getFeature());
     }
 
-    public function current(?string $key = null): mixed
+    public function current(?string $key = null)
     {
         return $this->test->getMetadata()->getCurrent($key);
     }
@@ -143,14 +144,16 @@ class Scenario
         return $this->test->getMetadata()->getGroups();
     }
 
-    public function skip(string $message = ''): never
+    /** @return never */
+    public function skip(string $message = ''): void
     {
-        throw new \PHPUnit\Framework\SkippedWithMessageException($message);
+        Assert::markTestSkipped($message);
     }
 
-    public function incomplete(string $message = ''): never
+    /** @return never */
+    public function incomplete(string $message = ''): void
     {
-        throw new \PHPUnit\Framework\IncompleteTestError($message);
+        Assert::markTestIncomplete($message);
     }
 
     public function __clone()

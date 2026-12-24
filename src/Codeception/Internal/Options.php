@@ -39,8 +39,6 @@ final readonly class Options
     public function __construct(
         public string $target = '',
         public string $test = '',
-        public ?string $config = null,
-        public array $overrides = [],
         public array $environments = [],
         public array $groups = [],
         public array $skipGroups = [],
@@ -55,6 +53,7 @@ final readonly class Options
         public bool $steps = false,
         public bool $silent = false,
         public bool $noArtifacts = false,
+        public bool $interactive = true,
         public ?string $bootstrap = null,
         public array $reports = [],
         private array $input = [],
@@ -66,7 +65,7 @@ final readonly class Options
         $reports = [];
         foreach (self::REPORTS as $type => $file) {
             if ($input->getOption($type) !== false) {
-                $reports[$type] = $input->getOption($type) ?? $file;
+                $reports[$type] = $input->getOption($type) ?: $file;
             }
         }
         if (array_any(array_keys($reports), static fn(string $type) => str_starts_with($type, 'coverage'))) {
@@ -85,12 +84,10 @@ final readonly class Options
         return new self(
             target: (string) $input->getArgument('suite'),
             test: (string) $input->getArgument('test'),
-            config: $input->getOption('config'),
-            overrides: self::overrides($input->getOption('override')),
             environments: preg_replace('~\s*,\s*~', ',', $input->getOption('env')),
             groups: $names('group'),
             skipGroups: $names('skip-group'),
-            skipSuites: $input->getOption('skip'),
+            skipSuites: $names('skip'),
             extensions: $input->getOption('ext'),
             filter: $filter === '' ? null : new Filter($filter),
             shard: $shard === null ? null : [(int) $match[1], (int) $match[2]],
@@ -101,6 +98,7 @@ final readonly class Options
             steps: $input->getOption('steps'),
             silent: $input->getOption('silent'),
             noArtifacts: $input->getOption('no-artifacts'),
+            interactive: !$input->getOption('no-interaction'),
             bootstrap: $input->getOption('bootstrap') ?: null,
             reports: $reports,
             input: $input->getOptions(),
@@ -131,7 +129,7 @@ final readonly class Options
             'report' => $this->compact,
             'silent' => $this->silent || ($settings['silent'] ?? false),
             'debug' => $settings['verbosity'] >= Output::VERBOSITY_VERY_VERBOSE,
-            'interactive' => !($this->input['no-interaction'] ?? false),
+            'interactive' => $this->interactive,
             'ansi' => !($this->input['no-ansi'] ?? false),
             'coverage' => array_key_exists('coverage', $this->reports),
         ] + $this->reports + $settings + $input;

@@ -7,6 +7,7 @@ namespace Codeception;
 use Codeception\Lib\ModuleContainer;
 use Codeception\Step\Argument\FormattedOutput;
 use Codeception\Step\Meta;
+use Codeception\Util\ReflectionHelper;
 use PHPUnit\Framework\Constraint\Constraint;
 
 abstract class Step implements \Stringable
@@ -39,7 +40,7 @@ abstract class Step implements \Stringable
 
     public function getName(): string
     {
-        return substr(strrchr('\\' . static::class, '\\'), 1);
+        return ReflectionHelper::getClassShortName($this);
     }
 
     public function getAction(): string
@@ -125,7 +126,7 @@ abstract class Step implements \Stringable
 
     protected function humanize(string $name): string
     {
-        $words = mb_strtolower(preg_replace('~(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|_~', ' ', $name));
+        $words = mb_strtolower(preg_replace('~(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|_~u', ' ', $name));
         return preg_replace('~^dont\b~', "don't", $words);
     }
 
@@ -181,8 +182,8 @@ abstract class Step implements \Stringable
 
     public function getHtml(): string
     {
-        $arguments = $this->arguments ? ' <span style="color: #732E81">' . self::escape($this->getArgumentsAsString(PHP_INT_MAX)) . '</span>' : '';
-        return self::escape($this->getPrefix() . self::withApostrophe($this->getHumanizedAction())) . $arguments;
+        $arguments = $this->arguments ? ' <span style="color: #732E81">' . htmlspecialchars($this->getArgumentsAsString(PHP_INT_MAX)) . '</span>' : '';
+        return htmlspecialchars($this->getPrefix() . self::withApostrophe($this->getHumanizedAction())) . $arguments;
     }
 
     private static function withApostrophe(string $text): string
@@ -190,12 +191,7 @@ abstract class Step implements \Stringable
         return preg_replace('~^cant\b~', "can't", $text);
     }
 
-    protected static function escape(string $text): string
-    {
-        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE);
-    }
-
-    public static function export(mixed $argument): string
+    private static function export(mixed $argument): string
     {
         $argument = self::simplify($argument);
         return strtr((string) json_encode($argument, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR), ['\\\\' => '\\'] + (is_string($argument) ? ['\\"' => '"'] : []));
@@ -213,7 +209,7 @@ abstract class Step implements \Stringable
             $value instanceof \Facebook\WebDriver\WebDriverBy && class_exists(\Codeception\Util\Locator::class) => \Codeception\Util\Locator::humanReadableString($value),
             $value instanceof Constraint => $value->toString(),
             $value instanceof \PHPUnit\Framework\MockObject\Stub => get_parent_class($value) ?: array_find(class_implements($value), static fn(string $name) => !str_starts_with($name, 'PHPUnit\\')) ?? 'Stub',
-            default => $value::class,
+            default => get_debug_type($value),
         };
     }
 }

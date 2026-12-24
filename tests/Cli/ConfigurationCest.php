@@ -29,7 +29,7 @@ final class ConfigurationCest
         $I->amInAProject("bootstrap: boot.php\nsuites: {Unit: {}}");
         $I->writeProjectFile('tests/boot.php', '<?php exit;');
         $I->runCodecept('run');
-        $I->seeFailure();
+        $I->seeExitCode(125);
         $I->seeInOutput('The bootstrap file has ended the process');
     }
 
@@ -113,6 +113,7 @@ final class ConfigurationCest
     #[Examples('modules: config: Db: {user: root, pass: x}', "      user => root\n      pass => x")]
     #[Examples('modules: config: Db: dsn: "mysql: a"', 'dsn => mysql: a')]
     #[Examples('extensions: config: Some: [{a: 1}, {b: 2}]', "        a => 1\n")]
+    #[Examples('settings: limit: !php/const PHP_INT_MAX', 'limit => ' . PHP_INT_MAX)]
     public function overridesWithAnyYaml(CliTester $I, Example $example): void
     {
         $I->runCodecept('config:validate', '-o', $example[0]);
@@ -315,5 +316,23 @@ final class ConfigurationCest
         $I->writeProjectFile('codeception.yml', 'paths: {');
         $I->runCodecept('build', $example[0]);
         $I->seeInOutput('Error loading Yaml config');
+    }
+
+    public function findsClassesNextToTheTests(CliTester $I): void
+    {
+        $I->amInAProject("namespace: Shop\nsuites: {Unit: {}}");
+        $I->writeProjectFile('tests/Unit/Base.php', '<?php namespace Shop\Unit; abstract class Base extends \PHPUnit\Framework\TestCase { function testA() { $this->assertTrue(true); } }');
+        $I->writeProjectFile('tests/Unit/ATest.php', '<?php namespace Shop\Unit; class ATest extends Base {}');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (1 test');
+    }
+
+    public function needsTheBootstrapFileOfASuite(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {bootstrap: missing.php}}');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeFailure();
+        $I->assertMatchesRegularExpression("~Bootstrap file \S+/tests/Unit/missing.php can't be loaded~", $I->grabOutput());
     }
 }

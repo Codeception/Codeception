@@ -7,7 +7,6 @@ namespace Codeception\Command;
 use Codeception\Codecept;
 use Codeception\Internal\Command;
 use Codeception\Internal\Options;
-use Codeception\Internal\Report\ConsoleReport;
 use Codeception\Internal\Runner;
 use Codeception\Lib\Console\Output;
 use Codeception\Util\Debug;
@@ -117,13 +116,11 @@ class Run extends Command
 {
     protected const array ARGUMENTS = ['suite' => self::OPTIONAL, 'test' => self::OPTIONAL];
 
-    protected const array OPTIONS = [
-        'override' => ['o', self::VALUES, 'Override config values'],
+    protected const array OPTIONS = self::OVERRIDE + [
         'report' => ['r', self::FLAG, 'Show output in compact style'],
         'html' => ['', InputOption::VALUE_OPTIONAL, 'Generate html with results (default: report.html)'],
         'xml' => ['', InputOption::VALUE_OPTIONAL, 'Generate JUnit XML Log (default: report.xml)'],
         'phpunit-xml' => ['', InputOption::VALUE_OPTIONAL, 'Generate PhpUnit XML Log (default: phpunit-report.xml)'],
-        'silent' => ['', self::FLAG, 'Only outputs suite names and final results'],
         'steps' => ['', self::FLAG, 'Show steps in output'],
         'debug' => ['d', self::FLAG, 'Show debug and scenario output'],
         'bootstrap' => ['', InputOption::VALUE_OPTIONAL, 'Execute custom PHP script before running tests. Path can be absolute or relative to current working directory'],
@@ -159,22 +156,23 @@ class Run extends Command
         $output->writeln('Codeception PHP Testing Framework v' . Codecept::VERSION . ' on PHP ' . PHP_VERSION . ' with PHPUnit ' . \PHPUnit\Runner\Version::id());
 
         $suites = explode(',', (string) $input->getArgument('suite'));
-        if (array_filter($suites, static fn($name) => str_starts_with($name, '*::')) && preg_grep('~^[^*]+::~', $suites)) {
+        if (array_filter($suites, static fn(string $name) => str_starts_with($name, '*::')) && preg_grep('~^[^*]+::~', $suites)) {
             $output->writeln('<error>Wildcard options can not be combined with specific suites of included apps.</error>');
             return self::INVALID;
         }
 
         $config = $this->loadConfig($input);
         if (!$input->hasParameterOption(['--colors', '--ansi', '--no-colors', '--no-ansi'], true)) {
-            $output->setDecorated($config['settings']['colors'] && !getenv('NO_COLOR'));
+            $output->setDecorated($config['settings']['colors'] && (string) getenv('NO_COLOR') === '');
         }
         $options = Options::fromInput($input);
 
         $finished = false;
         register_shutdown_function(static function () use (&$finished, $output): void {
             if (!$finished) {
-                $output->line("\n\nCOMMAND DID NOT FINISH PROPERLY.", 'error');
-                ($error = error_get_last()) && $output->line("$error[message]\nin $error[file]:$error[line]");
+                $output->writeln("\n\n<error>COMMAND DID NOT FINISH PROPERLY.</error>", Output::VERBOSITY_QUIET);
+                $error = error_get_last();
+                $error && $error['type'] & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR) && $output->line("$error[message]\nin $error[file]:$error[line]");
                 // other shutdown functions may exit with another code, so this has to be done after them
                 static $last;
                 $last = new class () {
@@ -186,7 +184,7 @@ class Run extends Command
             }
         });
         try {
-            $result = new Runner($options, $output, new ConsoleReport($output, $options))->run();
+            $result = new Runner($options, $output)->run();
         } finally {
             $finished = true;
         }

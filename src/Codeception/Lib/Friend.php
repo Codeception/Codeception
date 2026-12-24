@@ -19,7 +19,7 @@ class Friend
 
     public function __construct(private readonly string $name, private readonly Actor $actor, array $modules = [], bool $isDry = false)
     {
-        $this->modules = array_values(array_filter($modules, static fn($module) => $module instanceof MultiSession));
+        $this->modules = array_values(array_filter($modules, static fn(object $module) => $module instanceof MultiSession));
         $this->modules || $isDry || throw new TestRuntimeException("No multisession modules used. Can't instantiate friend");
     }
 

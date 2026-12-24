@@ -29,8 +29,6 @@ final class RemoteCoverage extends Module
 
     private static ?self $active = null;
 
-    private readonly string $url;
-
     private bool $isCleared = false;
 
     /** @var array<string, string> */
@@ -39,13 +37,17 @@ final class RemoteCoverage extends Module
     public function __construct(ModuleContainer $container, private readonly Module $browser, private readonly array $settings, private readonly Coverage $coverage)
     {
         parent::__construct($container);
-        $this->url = rtrim($settings['coverage']['c3_url'] ?? $browser->_getUrl(), '/');
     }
 
     public static function create(ModuleContainer $container, array $settings, ?Coverage $coverage): ?self
     {
         $browser = array_find($container->all(), static fn(Module $module) => $module instanceof \Codeception\Lib\Interfaces\Remote);
         return $coverage && $browser && ($settings['coverage']['enabled'] ?? false) ? new self($container, $browser, $settings, $coverage) : null;
+    }
+
+    private function url(): string
+    {
+        return rtrim($this->settings['coverage']['c3_url'] ?? $this->browser->_getUrl(), '/');
     }
 
     private function clear(): void
@@ -74,6 +76,9 @@ final class RemoteCoverage extends Module
 
     public function _after(TestInterface $test): void
     {
+        if (self::$active === null) { // _before() wasn't called, as another module failed
+            return;
+        }
         self::$active = null;
         try {
             $error = $this->browser->grabCookie(LocalServer::COVERAGE_COOKIE_ERROR);
@@ -93,7 +98,7 @@ final class RemoteCoverage extends Module
 
     private function sendCookie(): void
     {
-        $domain = $this->settings['coverage']['cookie_domain'] ?? parse_url($this->url, PHP_URL_HOST) ?: 'localhost';
+        $domain = $this->settings['coverage']['cookie_domain'] ?? parse_url($this->url(), PHP_URL_HOST) ?: 'localhost';
         if ($this->browser instanceof \Codeception\Module\WebDriver) {
             $this->browser->amOnPage('/');
         }
@@ -133,7 +138,7 @@ final class RemoteCoverage extends Module
         }
         for ($start = microtime(true); !$coverage = $this->fetchCoverage(); usleep(100_000)) {
             if (microtime(true) - $start > self::SECONDS_TO_WAIT) {
-                throw new ModuleException($this, "No code coverage has been received from " . self::withoutPassword($this->url) . ". Is c3.php included by the application?");
+                throw new ModuleException($this, "No code coverage has been received from " . self::withoutPassword($this->url()) . ". Is c3.php included by the application?");
             }
         }
         $this->coverage->merge($coverage);
@@ -143,14 +148,11 @@ final class RemoteCoverage extends Module
     {
         $file = Configuration::outputDir() . 'c3tmp/codecoverage.serialized';
         try {
-            $serialized = $this->request('serialized');
+            $this->request('serialized');
         } catch (ModuleException $e) {
             is_file($file) || throw $e;
-            $serialized = '';
         }
-        if (is_file($file)) {
-            $serialized = file_get_contents($file);
-        }
+        $serialized = is_file($file) ? file_get_contents($file) : '';
         $workDir = $this->settings['coverage']['work_dir'] ?? null;
         if ($workDir) {
             $this->debug('Replacing all instances of ' . rtrim($workDir, '/') . '/ with ' . Configuration::projectDir());
@@ -181,12 +183,12 @@ final class RemoteCoverage extends Module
         $options = $this->settings['coverage']['remote_context_options'] ?? [];
         $config = $this->settings['coverage']['remote_config'] ?? null;
         $options['http']['header'] = implode("\r\n", array_filter([
-            ...(array) ($options['http']['header'] ?? []),
+            ...array_map(trim(...), (array) ($options['http']['header'] ?? [])),
             LocalServer::COVERAGE_HEADER . ": $action",
             LocalServer::COVERAGE_HEADER_SUITE . ": {$this->settings['name']}",
             $config ? LocalServer::COVERAGE_HEADER_CONFIG . ": $config" : null,
         ]));
-        $url = "$this->url/c3/report/$action";
+        $url = "{$this->url()}/c3/report/$action";
         $response = @file_get_contents($url, false, stream_context_create($options));
         if ($response === false) {
             $headers = http_get_last_response_headers() ?? [];

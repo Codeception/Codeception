@@ -6,6 +6,8 @@ namespace Codeception\Internal;
 
 use Codeception\Test\TestCaseWrapper;
 use Codeception\TestInterface;
+use PHPUnit\Framework\Assert;
+use PHPUnit\Framework\TestCase;
 
 final class ClassFixtures
 {
@@ -33,7 +35,7 @@ final class ClassFixtures
         }
         $class = $test->getTestCase()::class;
         if (!array_key_exists($class, $this->failures)) {
-            $this->failures[$class] = $this->call($class, 'setUpBeforeClass', 'BeforeClass');
+            $this->failures[$class] = self::call($class, 'setUpBeforeClass', 'BeforeClass');
         }
         return $this->failures[$class];
     }
@@ -53,12 +55,12 @@ final class ClassFixtures
     {
         $isSetUp = ($this->failures[$class] ?? null) === null;
         unset($this->failures[$class]);
-        return $isSetUp ? $this->call($class, 'tearDownAfterClass', 'AfterClass') : null;
+        return $isSetUp ? self::call($class, 'tearDownAfterClass', 'AfterClass') : null;
     }
 
-    private function call(string $class, string $method, string $attribute): ?\Throwable
+    private static function call(string $class, string $method, string $attribute): ?\Throwable
     {
-        $marked = array_filter(new \ReflectionClass($class)->getMethods(), static fn(\ReflectionMethod $reflection) => $reflection->name !== $method && (
+        $marked = array_filter(new \ReflectionClass($class)->getMethods(), static fn(\ReflectionMethod $reflection) => $reflection->name !== $method && !in_array($reflection->class, [Assert::class, TestCase::class], true) && (
             $reflection->getAttributes("PHPUnit\\Framework\\Attributes\\$attribute")
             || $reflection->getAttributes("Codeception\\Attribute\\$attribute")
             || preg_match("~@$attribute\\b~i", (string) $reflection->getDocComment())

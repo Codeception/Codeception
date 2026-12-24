@@ -51,6 +51,7 @@ class Logger extends Extension
         Events::TEST_ERROR => 'testError',
         Events::TEST_INCOMPLETE => 'testIncomplete',
         Events::TEST_SKIPPED => 'testSkipped',
+        Events::TEST_USELESS => 'testUseless',
         Events::STEP_BEFORE => 'beforeStep',
         Events::RESULT_PRINT_AFTER => 'finish',
     ];
@@ -103,7 +104,7 @@ class Logger extends Extension
     {
         self::$logger = new Monolog(Descriptor::getTestFullName($event->getTest()), [$this->file]);
         self::$logger->info('------------------------------------');
-        self::$logger->info('STARTED: ' . ucfirst(Descriptor::getTestAsString($event->getTest())));
+        self::$logger->info('STARTED: ' . mb_ucfirst(Descriptor::getTestAsString($event->getTest())));
     }
 
     public function testSuccess(TestEvent $event): void
@@ -133,6 +134,11 @@ class Logger extends Extension
         self::$logger->info("# Incomplete # {$event->getFail()->getMessage()}");
     }
 
+    public function testUseless(FailEvent $event): void
+    {
+        self::$logger->info("# Useless # {$event->getFail()->getMessage()}");
+    }
+
     public function beforeStep(StepEvent $event): void
     {
         self::$logger->info($event->getStep()->getSentence());
@@ -141,6 +147,6 @@ class Logger extends Extension
     public function finish(PrintResultEvent $event): void
     {
         $result = $event->getResult();
-        $this->core->info("Finished: {$result->count()} tests, {$result->defects()} failed");
+        $this->core->info("Finished: {$result->count()} tests, " . count($result->failedTests()) . ' failed');
     }
 }

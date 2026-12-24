@@ -62,7 +62,7 @@ class ModuleContainer
     /** @var array<string, Module> modules that another one depends on */
     private array $dependencies = [];
 
-    public function __construct(private readonly Di $di, private array $config = [])
+    public function __construct(private readonly Di $di, private readonly array $config = [])
     {
         $this->di->set($this);
     }
@@ -110,7 +110,7 @@ class ModuleContainer
         if ($active && !isset($this->active[$short])) {
             $this->active[$short] = $module;
             $settings || $module->_setConfig([]); // it may have been created without, as a dependency
-            foreach ($this->actionsOf($module, $module instanceof PartedModule ? $settings['part'] ?? [] : []) as $action => $method) {
+            foreach (self::actionsOf($module) as $action => $method) {
                 $this->actions[$action] = $short;
             }
         }
@@ -162,24 +162,24 @@ class ModuleContainer
             $conflict = ltrim($conflict, '\\');
             $class = class_exists($conflict) || interface_exists($conflict) ? $conflict : substr(self::MODULE_NAMESPACE, 1) . $conflict;
             foreach (array_diff_key($this->active, $this->dependencies) as $other) {
-                if ($other !== $module && $other instanceof $class && !$this->isLimitedToParts($module) && !$this->isLimitedToParts($other)) {
+                if ($other !== $module && $other instanceof $class && !self::partsOf($module) && !self::partsOf($other)) {
                     throw new ModuleConflictException($module, $other);
                 }
             }
         }
     }
 
-    private function isLimitedToParts(Module $module): bool
+    /** @return string[] names of the parts it's limited to, none for the whole module */
+    private static function partsOf(Module $module): array
     {
-        $part = $this->settings($module->_getName())['part'] ?? [];
-        return $module instanceof PartedModule && !in_array(strtolower(is_array($part) ? (string) reset($part) : $part), ['', 'all'], true);
+        $parts = $module instanceof PartedModule ? array_filter(array_map(strtolower(...), (array) $module->_getConfig('part'))) : [];
+        return in_array('all', $parts, true) ? [] : $parts;
     }
 
     /** @return array<string, string> */
-    private function actionsOf(Module $module, array|string $parts): array
+    private static function actionsOf(Module $module): array
     {
-        $parts = array_map(strtolower(...), (array) $parts);
-        $parts = in_array('all', $parts, true) ? [] : $parts;
+        $parts = self::partsOf($module);
         $class = $module::class;
         $methods = [];
         foreach (get_class_methods($class) as $method) {
@@ -207,7 +207,6 @@ class ModuleContainer
         return $this->actions;
     }
 
-    /** @return Module|null */
     public function moduleForAction(string $action): ?object
     {
         return $this->modules[$this->actions[$action] ?? ''] ?? null;
@@ -223,7 +222,7 @@ class ModuleContainer
         return $this->find($name) ?? throw new ModuleException(self::class, "Module $name couldn't be connected" . $this->suggest($name));
     }
 
-    private function find(string $name): ?Module
+    private function find(string $name): ?object
     {
         $short = self::shortName($name);
         $isUnknown = $name === "\\$short" && ($this->names[$short] ?? $name) === $short;

@@ -41,6 +41,8 @@ abstract class InitTemplate
     use FileSystemTrait;
     use StyleTrait;
 
+    public const string GIT_IGNORE = '.gitignore';
+
     protected string $namespace = 'Tests';
 
     protected string $supportNamespace = 'Support';
@@ -173,7 +175,7 @@ abstract class InitTemplate
 
     protected function gitIgnore(string $path): void
     {
-        $this->createFile("$path/.gitignore", "*\n!.gitignore\n");
+        $this->createFile("$path/" . self::GIT_IGNORE, "*\n!" . self::GIT_IGNORE . "\n");
     }
 
     protected function checkInstalled(string $dir = '.'): void
@@ -214,14 +216,15 @@ abstract class InitTemplate
             return 0;
         }
         $command = 'composer require --dev ' . implode(' ', $packages);
+        $hint = "\nReleases that only accept Codeception 5 need an alias first:\n\n  composer require --dev \"codeception/codeception:" . Codecept::VERSION . ' as 5.4.0"';
         if (!is_file('composer.json') || !$this->input->isInteractive() || !$this->ask("Some modules aren't installed yet. Run `$command`?", true)) {
-            $this->say("\nThe suites use modules that aren't installed yet, add them with:\n\n  $command");
+            $this->say("\nThe suites use modules that aren't installed yet, add them with:\n\n  $command\n$hint");
             return null;
         }
         passthru($command, $exitCode);
         if ($exitCode !== 0) {
-            $this->sayWarning("Composer couldn't install the modules. Releases that only accept Codeception 5 need an alias:");
-            $this->say('  composer require --dev "codeception/codeception:' . Codecept::VERSION . ' as 5.4.0"');
+            $this->sayWarning("Composer couldn't install the modules");
+            $this->say($hint);
             return null;
         }
         $composer = json_decode(file_get_contents('composer.json'), true);

@@ -11,6 +11,6 @@ class ModuleException extends \Exception
     public function __construct(object|string $module, string $message)
     {
         $this->module = ltrim(is_object($module) ? $module::class : $module, '\\');
-        parent::__construct(preg_replace('~^Codeception\\\\Module\\\\~', '', $this->module) . ": $message");
+        parent::__construct(\Codeception\Lib\ModuleContainer::shortName($this->module) . ": $message");
     }
 }

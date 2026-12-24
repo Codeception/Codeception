@@ -26,40 +26,47 @@ class SelfUpdate extends Command
 
     private const string DOWNLOAD = 'https://github.com/Codeception/Codeception/releases/download/%s/codecept.phar';
 
+    private const int NOT_FOUND = 404;
+
     protected const string DESCRIPTION = 'Updates the phar archive to the latest release; tells about it if Composer installed the framework';
+
+    protected function configure(): void
+    {
+        parent::configure();
+        $this->setAliases(['selfupdate']);
+    }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $releases = json_decode($this->download(self::METADATA), true, flags: JSON_THROW_ON_ERROR)['packages'][self::PACKAGE] ?? [];
         $versions = GithubReleaseStrategy::findUpdates(GithubReleaseStrategy::expandMinified($releases), Codecept::VERSION);
         $archive = $this->archive();
-        if (!$versions) {
-            $output->writeln('Version ' . Codecept::VERSION . ' is up to date');
-        } elseif ($archive === '') {
+        if ($versions && $archive === '') {
             $output->writeln("Version $versions[0] is available, you have " . Codecept::VERSION . '. Install it with: composer update ' . self::PACKAGE);
-        } else {
-            $version = $this->update($archive, $versions);
-            $output->writeln("<info>$archive has been updated to version $version</info>");
+            return self::SUCCESS;
         }
+        $version = $this->update($archive, $versions);
+        $output->writeln($version === null ? 'Version ' . Codecept::VERSION . ' is up to date' : "<info>$archive has been updated to version $version</info>");
         return self::SUCCESS;
     }
 
     /** @param string[] $versions */
-    private function update(string $archive, array $versions): string
+    private function update(string $archive, array $versions): ?string
     {
-        $problem = null;
         foreach ($versions as $version) {
             $url = sprintf(self::DOWNLOAD, $version);
             try {
                 $checksum = $this->download("$url.sha256");
-            } catch (\RuntimeException $e) { // the archive of a release is built some time after it
-                $problem ??= $e;
-                continue;
+            } catch (\RuntimeException $e) {
+                if ($e->getCode() === self::NOT_FOUND) { // the archive of a release is built some time after it
+                    continue;
+                }
+                throw $e;
             }
             $this->replace($archive, $url, (string) strtok($checksum, " \n"));
             return $version;
         }
-        throw $problem;
+        return null;
     }
 
     private function replace(string $archive, string $url, string $checksum): void
@@ -81,6 +88,10 @@ class SelfUpdate extends Command
     protected function download(string $url): string
     {
         $content = @file_get_contents($url);
-        return $content !== false ? $content : throw new \RuntimeException("Can't download $url");
+        if ($content === false) {
+            preg_match_all('~^HTTP/\S+ (\d+)~m', implode("\n", http_get_last_response_headers() ?? []), $statuses);
+            throw new \RuntimeException("Can't download $url", (int) end($statuses[1]));
+        }
+        return $content;
     }
 }
