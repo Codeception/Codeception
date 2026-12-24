@@ -1,9 +1,28 @@
 <?xml version="1.0"?>
 <ruleset name="Codeception">
     <description>Codeception code standard</description>
+    <arg name="basepath" value="."/>
+    <arg name="extensions" value="php"/>
+    <arg value="p"/>
+    <file>app.php</file>
+    <file>autoload.php</file>
+    <file>ext</file>
+    <file>src</file>
+    <file>tests</file>
+    <file>tools</file>
+    <exclude-pattern>*/_data/*</exclude-pattern>
+    <exclude-pattern>*/_generated/*</exclude-pattern>
+    <exclude-pattern>*/_output/*</exclude-pattern>
+    <exclude-pattern>*/vendor/*</exclude-pattern>
     <rule ref="PSR12">
         <exclude name="Generic.Files.LineLength.TooLong"/>
-        <exclude name="PSR2.Methods.MethodDeclaration.Underscore"/>
         <exclude name="PSR2.Classes.PropertyDeclaration.Underscore"/>
+        <exclude name="PSR2.Methods.MethodDeclaration.Underscore"/>
+    </rule>
+    <rule ref="PSR1.Classes.ClassDeclaration">
+        <exclude-pattern>tests/*</exclude-pattern>
+    </rule>
+    <rule ref="PSR1.Files.SideEffects">
+        <exclude-pattern>tools/*</exclude-pattern>
     </rule>
 </ruleset>

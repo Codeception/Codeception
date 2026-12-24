@@ -1,17 +1,14 @@
 <?php
 
 $finder = PhpCsFixer\Finder::create()
-    ->in(__DIR__ . '/src')
-    ->in(__DIR__ . '/tests')->notPath('data/Invalid.php')
-    ->in(__DIR__ . '/ext')
-    ->append([__FILE__]);
+    ->in([__DIR__ . '/ext', __DIR__ . '/src', __DIR__ . '/tests', __DIR__ . '/tools'])
+    ->exclude(['_data', '_generated', '_output', 'vendor'])
+    ->append([__FILE__, __DIR__ . '/app.php', __DIR__ . '/autoload.php']);
 
-$config = new PhpCsFixer\Config();
-return $config->setRules([
+return (new PhpCsFixer\Config())->setFinder($finder)->setRules([
     '@PSR12' => true,
     'array_syntax' => ['syntax' => 'short'],
-    'braces' => ['allow_single_line_closure' => true,],
-    'no_spaces_after_function_name' => true,
+    'function_declaration' => ['closure_fn_spacing' => 'none'],
+    'no_unused_imports' => true,
     'nullable_type_declaration_for_default_null_value' => true,
-    'single_blank_line_at_eof' => true,
-])->setFinder($finder);
+]);

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to build the phar for, e.g. 5.3.7'
+        description: 'Release tag to build the phar for, e.g. 6.0.0'
         required: true
 
 name: phar
@@ -24,7 +24,7 @@ jobs:
     steps:
       # build.sh and box.json come from the checked out ref: the release tag for release events, the selected
       # branch for workflow_dispatch. Use workflow_dispatch to rebuild a release with a fixed build config.
-      # The Codeception sources always come from the tag.
+      # The sources always come from the tag.
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -33,7 +33,7 @@ jobs:
       - name: Install PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: '8.4'
           ini-values: phar.readonly=0, memory_limit=-1
           tools: composer:v2
 
@@ -48,7 +48,8 @@ jobs:
           php codecept.phar --version
           php codecept.phar bootstrap --no-interaction
           php codecept.phar build
-          php codecept.phar run
+          php codecept.phar generate:cest Unit Smoke
+          php codecept.phar run Unit
 
       - name: Create checksum
         working-directory: phar/build

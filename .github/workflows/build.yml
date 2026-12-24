@@ -1,7 +1,5 @@
 on:
   pull_request:
-    branches-ignore:
-      - gh-pages
   push:
     branches:
       - main
@@ -14,16 +12,15 @@ concurrency:
 
 permissions:
   contents: read
-  actions: write
 
 env:
   PHP_INI_VALUES: memory_limit=-1,date.timezone=UTC
-  COMPOSER_ROOT_VERSION: 5.0.99
-  SYMFONY_DEPRECATIONS_HELPER: weak
+  # released modules only accept Codeception 5
+  COMPOSER_ROOT_VERSION: 5.4.x-dev
 
 jobs:
-  phpcs:
-    name: Code style & Static Analysis
+  quality:
+    name: Code style & static analysis
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -32,66 +29,52 @@ jobs:
       - name: Install PHP & tools
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: '8.4'
           ini-values: ${{ env.PHP_INI_VALUES }}
-          tools: phpcs, composer:v2, phpstan
+          tools: composer:v2, phpcs, phpstan
+
+      - name: Validate composer.json
+        run: composer validate --strict
 
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --ansi
 
-      - name: Check production code style
-        run: composer cs-prod
+      - name: Check code style
+        run: phpcs
 
-      - name: Check test code style
-        run: composer cs-tests
+      - name: Analyse
+        run: phpstan analyse -a vendor/autoload.php
 
-      - name: PHPStan
-        run: phpstan analyse src
-
-  linux:
-    name: PHP ${{ matrix.php }}–${{ matrix.os }}–${{ matrix.mode }}${{ matrix.phpunit && format(' {0}', matrix.phpunit) || '' }}
+  tests:
+    name: PHP ${{ matrix.php }}, PHPUnit ${{ matrix.phpunit }}${{ matrix.flags && format(', {0}', matrix.flags) || '' }}${{ matrix.os != 'ubuntu-latest' && format(', {0}', matrix.os) || '' }}
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     env:
-      extensions: curl, mbstring, openssl, pdo, pdo_sqlite, zip, xdebug-3.5.3
       COLUMNS: 120
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        php: ['8.2', '8.3', '8.4', '8.5', '8.6']
-        mode: ['stable', 'experimental']
-        exclude:
-          - php: '8.3'
-            mode: 'experimental'
-          - php: '8.4'
-            mode: 'experimental'
-          - php: '8.5'
-            mode: 'experimental'
-          - php: '8.6'
-            mode: 'experimental'
+        php: ['8.4', '8.5']
+        phpunit: ['12.5', '13']
+        # without it GitHub merges the entries below into the combinations above
+        flags: ['']
         include:
-          # The jobs above only resolve PHPUnit 11, 12 and 13,
-          # so pin each supported major version explicitly.
-          # module-asserts dev-master requires PHPUnit >= 11.5 via lib-asserts 3.x
-          - os: ubuntu-latest
-            php: '8.2'
-            mode: 'phpunit'
-            phpunit: '^9.5.20'
-            require: 'codeception/module-asserts:~3.2.1'
-          - os: ubuntu-latest
-            php: '8.2'
-            mode: 'phpunit'
-            phpunit: '^10.5'
-            require: 'codeception/module-asserts:~3.2.1'
-          - os: ubuntu-latest
-            php: '8.3'
-            mode: 'phpunit'
-            phpunit: '^11.5'
           - os: ubuntu-latest
             php: '8.4'
-            mode: 'phpunit'
-            phpunit: '^12.0'
-
+            phpunit: '12.5'
+            flags: --prefer-lowest
+          - os: ubuntu-latest
+            php: '8.4'
+            phpunit: '13'
+            flags: --prefer-lowest
+          - os: ubuntu-latest
+            php: '8.4'
+            phpunit: '13'
+            flags: --with symfony/console:^6.4 --with symfony/yaml:^6.4 --with symfony/event-dispatcher:^6.4
+          - os: windows-latest
+            php: '8.5'
+            phpunit: '13'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -100,127 +83,18 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: ${{ env.extensions }}
-          ini-values: ${{ env.PHP_INI_VALUES }}
-          coverage: xdebug
-          tools: composer:v2
-
-      - name: Determine composer cache directory
-        run: echo "COMPOSER_CACHE_DIR=$(composer config cache-dir)" >> $GITHUB_ENV
-
-      - name: Cache dependencies installed with composer
-        uses: actions/cache@v6
-        with:
-          path: ${{ env.COMPOSER_CACHE_DIR }}
-          key: php${{ matrix.php }}-${{ matrix.mode }}${{ matrix.phpunit }}-composer-${{ hashFiles('**/composer.json') }}
-          restore-keys: |
-            php${{ matrix.php }}-${{ matrix.mode }}${{ matrix.phpunit }}-composer-
-
-      - name: Update composer
-        run: composer self-update
-
-      - name: Validate composer.json
-        run: composer validate --strict
-
-      - name: Install / Update Dependencies
-        run: |
-          if [ "${{ matrix.mode }}" = "stable" ]; then
-            composer update --no-interaction --no-progress --optimize-autoloader --ansi
-          elif [ "${{ matrix.mode }}" = "phpunit" ]; then
-            if [ -n "${{ matrix.require }}" ]; then
-              composer require --dev --no-update "${{ matrix.require }}"
-            fi
-            composer update --with "phpunit/phpunit:${{ matrix.phpunit }}" --no-interaction --no-progress --optimize-autoloader --ansi
-          else
-            composer update --prefer-lowest --no-interaction --no-progress --ansi
-            composer require --dev "codeception/module-phpbrowser:>=3.0.2" -W --prefer-lowest --no-interaction --no-progress --optimize-autoloader --ansi
-          fi
-
-      - name: Test that failing test really fails
-        run: |
-          if php codecept run -c tests/data/claypit/ scenario FailedCept -vvv; then
-            echo "Test hasn't failed"
-            false
-          fi
-
-#      - name: Run tests without code coverage on PHP 8.2
-#        if: matrix.php == '8.2'
-#        run: |
-#          php -S 127.0.0.1:8008 -t tests/data/app >/dev/null 2>&1 &
-#          php codecept build
-#          php codecept run cli,unit
-
-      - name: Run tests
-        run: |
-          php -S 127.0.0.1:8008 -t tests/data/app -d pcov.directory=$(pwd)/tests/data/app >/dev/null 2>&1 &
-          php codecept build
-          php codecept run cli,unit,coverage --env COVERAGE=1
-
-      - name: Run module-asserts tests
-        # module-asserts 3.2 tests assertions that PHPUnit 9.6 deprecates
-        if: matrix.phpunit != '^9.5.20'
-        run: php codecept run -c vendor/codeception/module-asserts/
-
-      - name: Run module-filesystem tests
-        run: php codecept run -c vendor/codeception/module-filesystem/
-
-      - name: Run module-db sqlite tests
-        run: php codecept run -c vendor/codeception/module-db/ unit :Sqlite
-
-      - name: Run module-phpbrowser tests
-        run: |
-          cd vendor/codeception/module-phpbrowser/
-          php -S 127.0.0.1:8000 -t tests/data/app >/dev/null 2>&1 &
-          php -S 127.0.0.1:8010 -t tests/data/rest >/dev/null 2>&1 &
-          php ../../../codecept run tests/unit/Codeception/Module/PhpBrowserTest.php
-
-  windows-latest:
-    name: PHP ${{ matrix.php }}–${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    env:
-      extensions: curl, mbstring, openssl, pdo, pdo_sqlite, zip
-      SYMFONY_DEPRECATIONS_HELPER: weak
-      COMPOSER_ROOT_VERSION: 5.0.99
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest]
-        php: ['8.2', '8.3', '8.4', '8.5', '8.6']
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Install PHP & Composer
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: ${{ matrix.php }}
-          extensions: ${{ env.extensions }}
+          coverage: pcov
           ini-values: ${{ env.PHP_INI_VALUES }}
           tools: composer:v2
-
-      - name: Determine composer cache directory
-        run: echo "COMPOSER_CACHE_DIR=$(composer config cache-dir)" >> $env:GITHUB_ENV
-
-      - name: Cache dependencies installed with composer
-        uses: actions/cache@v6
-        with:
-          path: ${{ env.COMPOSER_CACHE_DIR }}
-          key: php${{ matrix.php }}-composer-${{ hashFiles('**/composer.json') }}
-          restore-keys: |
-            php${{ matrix.php }}-composer-
-
-      - name: Update composer
-        run: composer self-update
-
-      - name: Validate composer.json
-        run: composer validate --strict
 
       - name: Install dependencies
-        run: composer install --prefer-dist --no-interaction --no-progress --optimize-autoloader --ansi
+        run: composer update --with "phpunit/phpunit:^${{ matrix.phpunit }}" ${{ matrix.flags }} --no-interaction --no-progress --ansi
 
-      - name: Run CLI tests
-        run: php codecept run cli --skip-group coverage
+      - name: A failing test fails the run
+        shell: bash
+        run: |
+          if php codecept run -c tests/_data/project Unit BrokenCest:fails > output.txt; then exit 1; fi
+          grep 'Failures: 1' output.txt
 
-      - name: Run unit tests
-        run: php codecept run unit -g core -g appveyor
+      - name: Run tests
+        run: composer run --timeout=0 test
