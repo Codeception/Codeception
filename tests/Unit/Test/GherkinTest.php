@@ -13,6 +13,7 @@ use Codeception\Exception\TestParseException;
 use Codeception\Test\Gherkin;
 use Codeception\Test\Loader\Gherkin as Loader;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\UnitTestCase;
 
 final class GherkinTest extends UnitTestCase
@@ -93,6 +94,45 @@ final class GherkinTest extends UnitTestCase
         self::assertSame([false, true], [$tests[0]->getMetadata()->isBlocked(), str_ends_with($tests[0]->getFileName(), 'shop.feature')]);
     }
 
+    public function testReadsRulesAndDescriptions(): void
+    {
+        [$first, $second, $third] = $this->load(<<<'FEATURE'
+            Feature: Buying
+              Background:
+                Given I have 5 books
+
+              @cash
+              Rule: Books cost money
+                Background:
+                  Given I have 1 books
+
+                @fast
+                Scenario: Buy one
+                  Only once a day
+                  When I buy "Dune"
+
+              Rule: Nobody buys nothing
+                Scenario Outline: Buy many
+                  All at once
+                  When I buy "<title>"
+                  Examples: famous ones
+                    | title     |
+                    | Emma\nAda |
+                Scenario: Look around
+            FEATURE);
+        self::assertSame(['Buy one', 'Buy many | Emma\nAda', 'Look around'], [$first->getScenarioTitle(), $second->getScenarioTitle(), $third->getScenarioTitle()]);
+        self::assertEqualsCanonicalizing(['cash', 'fast'], $first->getMetadata()->getGroups());
+        self::assertSame("I WANT TO BUYING: BUY ONE\n\nOnly once a day\nGiven I have 5 books\nGiven I have 1 books\nWhen I buy \"Dune\"\n\n", $first->getScenarioText());
+        self::assertStringStartsWith("I WANT TO BUYING: BUY MANY | EMMA\\NADA\n\nAll at once\n", $second->getScenarioText());
+        self::assertSame([[], []], [$second->getMetadata()->getGroups(), $second->undefinedSteps()]);
+    }
+
+    public function testStepsTakeTextAndTables(): void
+    {
+        [$test] = $this->load("Feature: A\n Scenario: B\n  Given I have 5 books\n   \"\"\"\n   \\\"\\\"\\\"\n   \"\"\"\n   | a |\n");
+        self::assertStringEndsWith("Given I have 5 books\n   \"\"\"\n   \"\"\"\n   \"\"\"\n   | a |\n\n", $test->getScenarioText());
+    }
+
     public function testNoticesUndefinedAndAmbiguousSteps(): void
     {
         [$undefined, $ambiguous] = $this->load("Feature: A\n Scenario: B\n  Given I fly\n  And I swim\n Scenario: C\n  Given I pay 5\n");
@@ -117,6 +157,15 @@ final class GherkinTest extends UnitTestCase
     {
         [$test] = $this->load("# language: de\nFunktionalität: Einkaufen\n  Szenario: Eines\n    Angenommen I have 5 books\n");
         self::assertSame(['Einkaufen: Eines', false], [$test->toString(), $test->getMetadata()->isBlocked()]);
+    }
+
+    #[TestWith(["@fast @very slow\nFeature: A\n", 'whitespace'])]
+    #[TestWith(["# language: klingon\nFeature: A\n", 'klingon'])]
+    public function testRejectsWhatOtherParsersReject(string $feature, string $message): void
+    {
+        $this->expectException(TestParseException::class);
+        $this->expectExceptionMessageMatches("~shop\.feature'\n.*$message~i");
+        $this->load($feature);
     }
 
     public function testExplainsMistakes(): void
