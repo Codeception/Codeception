@@ -34,6 +34,7 @@ final class FriendTest extends UnitTestCase
         self::assertSame(['new', 'mine'], [$seen, $browser->session]);
         try {
             $friend->does(static fn() => throw new \LogicException($browser->session));
+            self::fail('The failure should stop the test');
         } catch (\LogicException $e) {
             self::assertSame(['changed', 'changed'], [$e->getMessage(), $browser->session], 'The session is needed to save its page');
         }

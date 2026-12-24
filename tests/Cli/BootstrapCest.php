@@ -26,6 +26,7 @@ final class BootstrapCest
         foreach (['Acceptance', 'Functional', 'Unit'] as $suite) {
             $I->assertSame("{$suite}Tester", Yaml::parse($I->grabProjectFile("tests/$suite.suite.yml"))['actor']);
             $I->assertStringContainsString('namespace Tests\Support;', $I->grabProjectFile("tests/Support/{$suite}Tester.php"));
+            $I->assertStringContainsString('@method void expectTo($prediction)', $I->grabProjectFile("tests/Support/{$suite}Tester.php"));
         }
         $I->runCodecept('generate:cest', 'Unit', 'First');
         $I->runCodecept('run');
@@ -112,16 +113,16 @@ final class BootstrapCest
     {
         $I->runCodecept('init', 'Unknown');
         $I->seeFailure();
-        $I->seeInOutput('Unknown');
+        $I->seeInOutput('Template Unknown does not exist');
     }
 
     public function ignoresGeneratedFiles(CliTester $I): void
     {
-        $I->amInAnEmptyProject();
         $I->runCodecept('bootstrap', '-s', 'Shop');
         foreach (['tests/_output', 'tests/Support/_generated'] as $directory) {
             $I->assertSame("*\n!.gitignore\n", $I->grabProjectFile("$directory/.gitignore"));
         }
+        $I->dontSeeProjectFile('tests/_output/.gitkeep');
         $I->grabProjectFile('tests/Support/Data/.gitkeep');
         $I->assertStringContainsString("namespace: Shop\n", $I->grabProjectFile('codeception.yml'));
         $I->runCodecept('clean');
@@ -132,11 +133,11 @@ final class BootstrapCest
     #[Examples('Codeception\Template\Bootstrap')]
     public function bootstrapsFromATemplate(CliTester $I, Example $example): void
     {
-        $I->amInAnEmptyProject();
         $I->runCodecept('init', $example[0]);
         $I->seeSuccess();
         foreach (['Acceptance', 'Functional', 'Unit'] as $suite) {
             $I->grabProjectFile("tests/$suite.suite.yml");
+            $I->grabProjectFile("tests/Support/{$suite}Tester.php");
         }
     }
 }

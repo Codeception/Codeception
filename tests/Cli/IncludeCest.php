@@ -36,6 +36,10 @@ final class IncludeCest
         $I->seeInOutput('[Shop]: tests from');
         $I->seeInOutput('[Cart]: tests from');
         $I->seeInOutput('Tests: 4, Assertions: 4, Failures: 1.');
+        $I->runCodecept('run', '*::Unit,*::Api');
+        $I->seeInOutput('Tests: 3, Assertions: 3, Failures: 1.');
+        $I->runCodecept('run', 'packages/shop/tests/Unit/ShopTest.php');
+        $I->dontSeeInOutput('tests from');
     }
 
     #[ExampleRow(['Unit'], ['RootTest'])]
@@ -45,8 +49,9 @@ final class IncludeCest
     #[ExampleRow(['packages/shop::Unit'], ['ShopTest'])]
     #[ExampleRow(['Shop::unit,Cart::Unit'], ['ShopTest', 'CartTest'])]
     #[ExampleRow(['packages/shop/parts/cart/tests/Unit/CartTest.php'], ['CartTest'])]
+    #[ExampleRow(['packages/shop/parts/cart/tests/Unit/CartTest.php:other'], [])]
     #[ExampleRow(['packages/shop/tests/Unit'], ['ShopTest'])]
-    #[ExampleRow(['--skip', 'Api'], ['RootTest', 'ShopTest', 'CartTest'])]
+    #[ExampleRow(['--skip', 'Other,Api'], ['RootTest', 'ShopTest', 'CartTest'])]
     public function selectsProjects(CliTester $I, Example $example): void
     {
         [$arguments, $expected] = $example;
@@ -73,6 +78,9 @@ final class IncludeCest
         $I->writeProjectFile('codeception.yml', "include: [packages/shop]\npaths: {output: out}\nextensions: {enabled: [Codeception\\Extension\\RunFailed]}");
         $I->runCodecept('run');
         $I->seeFailure();
+        $I->assertSame('packages/shop/tests/Api/OrderTest.php:testfails', $I->grabProjectFile('out/failed'));
+        $I->writeProjectFile('out/failed', '');
+        $I->runCodecept('run', 'packages/shop/tests');
         $I->assertSame('packages/shop/tests/Api/OrderTest.php:testfails', $I->grabProjectFile('out/failed'));
         $I->runCodecept('run', '-g', 'failed');
         $I->seeInOutput('Tests: 1, Assertions: 1, Failures: 1.');
@@ -108,6 +116,11 @@ final class IncludeCest
         $I->runCodecept('run', '*::Unit');
         $I->seeInOutput('OK (2 tests, 2 assertions)');
         $I->dontSeeInOutput('[Other]');
+        $I->writeProjectFile('codeception.yml', "include: ['pack*/*op']");
+        $I->writeProjectFile('packages/other/codeception.yml', 'suites: {Unit: {}}');
+        $I->runCodecept('run', '*::Unit');
+        $I->seeInOutput('OK (2 tests');
+        $I->dontSeeInOutput('[other]');
     }
 
     public function complainsAboutMissingProjects(CliTester $I): void
@@ -163,5 +176,49 @@ final class IncludeCest
         $I->writeProjectFile('b/tests/Unit/BTest.php', '<?php class BTest extends PHPUnit\Framework\TestCase { function testB() ' . Codecept::PASS . ' }');
         $I->runCodecept('run');
         $I->seeInOutput('OK (1 test');
+    }
+
+    public function runsOnlyIncludedProjects(CliTester $I): void
+    {
+        $I->amInAnEmptyProject();
+        $I->writeProjectFile('all.yml', "include: [app]\npaths: {output: out}");
+        $I->writeProjectFile('codeception.yml', '');
+        $I->writeProjectFile('app/codeception.yml', 'suites: {Unit: {actor: UnitTester, modules: {enabled: [Asserts]}}}');
+        foreach (['tests/Unit/RootTest', 'app/tests/Unit/AppTest'] as $file) {
+            $I->writeProjectFile("$file.php", '<?php class ' . basename($file) . ' extends PHPUnit\Framework\TestCase { function testIt() ' . Codecept::PASS . ' }');
+        }
+        $I->writeProjectFile('tests/Unit.suite.yml', '');
+        $I->runCodecept('run', '-c', 'all.yml');
+        $I->seeInOutput('AppTest');
+        $I->seeInOutput('OK (1 test');
+        unlink($I->grabProjectFiles('codeception.yml')[0]);
+        $I->runCodecept('build', '-c', 'all.yml', '-o', 'modules: enabled: [Codeception\Module\PhpBrowser: {url: "http://localhost"}]');
+        $I->seeSuccess();
+        $I->assertStringContainsString('function amOnPage', $I->grabProjectFile('app/tests/_support/_generated/UnitTesterActions.php'));
+        $I->runCodecept('run', '-c', 'all.yml', '-o', 'bootstrap: false', '-o', 'namespace: Other');
+        $I->seeInOutput('OK (1 test');
+        $I->dontSeeInOutput('Other');
+    }
+
+    public function namesProjectsWithoutNamespaceByTheirDirectory(CliTester $I): void
+    {
+        $I->amInAProject("include: ['packages/*/codeception.yml']");
+        foreach (['a', 'b'] as $name) {
+            $I->writeProjectFile("packages/$name/codeception.yml", 'suites: {Unit: {}}');
+            $this->writeTest($I, "packages/$name/tests/Unit/$name", '', 'passes');
+        }
+        $I->runCodecept('run', 'packages/a::Unit');
+        $I->seeInOutput('OK (1 test');
+        $I->seeInOutput('[packages/a]: tests from');
+    }
+
+    public function expectsAConfigurationInEachIncludedDirectory(CliTester $I): void
+    {
+        $I->amInAProject("include: [part]\nsuites: {Unit: {}}");
+        $this->writeTest($I, 'tests/Unit/Root', '', 'passes');
+        $I->writeProjectFile('part/readme.md', '');
+        $I->runCodecept('run');
+        $I->seeFailure();
+        $I->assertMatchesRegularExpression('~Your configuration file `\S+/part` could not be found~', $I->grabOutput());
     }
 }

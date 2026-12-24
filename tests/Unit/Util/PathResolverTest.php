@@ -14,8 +14,8 @@ final class PathResolverTest extends UnitTestCase
     #[DataProvider('posix')]
     public function testMakesPosixPathsRelative(string $path, string $project, string $relative): void
     {
-        $this->assertSame($relative, PathResolver::getRelativeDir($path, $project, '/'));
-        $this->assertSame($relative, PathResolver::getRelativeDir($path, rtrim($project, '/') . '/', '/'));
+        self::assertSame($relative, PathResolver::getRelativeDir($path, $project, '/'));
+        self::assertSame($relative, PathResolver::getRelativeDir($path, rtrim($project, '/') . '/', '/'));
     }
 
     public static function posix(): iterable
@@ -35,8 +35,8 @@ final class PathResolverTest extends UnitTestCase
     #[DataProvider('windows')]
     public function testMakesWindowsPathsRelative(string $path, string $project, string $relative): void
     {
-        $this->assertSame($relative, PathResolver::getRelativeDir($path, $project, '\\'));
-        $this->assertSame($relative, PathResolver::getRelativeDir($path, rtrim($project, '\\') . '\\', '\\'));
+        self::assertSame($relative, PathResolver::getRelativeDir($path, $project, '\\'));
+        self::assertSame($relative, PathResolver::getRelativeDir($path, rtrim($project, '\\') . '\\', '\\'));
     }
 
     public static function windows(): iterable
@@ -45,6 +45,8 @@ final class PathResolverTest extends UnitTestCase
         yield 'case makes no difference' => ['c:\APP\lib\a.php', 'C:\app\sub', '..\lib\a.php'];
         yield 'relative to the current directory of a drive' => ['E:app\lib\\', 'e:app\sub', '..\lib\\'];
         yield 'without drives' => ['\srv\lib\a.php', '\srv\app', '..\lib\a.php'];
+        yield 'without drives, only the path is absolute' => ['\srv\a.php', 'srv\app', '\srv\a.php'];
+        yield 'without drives, only the project is absolute' => ['srv\a.php', '\srv\app', 'srv\a.php'];
         yield 'another drive' => ['D:\app\a.php', 'C:\app', 'D:\app\a.php'];
         yield 'only the path has a drive' => ['C:\app\a.php', '\app', 'C:\app\a.php'];
         yield 'only the project has a drive' => ['\app\a.php', 'C:\app', '\app\a.php'];
@@ -57,7 +59,7 @@ final class PathResolverTest extends UnitTestCase
     #[TestWith(['./a.php', false])]
     public function testTellsAbsolutePaths(string $path, bool $isAbsolute): void
     {
-        $this->assertSame($isAbsolute, PathResolver::isPathAbsolute($path));
-        $this->assertSame($isAbsolute ? $path : codecept_root_dir($path), codecept_absolute_path($path));
+        self::assertSame($isAbsolute, PathResolver::isPathAbsolute($path));
+        self::assertSame($isAbsolute ? $path : codecept_root_dir($path), codecept_absolute_path($path));
     }
 }

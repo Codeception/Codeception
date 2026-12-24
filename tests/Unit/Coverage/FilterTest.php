@@ -18,7 +18,7 @@ final class FilterTest extends UnitTestCase
 {
     protected function setUp(): void
     {
-        foreach (['codeception.yml', 'src/A.php', 'src/readme.md', 'src/Deep/B.php', 'src/Deep/BTest.php', 'src/Deep/legacy.inc', 'lib/A.php'] as $file) {
+        foreach (['codeception.yml', 'src/A.php', 'src/readme.md', 'src/Deep/B.php', 'src/Deep/BTest.php', 'src/Deep/legacy.inc', 'src/.hidden.php', 'lib/A.php'] as $file) {
             $this->write($file);
         }
         Configuration::config($this->directory());
@@ -42,14 +42,16 @@ final class FilterTest extends UnitTestCase
     public static function patterns(): iterable
     {
         yield 'file' => [['include' => ['src/A.php']], ['src/A.php']];
+        yield 'leading dot' => [['include' => ['src/*'], 'exclude' => ['./src/Deep']], ['src/.hidden.php', 'src/A.php']];
         yield 'leading slash' => [['include' => ['/src/A.php']], ['src/A.php']];
         yield 'directory' => [['include' => ['src/Deep']], ['src/Deep/B.php', 'src/Deep/BTest.php']];
-        yield 'any depth' => [['include' => ['src/*']], ['src/A.php', 'src/Deep/B.php', 'src/Deep/BTest.php']];
+        yield 'depth' => [['include' => ['src/*/*.php']], ['src/Deep/B.php', 'src/Deep/BTest.php']];
+        yield 'any depth' => [['include' => ['src/*']], ['src/.hidden.php', 'src/A.php', 'src/Deep/B.php', 'src/Deep/BTest.php']];
         yield 'mask' => [['include' => ['src/*Test.php']], ['src/Deep/BTest.php']];
         yield 'mask of directories' => [['include' => ['*/A.php']], ['lib/A.php', 'src/A.php']];
         yield 'other extensions' => [['include' => ['src/*.inc']], ['src/Deep/legacy.inc']];
-        yield 'exclusion' => [['include' => ['src/*', 'lib'], 'exclude' => ['src/Deep/*', 'lib/A.php']], ['src/A.php']];
-        yield 'former names' => [['whitelist' => ['include' => ['src/*'], 'exclude' => ['src/Deep']]], ['src/A.php']];
+        yield 'exclusion' => [['include' => ['src/*', 'lib'], 'exclude' => ['src/Deep/*', 'lib/A.php']], ['src/.hidden.php', 'src/A.php']];
+        yield 'former names' => [['whitelist' => ['include' => ['src/*'], 'exclude' => ['src/Deep']]], ['src/.hidden.php', 'src/A.php']];
         yield 'missing' => [['include' => ['missing/*', 'src/Missing.php']], []];
         yield 'nothing' => [[], []];
     }

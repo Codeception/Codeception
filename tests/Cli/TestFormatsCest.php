@@ -25,6 +25,16 @@ final class TestFormatsCest
         $I->seeInOutput('OK (1 test');
     }
 
+    public function loadsEveryClassOfAFile(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $class = 'class SameTest extends \PHPUnit\Framework\TestCase { function testIt() ' . Codecept::PASS . ' }';
+        $I->writeProjectFile('tests/Unit/ManyTest.php', "<?php namespace A { $class } namespace B { $class }");
+        $I->writeProjectFile('tests/Unit/ManyCest.php', '<?php class OneCest { function a() {} } class TwoCest { function b() {} }');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (4 tests');
+    }
+
     public function runsCestsWithMagicMethods(CliTester $I): void
     {
         $I->writeProjectFile('tests/Unit/MagicCest.php', '<?php class MagicCest { function __call($n, $a) { throw new Exception($n); } function passes() {} }');
@@ -58,8 +68,10 @@ final class TestFormatsCest
             static function tearDownAfterClass(): void { echo "[tear down]"; }
             /** @afterClass */ static function last() { echo "[last]"; }
             function testA() ' . Codecept::PASS);
+        $I->writeProjectFile('tests/Unit/BTest.php', '<?php class BTest extends Codeception\Test\Unit { static function _setUpBeforeClass() { echo "[old up]"; } static function _tearDownAfterClass() { echo "[old down]"; } /** @beforeClass */ static function early() { echo "[early]"; } function testB() ' . Codecept::PASS . ' }');
         $I->runCodecept('run');
         $I->assertMatchesRegularExpression('~\[first\].*\[set up\].*\[tear down\].*\[last\]~s', $I->grabOutput());
+        $I->assertMatchesRegularExpression('~\[early\]\[old up\].*\[old down\]~s', $I->grabOutput());
         $I->assertMatchesRegularExpression('~\[begin\].*\[set up\].*\[tear down\].*\[end\]~s', $I->grabOutput());
     }
 
@@ -69,13 +81,17 @@ final class TestFormatsCest
         $I->writeTest('ATest', '/** @dataProvider data */ function testA($x) { $this->assertTrue($x); } static function data() { return [[false], [true]]; } /** @depends testA */ function testB() ' . Codecept::PASS);
         $I->runCodecept('run');
         $I->seeInOutput('Tests: 3, Assertions: 2, Failures: 1, Skipped: 1.');
+        $I->writeProjectFile('tests/Unit/ATest.php', str_replace('[false]', '[true]', $I->grabProjectFile('tests/Unit/ATest.php')));
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (3 tests');
     }
 
     public function setsTheTesterNextToOtherProperties(CliTester $I): void
     {
         $I->writeProjectFile('tests/Unit/PropertyTest.php', '<?php class PropertyTest extends Codeception\Test\Unit { private $unitTester = null; protected Support\UnitTester $tester; function testIt() { $this->assertNotNull($this->tester); $this->assertNull($this->unitTester); } }');
-        $I->runCodecept('run', 'Unit', 'PropertyTest');
-        $I->seeInOutput('OK (1 test, 2 assertions)');
+        $I->writeProjectFile('tests/Unit/OtherTest.php', '<?php class OtherTest extends Codeception\Test\Unit { private $unitTester = null; function testIt() { $this->assertNull($this->unitTester); } }');
+        $I->runCodecept('run', 'Unit', '--filter', 'PropertyTest|OtherTest');
+        $I->seeInOutput('OK (2 tests, 3 assertions)');
     }
 
     public function findsStepsWhosePatternEndsTheComment(CliTester $I): void
@@ -125,8 +141,11 @@ final class TestFormatsCest
         $I->amInAProject('suites: {Unit: {}}');
         $I->writeTest('ATest', 'private static $made; function testA() { $this->assertTrue(true); self::$made = new stdClass(); self::$made->part = new stdClass(); return self::$made; }
             #[PHPUnit\Framework\Attributes\DependsUsingDeepClone("testA")] function testB($x) { $this->assertNotSame(self::$made->part, $x->part); }');
+        $I->writeTest('BTest', 'function testA() { $this->assertTrue(true); return [new ArrayObject([1])]; }
+            #[PHPUnit\Framework\Attributes\DependsUsingDeepClone("testA")] function testB($x) { $x[0]->append(2); $this->assertCount(2, $x[0]); }
+            #[PHPUnit\Framework\Attributes\DependsUsingDeepClone("testA")] function testC($x) { $this->assertCount(1, $x[0]); }');
         $I->runCodecept('run');
-        $I->seeInOutput('OK (2 tests, 2 assertions)');
+        $I->seeInOutput('OK (5 tests, 5 assertions)');
     }
 
     public function runsDataSetsOfTheSameName(CliTester $I): void
@@ -339,5 +358,50 @@ final class TestFormatsCest
         $I->writeTest('ATest', '/** @test */ function works() ' . Codecept::PASS);
         $I->runCodecept('run');
         $I->seeInOutput('OK (1 test,');
+    }
+
+    public function keepsDefaultsOfParameters(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {actor: UnitTester}}');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { protected function login(UnitTester $I, string $role = "admin") { echo "[$role]"; } #[Codeception\Attribute\Before("login")] function a(UnitTester $I, $scenario, $x = 5) { echo "[$x]", $scenario::class; } }');
+        $I->runCodecept('run');
+        $I->seeSuccess();
+        $I->seeInOutput('[admin][5]Codeception\Scenario');
+    }
+
+    public function readsExamplesOnlyWhereTheyBelong(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile('tests/Unit/ATest.php', "<?php /**\n * @example {\n *   documentation\n * }\n */ class ATest extends PHPUnit\Framework\TestCase { function testA() " . Codecept::PASS . ' }');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (1 test');
+    }
+
+    public function namesTheFileThatCannotBeLoaded(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        foreach (['class ACest extends Missing {}' => 'Class "Missing" not found', 'throw new Exception("no database");' => 'no database'] as $code => $message) {
+            $I->writeProjectFile('tests/Unit/ACest.php', "<?php $code");
+            $I->runCodecept('run');
+            $I->seeFailure();
+            $I->seeInOutput("tests/Unit/ACest.php' on line 1\n$message");
+        }
+        $I->writeProjectFile('tests/Unit/broken.php', '<?php nonsense(');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php require "broken.php";');
+        $I->runCodecept('run');
+        $I->seeInOutput("tests/Unit/broken.php' on line 1");
+    }
+
+    public function skipsTestsWithoutData(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', '#[C\DataProvider("none")] function testA($x) {} static function none() { return []; }');
+        $I->runCodecept('run');
+        $I->seeInOutput('Tests: 1, Assertions: 0, Errors: 1.');
+        if (method_exists(\PHPUnit\Framework\Attributes\DataProvider::class, 'skipWhenEmpty')) {
+            $I->writeTest('ATest', '#[PHPUnit\Framework\Attributes\DataProvider("none", skipWhenEmpty: true)] function testA($x) {} static function none() { return []; }');
+            $I->runCodecept('run');
+            $I->seeInOutput('Tests: 1, Assertions: 0, Skipped: 1.');
+        }
     }
 }

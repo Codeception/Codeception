@@ -15,6 +15,7 @@ use Codeception\Exception\ThrowableWrapper;
 use Codeception\Lib\Connector\Shared\PhpSuperGlobalsConverter;
 use Codeception\Lib\Interfaces\RequiresPackage;
 use Codeception\Module;
+use Codeception\Module\Asserts;
 use PHPUnit\Framework\AssertionFailedError;
 use Tests\Support\UnitTestCase;
 
@@ -77,6 +78,7 @@ final class ModuleTest extends UnitTestCase
         self::assertSame(self::class . ': x', new ModuleException($this, 'x')->getMessage());
         self::assertStringStartsWith("Db module is not configured!\n \nurl", new ModuleConfigException('Codeception\Module\Db', 'url')->getMessage());
         self::assertStringStartsWith(self::class . ' module is not', new ModuleConfigException($this, 'url')->getMessage());
+        self::assertSame("Asserts module is not configured!\n \nurl", new ModuleConfigException(new Asserts(self::container()), 'url')->getMessage());
         self::assertStringStartsWith("[Db] module requirements not met", new ModuleRequireException('Db', 'x')->getMessage());
         self::assertStringStartsWith('A module conflicts with ' . self::class, new ModuleConflictException('A', $this)->getMessage());
         self::assertSame("Logger\n\nx", new ExtensionException('Logger', 'x')->getMessage());

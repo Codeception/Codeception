@@ -13,9 +13,9 @@ final class AnnotationTest extends UnitTestCase
     #[DataProvider('comments')]
     public function testReadsComments(string $comment, array $expected): void
     {
-        $this->assertSame($expected, Annotation::fetchAllAnnotationsFromDocblock($comment));
+        self::assertSame($expected, Annotation::fetchAllAnnotationsFromDocblock($comment));
         foreach ($expected as $name => $values) {
-            $this->assertSame($values, Annotation::fetchAnnotationsFromDocblock($name, $comment));
+            self::assertSame($values, Annotation::fetchAnnotationsFromDocblock($name, $comment));
         }
     }
 
@@ -31,21 +31,21 @@ final class AnnotationTest extends UnitTestCase
     public function testReadsClassesAndMethods(): void
     {
         $class = Annotation::forClass(Annotated::class);
-        $this->assertSame('ann', $class->fetch('author'));
-        $this->assertSame(['one', 'two'], $class->fetchAll('tag'));
-        $this->assertNull($class->fetch('missing'));
-        $this->assertSame([], $class->fetchAll('missing'));
+        self::assertSame('ann', $class->fetch('author'));
+        self::assertSame(['one', 'two'], $class->fetchAll('tag'));
+        self::assertNull($class->fetch('missing'));
+        self::assertSame([], $class->fetchAll('missing'));
 
         $method = Annotation::forMethod(new Annotated(), 'method');
-        $this->assertSame('int', $method->fetch('return'));
-        $this->assertSame(['$a', '$b'], $method->fetchAll('param'));
-        $this->assertNull(Annotation::forMethod(Annotated::class, 'plain')->fetch('return'));
+        self::assertSame('int', $method->fetch('return'));
+        self::assertSame(['$a', '$b'], $method->fetchAll('param'));
+        self::assertNull(Annotation::forMethod(Annotated::class, 'plain')->fetch('return'));
     }
 
     #[DataProvider('values')]
     public function testReadsStructuredValues(string $text, ?array $expected): void
     {
-        $this->assertSame($expected, Annotation::arrayValue($text));
+        self::assertSame($expected, Annotation::arrayValue($text));
     }
 
     public static function values(): iterable

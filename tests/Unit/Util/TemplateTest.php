@@ -15,7 +15,7 @@ final class TemplateTest extends UnitTestCase
     {
         $template = new Template($text);
         array_walk($values, static fn(mixed $value, string $name) => $template->place($name, $value));
-        $this->assertSame($expected, $template->produce());
+        self::assertSame($expected, $template->produce());
     }
 
     public static function texts(): iterable
@@ -30,7 +30,7 @@ final class TemplateTest extends UnitTestCase
     public function testDelimitersCanBeChosen(): void
     {
         $template = new Template('%name% {{name}}', '%', '%');
-        $this->assertSame('Ann {{name}}', $template->place('name', 'Ann')->produce());
-        $this->assertSame('Ann', $template->getVar('name'));
+        self::assertSame('Ann {{name}}', $template->place('name', 'Ann')->produce());
+        self::assertSame('Ann', $template->getVar('name'));
     }
 }

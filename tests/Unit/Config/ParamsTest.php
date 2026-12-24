@@ -25,6 +25,7 @@ final class ParamsTest extends UnitTestCase
         yield 'within text' => ['mysql:host=%host%;port=%port%', 'mysql:host=db;port=3306'];
         yield 'unknown' => ['%unknown%', '%unknown%'];
         yield 'unknown within text' => ['x %unknown% %db.none%', 'x %unknown% %db.none%'];
+        yield 'item of a text' => ['%host.name%', '%host.name%'];
         yield 'array within text' => ['x %db%', 'x %db%'];
         yield 'percentage' => ['100% of 20%', '100% of 20%'];
         yield 'other types' => [[1, true, null], [1, true, null]];
@@ -71,9 +72,9 @@ final class ParamsTest extends UnitTestCase
     #[RunInSeparateProcess]
     public function testCombinesSources(): void
     {
-        $env = $this->write('.env', "HOST=file\nUSER_NAME=davert\n");
-        self::assertSame(['HOST' => 'inline', 'USER_NAME' => 'davert'], Params::load([$env, ['HOST' => 'inline']]));
-        self::assertSame(['file', 'davert'], [$_ENV['HOST'], $_SERVER['USER_NAME']]);
+        $env = $this->write('.env', "SHOP_HOST=file\nSHOP_USER=davert\n");
+        self::assertSame(['SHOP_HOST' => 'inline', 'SHOP_USER' => 'davert'], Params::load([$env, ['SHOP_HOST' => 'inline']]));
+        self::assertSame(['file', 'davert'], [$_ENV['SHOP_HOST'], $_SERVER['SHOP_USER']]);
     }
 
     #[RunInSeparateProcess]

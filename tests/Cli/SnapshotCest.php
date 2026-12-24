@@ -48,6 +48,9 @@ final class SnapshotCest
         $I->runCodecept('run', 'Unit', 'PricesCest:comparesText');
         $I->seeSuccess();
         $I->assertSame('<b>5</b>', $I->grabProjectFile('tests/_data/Support.Prices.txt'));
+        $I->writeProjectFile('prices.json', '"<b>6</b>"');
+        $I->runCodecept('run', 'Unit', 'PricesCest:comparesText');
+        $I->seeFailure();
     }
 
     public function asksUnlessTheSnapshotDecides(CliTester $I): void
@@ -57,6 +60,8 @@ final class SnapshotCest
         $I->writeProjectFile('price', '5');
         $I->runCodecept('run', 'Unit', 'PricesCest:compares');
         $I->writeProjectFile('price', '6');
+        $I->runCodecept('run', 'Unit', 'PricesCest:compares', '--debug');
+        $I->seeFailure();
         $I->willType('y');
         $I->runCodecept('run', 'Unit', 'PricesCest:keeps', '--debug');
         $I->seeFailure();

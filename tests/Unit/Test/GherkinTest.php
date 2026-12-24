@@ -29,6 +29,10 @@ final class GherkinTest extends UnitTestCase
         yield 'number' => ['I have :num books', 'I have 5 books', ['5']];
         yield 'negative decimal' => ['it is :num degrees', 'it is -1.5 degrees', ['-1.5']];
         yield 'price' => ['it costs :price', 'it costs $1,000.50', ['1,000.50']];
+        yield 'price in pounds' => ['it costs :price', 'it costs £3.5', ['3.5']];
+        yield 'currency after the price' => ['it costs :price', 'it costs 3.5$', ['3.5']];
+        yield 'price in quotes' => ['it costs :price €', 'it costs "1,5" €', ['1,5']];
+        yield 'number in quotes' => ['I have :num cow(s)', 'I have "1" cow', ['1']];
         yield 'price in euros' => ['it costs :price', 'it costs 10€', ['10']];
         yield 'percentage' => ['it is :part off', 'it is 10% off', ['10']];
         yield 'unquoted text' => ['I have :name', 'I have books', null];
@@ -43,6 +47,7 @@ final class GherkinTest extends UnitTestCase
         yield 'address' => ['I open http://a/b', 'I open http://a/b', []];
         yield 'nothing but the whole step' => ['I have :num', 'Now I have 1', null];
         yield 'regular expression' => ['/^I have (\w+) books?$/i', 'i have many books', ['many']];
+        yield 'modifiers in upper case' => ['/^I have (.+) books?$/iuD', 'I have many books', ['many']];
         yield 'unicode' => ['Ich öffne die Tür(en)', 'Ich öffne die Türen', []];
     }
 
@@ -94,7 +99,7 @@ final class GherkinTest extends UnitTestCase
         self::assertStringContainsString('`I fly` not found', $undefined->getMetadata()->getIncomplete());
         self::assertStringContainsString('`I swim` not found', $undefined->getMetadata()->getIncomplete());
         self::assertStringContainsString('Ambiguous step: `I pay 5` matches multiple definitions', $ambiguous->getMetadata()->getIncomplete());
-        self::assertStringContainsString('ShopContext:pay', $ambiguous->getMetadata()->getIncomplete());
+        self::assertStringMatchesFormat('%A- %s (%sShopContext:pay)%w- %s (%sShopContext:payFive)', $ambiguous->getMetadata()->getIncomplete());
     }
 
     public function testChoosesContexts(): void

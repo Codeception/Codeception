@@ -38,6 +38,8 @@ final class StepsCest
             $I->seeInOutput("BrokenCest: Fails\nSignature: BrokenCest:fails\nTest: tests/Unit/BrokenCest.php:fails\nScenario --\n I assert same 4,3\n FAIL\n");
             $I->seeInOutput(" I assert true true\n PASSED\n");
         }
+        $I->runCodecept('run', 'Unit', 'BrokenCest:dependsOnFailure', '--steps');
+        $I->seeInOutput("Scenario --\n SKIPPED\nThis test depends on BrokenCest:fails to pass\n");
     }
 
     public function tellsHowOftenItRetries(CliTester $I): void
@@ -71,5 +73,36 @@ final class StepsCest
         $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function a($I) { $I->buy("tea"); } }');
         $I->runCodecept('run');
         $I->seeInOutput('[ordered tea]');
+    }
+
+    public function decoratesActionsOfAnyKind(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [\\Shop]}}}");
+        $I->writeProjectFile('classes.php', '<?php class Shop extends Codeception\Module { function seeCount(int $n): int { $this->assertSame(1, $n); return $n; } function seeIt() {} function canSeeIt() { echo "[own]"; } }');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function a(UnitTester $I) { $I->canSeeCount(2); $I->canSeeIt(); } }');
+        $I->runCodecept('run');
+        $I->seeInOutput('[own]');
+        $I->seeInOutput('Tests: 1, Assertions: 1, Failures: 1.');
+    }
+
+    public function printsStepsOnceInAnyDirectory(CliTester $I): void
+    {
+        $I->amInAnEmptyProject();
+        $I->writeProjectFile('my_generated/codeception.yml', 'suites: {Unit: {actor: UnitTester, modules: {enabled: [Asserts]}}}');
+        $I->writeProjectFile('my_generated/tests/Unit/ACest.php', '<?php class ACest { function a(UnitTester $I) { $I->assertTrue(false); } }');
+        $I->runCodecept('run', '-c', 'my_generated', '--steps');
+        $I->seeInOutput("Scenario --\n I assert true false\n FAIL");
+        $I->seeInOutput('$I->assertTrue(false) at tests/Unit/ACest.php:1');
+    }
+
+    public function rebuildsActorsWhenDecoratorsChange(CliTester $I): void
+    {
+        $settings = $I->grabProjectFile('tests/Steps.suite.yml');
+        $I->writeProjectFile('tests/Steps.suite.yml', str_replace('    - Codeception\Step\TryTo', '', $settings));
+        $I->runCodecept('run', 'Steps');
+        $I->assertStringNotContainsString('function tryTo', $I->grabProjectFile('tests/Support/_generated/StepsTesterActions.php'));
+        $I->writeProjectFile('tests/Steps.suite.yml', $settings);
+        $I->runCodecept('run', 'Steps');
+        $I->assertStringContainsString('function tryTo', $I->grabProjectFile('tests/Support/_generated/StepsTesterActions.php'));
     }
 }

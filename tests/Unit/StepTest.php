@@ -38,6 +38,9 @@ final class StepTest extends UnitTestCase
     public function testWritesNegationsAsText(): void
     {
         self::assertSame('don\'t see "x"', (string) new Action('dontSee', ['x']));
+        self::assertSame('cant see "x"', (string) new ConditionalAssertion('dontSee', ['x']));
+        self::assertSame('accept popup ', (string) new Action('acceptPopup'));
+        self::assertSame('see übung ', (string) new Action('seeÜbung'));
     }
 
     #[DataProvider('sentences')]
@@ -55,9 +58,18 @@ final class StepTest extends UnitTestCase
         yield 'slashes and unicode' => [['http://a.b/ü', 'A\B'], '"http://a.b/ü","A\B"'];
         yield 'binary' => [["\xff"], "\"\u{fffd}\""];
         yield 'object' => [[new \ArrayObject()], '"ArrayObject"'];
+        yield 'object without a name' => [[new class () implements \Countable {
+            public function count(): int
+            {
+                return 0;
+            }
+        }], '"Countable@anonymous"'];
         yield 'text object' => [[new Action('see', ['x'])], '"see "x""'];
         yield 'enumeration' => [[\RoundingMode::HalfEven], '"RoundingMode::HalfEven"'];
         yield 'closure in an array' => [[['wait' => static fn() => 1]], '{"wait":"Closure"}'];
+        yield 'callable' => [[[new \ArrayObject(), 'count']], '["ArrayObject","count"]'];
+        yield 'mock in an array' => [[[self::createStub(\ArrayObject::class)]], '["ArrayObject"]'];
+        yield 'backslashes in an array' => [[['C:\path\to']], '["C:\path\to"]'];
         yield 'quotes and line breaks' => [["it's\nhere"], '"it\'s\nhere"'];
         yield 'constraint' => [[self::equalTo(5)], '"is equal to 5"'];
     }
@@ -75,6 +87,7 @@ final class StepTest extends UnitTestCase
     }
 
     #[TestWith([['short', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'], 30, '"short","aaaaaaaaaaaaaaaaa..."'])]
+    #[TestWith([['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 1], 20, '"aaaaaaaaaaaaa...",1'])]
     #[TestWith([['aaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbb'], 21, '"aaaaa...","bbbbb..."'])]
     #[TestWith([['ääääääääääääääääääääää'], 10, '"äääää..."'])]
     #[TestWith([[[1111, 2222, 3333]], 10, '[1111,2...'])]
