@@ -15,7 +15,7 @@ abstract class Snapshot
     protected ?string $fileName = null;
 
     /** @var array|string|null */
-    protected $dataSet = null;
+    protected $dataSet;
 
     protected bool $showDiff = false;
 

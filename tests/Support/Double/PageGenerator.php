@@ -6,11 +6,11 @@ namespace Tests\Support\Double;
 
 use Codeception\Lib\Generator\Shared\Classname;
 
-final class PageGenerator
+final readonly class PageGenerator
 {
     use Classname;
 
-    public function __construct(private readonly string $name, private readonly ?array $settings = null)
+    public function __construct(private string $name, private ?array $settings = null)
     {
     }
 

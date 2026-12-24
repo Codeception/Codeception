@@ -16,12 +16,11 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
-use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
 class Application extends \Symfony\Component\Console\Application
 {
-    /** @var array<string, class-string<Command>> */
+    /** @var array<string, class-string<Command>> by name, aliases follow a pipe and a leading one hides the command */
     private const array COMMANDS = [
         'bootstrap' => Commands\Bootstrap::class,
         'build' => Commands\Build::class,
@@ -44,8 +43,8 @@ class Application extends \Symfony\Component\Console\Application
         'gherkin:steps' => Commands\GherkinSteps::class,
         'init' => Commands\Init::class,
         'run' => Commands\Run::class,
-        'self-update' => Commands\SelfUpdate::class,
-        '_completion' => Commands\CompletionFallback::class,
+        'self-update|selfupdate' => Commands\SelfUpdate::class,
+        '|_completion' => Commands\CompletionFallback::class,
     ];
 
     /** The working directory at the start, which bootstrap files may change. */
@@ -56,11 +55,13 @@ class Application extends \Symfony\Component\Console\Application
     public function __construct()
     {
         parent::__construct('Codeception', Codecept::VERSION);
+        $this->setCatchErrors();
         $factories = [];
-        foreach (self::COMMANDS as $name => $class) {
-            $factories[$name] = static fn() => new $class($name);
+        foreach (self::COMMANDS as $names => $class) {
+            foreach (array_filter(explode('|', $names)) as $name) {
+                $factories[$name] = static fn() => new $class($names);
+            }
         }
-        $factories['selfupdate'] = static fn() => new Commands\SelfUpdate('self-update');
         $this->setCommandLoader(new FactoryCommandLoader($factories));
     }
 
@@ -73,18 +74,13 @@ class Application extends \Symfony\Component\Console\Application
             is_subclass_of($class, CustomCommandInterface::class) || throw new ConfigurationException("Extension: Command $class must implement the interface " . CustomCommandInterface::class);
             $command = new $class($class::getCommandName());
             $command instanceof Command || is_callable($command) || throw new ConfigurationException("Extension: Command $class must extend " . Command::class);
-            $this->addCommands([$command]);
+            $this->addCommand($command);
         }
     }
 
     public function run(?InputInterface $input = null, ?OutputInterface $output = null): int
     {
         self::$directory = (string) getcwd();
-        if (($_SERVER['argv'][1] ?? '') === '_complete') {
-            // the shortcut of `config` belongs to another option of this command
-            $options = ['config' => new InputOption('config', null, InputOption::VALUE_OPTIONAL)] + $this->getDefinition()->getOptions();
-            $this->setDefinition(new InputDefinition([...$this->getDefinition()->getArguments(), ...array_values($options)]));
-        }
         return parent::run($input, $output ?? new Output());
     }
 
@@ -97,15 +93,10 @@ class Application extends \Symfony\Component\Console\Application
             }
             return Command::SUCCESS;
         }
-        try {
-            if (!in_array($this->getCommandName($input), ['bootstrap', 'init'], true) && !$this->loadCustomCommands($input, $output)) {
-                return Command::FAILURE;
-            }
-            return parent::doRun($input, $output);
-        } catch (\Error $e) { // symfony/console 5.4 only catches exceptions
-            $this->renderThrowable($e, $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output);
-            return max(Command::FAILURE, $e->getCode());
+        if (!in_array($this->getCommandName($input), ['bootstrap', 'init'], true) && !$this->loadCustomCommands($input, $output)) {
+            return Command::FAILURE;
         }
+        return parent::doRun($input, $output);
     }
 
     private function loadCustomCommands(InputInterface $input, OutputInterface $output): bool

@@ -47,7 +47,7 @@ class GenerateStepObject extends Generator
         $question = new Question('Add action to StepObject class (ENTER to exit): ');
         $question->setValidator(static fn(?string $action) => $action === null || preg_match('~^[a-z_]\w*$~i', $action) ? $action : throw new ConfigurationException("'$action' is not a valid name for a method"));
         $actions = [];
-        while (!is_file($file) && !$input->getOption('silent') && ($action = new QuestionHelper()->ask($input, $output, $question)) !== null) {
+        while (!is_file($file) && ($action = new QuestionHelper()->ask($input, $output, $question)) !== null) {
             $actions[] = $action;
         }
         return $actions;

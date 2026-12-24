@@ -9,6 +9,7 @@ use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\Util\ReflectionHelper;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Util\DeepCloner;
 
 class TestCaseWrapper extends Test
 {
@@ -51,7 +52,7 @@ class TestCaseWrapper extends Test
             if (array_key_exists($name, self::$results)) {
                 $result = self::$results[$name];
                 $input[$name] = match (true) {
-                    (bool) preg_match('~^clone\s~', $dependency) => self::deepClone($result),
+                    (bool) preg_match('~^clone\s~', $dependency) => DeepCloner::clone($result),
                     is_object($result) && preg_match('~^shallow\s?clone\s~i', $dependency) => clone $result,
                     default => $result,
                 };
@@ -103,12 +104,6 @@ class TestCaseWrapper extends Test
     public function fetchDependencies(): array
     {
         return array_map(fn(string $name) => self::dependencyName($name, $this->testCase::class), $this->getMetadata()->getDependencies());
-    }
-
-    private static function deepClone(mixed $result): mixed
-    {
-        // PHPUnit required myclabs/deep-copy until it got a cloner of its own
-        return class_exists(\DeepCopy\DeepCopy::class) ? new \DeepCopy\DeepCopy()->copy($result) : \PHPUnit\Util\DeepCloner::clone($result);
     }
 
     public static function dependencyName(string $dependency, string $class): string

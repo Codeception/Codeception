@@ -27,12 +27,8 @@ class ReflectionHelper
         if ($class !== null) {
             return class_exists($class) ? new \ReflectionProperty($class, $name) : throw new \ReflectionException("Class \"$class\" does not exist");
         }
-        for ($class = $object::class; $class; $class = get_parent_class($class)) {
-            if (property_exists($class, $name)) {
-                return new \ReflectionProperty($class, $name);
-            }
-        }
-        return new \ReflectionProperty($object, $name);
+        $class = array_find([$object::class, ...class_parents($object)], static fn(string $class) => property_exists($class, $name));
+        return new \ReflectionProperty($class ?? $object, $name);
     }
 
     public static function getClassShortName(object $object): string

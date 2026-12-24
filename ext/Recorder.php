@@ -225,7 +225,7 @@ class Recorder extends Extension
         }
         $this->color = $this->config['failure_color'];
         $this->hasFailed = true;
-        $this->slides || $this->record('An unexpected error occurred prior to the first step', true, $event);
+        $this->slides || $this->record('An unexpected error occurred prior to the first step', hasFailed: true, event: $event);
     }
 
     public function finish(TestEvent $event): void

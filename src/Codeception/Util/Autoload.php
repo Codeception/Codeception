@@ -51,7 +51,7 @@ class Autoload
     {
         $namespace = $class;
         do {
-            $namespace = substr($namespace, 0, (int) strrpos($namespace, '\\'));
+            $namespace = (string) strrchr($namespace, '\\', true);
             $prefix = $namespace === '' ? '' : "$namespace\\";
             foreach (self::$map[$prefix] ?? [] as $directory) {
                 $file = $directory . strtr(substr($class, strlen($prefix)), '\\', DIRECTORY_SEPARATOR) . '.php';

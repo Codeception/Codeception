@@ -21,12 +21,6 @@ class CompletionFallback extends Command
         'shell-type' => ['', self::VALUE, 'Name of the shell, the current one by default'],
     ];
 
-    protected function configure(): void
-    {
-        parent::configure();
-        $this->setHidden(true);
-    }
-
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         return new Application()->find('completion')->run(new ArrayInput(['shell' => $input->getOption('shell-type')]), $output);

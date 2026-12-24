@@ -30,12 +30,6 @@ class SelfUpdate extends Command
 
     protected const string DESCRIPTION = 'Updates the phar archive to the latest release; tells about it if Composer installed the framework';
 
-    protected function configure(): void
-    {
-        parent::configure();
-        $this->setAliases(['selfupdate']);
-    }
-
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $releases = json_decode($this->download(self::METADATA), true, flags: JSON_THROW_ON_ERROR)['packages'][self::PACKAGE] ?? [];

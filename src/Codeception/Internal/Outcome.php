@@ -32,7 +32,7 @@ final readonly class Outcome
 
     public function softFailures(): int
     {
-        return count($this->test->getMetadata()->getSoftFailures());
+        return count($this->test->getMetadata()->softFailures);
     }
 
     public function getFail(): ?\Throwable

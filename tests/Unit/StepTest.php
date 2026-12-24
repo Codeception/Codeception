@@ -31,8 +31,8 @@ final class StepTest extends UnitTestCase
         yield 'comment' => [new Comment('I expect that'), 'I expect that'];
         yield 'page object' => [new Meta('signIn', ['davert'], 'Page\Login'), 'Page\Login: sign in "davert"'];
         yield 'step object' => [new Meta('signIn', ['davert']), 'I sign in "davert"'];
-        yield 'step of a feature' => [new Meta('The User signs in', [], 'Given', true), 'Given The User signs in'];
-        yield 'step of a feature in one word' => [new Meta('PayeTout', [], 'Quand', true), 'Quand PayeTout'];
+        yield 'step of a feature' => [new Meta('The User signs in', [], 'Given', isSentence: true), 'Given The User signs in'];
+        yield 'step of a feature in one word' => [new Meta('PayeTout', [], 'Quand', isSentence: true), 'Quand PayeTout'];
     }
 
     public function testWritesNegationsAsText(): void
@@ -110,7 +110,7 @@ final class StepTest extends UnitTestCase
         yield 'action' => [new Action('see', ['x', 1]), '$I->see("x",1)'];
         yield 'conditional' => [new ConditionalAssertion('see', ['x']), '$I->canSee("x")'];
         yield 'comment' => [new Comment('note'), '// note'];
-        yield 'step of a feature' => [new Meta('User signs in', [], 'When', true), 'When User signs in'];
+        yield 'step of a feature' => [new Meta('User signs in', [], 'When', isSentence: true), 'When User signs in'];
         yield 'step object' => [new Meta('signIn', ['x']), '$I->signIn("x")'];
     }
 
@@ -125,7 +125,7 @@ final class StepTest extends UnitTestCase
         yield 'action' => [new Action('see', ['<b>']), 'I see <span style="color: #732E81">&quot;&lt;b&gt;&quot;</span>'];
         yield 'no arguments' => [new Action('dontSeeErrors'), 'I don&#039;t see errors'];
         yield 'comment' => [new Comment('a < b'), 'a &lt; b'];
-        yield 'step of a feature' => [new Meta('Price < 5', [], 'Then', true), 'Then Price &lt; 5'];
+        yield 'step of a feature' => [new Meta('Price < 5', [], 'Then', isSentence: true), 'Then Price &lt; 5'];
         yield 'step object' => [new Meta('signIn'), 'I sign in'];
     }
 

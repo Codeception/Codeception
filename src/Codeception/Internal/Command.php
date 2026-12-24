@@ -8,8 +8,6 @@ use Codeception\Application;
 use Codeception\Command\Shared\ConfigTrait;
 use Codeception\Command\Shared\FileSystemTrait;
 use Codeception\Configuration;
-use Symfony\Component\Console\Completion\CompletionInput;
-use Symfony\Component\Console\Completion\CompletionSuggestions;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -54,25 +52,17 @@ abstract class Command extends \Symfony\Component\Console\Command\Command
 
     protected function configure(): void
     {
+        $suites = $this->getName() === 'generate:suite' ? [] : static fn() => Configuration::exists() ? array_values(Configuration::suites()) : [];
         foreach (static::ARGUMENTS as $name => $isRequired) {
-            $this->addArgument($name, $isRequired ? InputArgument::REQUIRED : InputArgument::OPTIONAL, self::DESCRIPTIONS[$name] ?? '');
+            $this->addArgument($name, $isRequired ? InputArgument::REQUIRED : InputArgument::OPTIONAL, self::DESCRIPTIONS[$name] ?? '', null, $name === 'suite' ? $suites : []);
         }
         foreach (static::OPTIONS as $name => [$short, $mode, $description]) {
             $this->addOption($name, $short, $mode->value, $description, $mode === self::OPTIONAL_VALUE ? false : null);
         }
         $comment = (string) new \ReflectionClass(static::class)->getDocComment();
         $text = trim(preg_replace(['~^/\*\*|\*/$~', '~^\h*\* ?~m'], '', $comment) ?? $comment);
-        $this->setDescription(static::DESCRIPTION ?? rtrim((string) strtok($text, "\n"), ':'));
-        $this->setHelp(preg_replace(['~\nFull reference:.*~s', '~```(?:yaml)?\n?|`~'], '', $text) ?? $text);
-    }
-
-    public function complete(CompletionInput $input, CompletionSuggestions $suggestions): void
-    {
-        if ($input->mustSuggestArgumentValuesFor('suite') && $this->getName() !== 'generate:suite' && Configuration::exists()) {
-            foreach (Configuration::suites() as $suite) {
-                $suggestions->suggestValue($suite);
-            }
-        }
+        parent::getDescription() === '' && $this->setDescription(static::DESCRIPTION ?? rtrim((string) strtok($text, "\n"), ':'));
+        parent::getHelp() === '' && $this->setHelp(preg_replace(['~\nFull reference:.*~s', '~```(?:yaml)?\n?|`~'], '', $text) ?? $text);
     }
 
     protected function initialize(InputInterface $input, OutputInterface $output): void

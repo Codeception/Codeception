@@ -76,14 +76,10 @@ class ModuleContainer
 
     public static function resolveClass(string $name): string
     {
-        foreach ($name[0] === '\\' ? [substr($name, 1)] : [substr(self::MODULE_NAMESPACE, 1) . $name, $name] as $class) {
-            if (class_exists($class)) {
-                return $class;
-            }
-        }
         $package = self::$packages[$name] ?? null;
         $hint = $package ? "Install it with: composer require $package --dev" : 'Check that the class is autoloadable';
-        throw new ConfigurationException("Module $name could not be found and loaded. $hint");
+        return array_find($name[0] === '\\' ? [substr($name, 1)] : [substr(self::MODULE_NAMESPACE, 1) . $name, $name], static fn(string $class) => class_exists($class))
+            ?? throw new ConfigurationException("Module $name could not be found and loaded. $hint");
     }
 
     public function create(string $name, bool $active = true): Module
@@ -122,7 +118,7 @@ class ModuleContainer
         foreach (new \ReflectionMethod($module, '_inject')->getParameters() as $parameter) {
             $class = ReflectionHelper::getClassFromParameter($parameter);
             if ($class !== null && !$parameter->isOptional() && is_subclass_of($class, Module::class) && !$this->hasModule($class)) {
-                $this->create($class, false);
+                $this->create($class, active: false);
             }
         }
         $this->di->injectDependencies($module);
@@ -137,7 +133,7 @@ class ModuleContainer
             throw new ModuleRequireException($module, 'This module depends on ' . key($missing) . "\n\n \n" . current($missing));
         }
         $this->dependencies += array_intersect_key($this->active, array_flip(array_map(static fn(string $name) => self::shortName(self::resolveClass($name)), $names)));
-        $module->_inject(...array_map(fn(string $name) => $this->create($name, false), array_values($names)));
+        $module->_inject(...array_map(fn(string $name) => $this->create($name, active: false), array_values($names)));
     }
 
     private function settings(string $name): array

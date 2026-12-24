@@ -118,7 +118,7 @@ final class ReportersTest extends UnitTestCase
             self::assertSame(in_array($kind, ['Failed', 'Error'], true), !$page->querySelector("tr.scenario$kind div[id]")->hasAttribute('hidden'), $kind);
         }
         // robo-paracept renumbers these elements when it merges reports
-        self::assertSame(['1', '2', '3', '4', '5', '6'], array_map(static fn($div) => substr($div->id, strlen('stepContainer')), iterator_to_array($page->querySelectorAll('.scenarioRow div[id^=stepContainer]'))));
+        self::assertSame(['1', '2', '3', '4', '5', '6'], array_map(static fn(\Dom\Element $div) => substr($div->id, strlen('stepContainer')), iterator_to_array($page->querySelectorAll('.scenarioRow div[id^=stepContainer]'))));
         self::assertStringContainsString('<failure>', $page->querySelector('.scenarioFailed pre')->textContent);
         self::assertStringContainsString('report.html', $this->printed);
     }
@@ -144,11 +144,11 @@ final class ReportersTest extends UnitTestCase
         $reporter->testError(new FailEvent($test, new \Exception('second')));
         $page = $this->page($reporter, new ResultAggregator());
         self::assertCount(2, $page->querySelectorAll('tr.scenarioRow'));
-        self::assertSame(['Exception: soft', 'Exception: first', 'Exception: second'], array_map(static fn($pre) => strtok($pre->textContent, "\n"), iterator_to_array($page->querySelectorAll('pre'))));
-        self::assertSame(['I am on page "/<a>"', 'LoginPage: sign in "davert"', 'I fill field', 'I click'], array_map(static fn($step) => trim($step->textContent), iterator_to_array($page->querySelectorAll('.stepName'))));
+        self::assertSame(['Exception: soft', 'Exception: first', 'Exception: second'], array_map(static fn(\Dom\Element $pre) => strtok($pre->textContent, "\n"), iterator_to_array($page->querySelectorAll('pre'))));
+        self::assertSame(['I am on page "/<a>"', 'LoginPage: sign in "davert"', 'I fill field', 'I click'], array_map(static fn(\Dom\Element $step) => trim($step->textContent), iterator_to_array($page->querySelectorAll('.stepName'))));
         self::assertCount(2, $page->querySelectorAll('.substeps .stepName'));
         self::assertSame('I click', trim($page->querySelector('.failedStep')->textContent));
-        self::assertSame(['deep/fail.html', 'fail.log'], array_map(static fn($link) => $link->getAttribute('href'), iterator_to_array($page->querySelectorAll('div[id] a'))));
+        self::assertSame(['deep/fail.html', 'fail.log'], array_map(static fn(\Dom\Element $link) => $link->getAttribute('href'), iterator_to_array($page->querySelectorAll('div[id] a'))));
         self::assertSame('fail.png', $page->querySelector('img')->getAttribute('src'));
         self::assertStringContainsString('ShopCept » Buy <books>', $page->querySelector('p.scenarioError')->textContent);
     }

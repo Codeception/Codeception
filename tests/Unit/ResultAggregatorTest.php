@@ -97,7 +97,7 @@ final class ResultAggregatorTest extends UnitTestCase
     public function testStatusesHaveNames(Status $status, int $count, string $expected): void
     {
         self::assertSame($expected, $status->noun($count));
-        self::assertMatchesRegularExpression('~^[ -\~]$~', $status->symbol(true));
+        self::assertMatchesRegularExpression('~^[ -\~]$~', $status->symbol(ascii: true));
     }
 
     public function testKeepsSignaturesOfVersion5(): void

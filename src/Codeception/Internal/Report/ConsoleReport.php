@@ -100,7 +100,7 @@ final class ConsoleReport implements EventSubscriberInterface
 
     private static function sentenceOf(Step $step): string
     {
-        return $step instanceof Meta && $step->isSentence()
+        return $step instanceof Meta && $step->isSentence
             ? $step->getPrefix() . mb_lcfirst($step->getAction())
             : $step->getSentence();
     }
@@ -183,11 +183,11 @@ final class ConsoleReport implements EventSubscriberInterface
         $status = Status::of($fail);
         $scenario = $test instanceof ScenarioDriven || $test instanceof TestCaseWrapper ? $test->getScenario() : null;
         $steps = array_values($scenario?->getSteps() ?? []);
-        $failed = array_find_key(array_reverse($steps, true), static fn(Step $step) => $step->getFailure() === $fail);
+        $failed = array_find_key(array_reverse($steps, true), static fn(Step $step) => $step->failure === $fail);
         $this->output->writeln("$number) " . self::title($test));
         $this->output->line(' Test  ' . self::link($test->getMetadata()->getFilename(), self::lineOf($fail, $test), Descriptor::getTestFullName($test)));
         if ($failed !== null) {
-            $step = $steps[$failed]->getMetaStep()?->isSentence() ? $steps[$failed]->getMetaStep() : $steps[$failed];
+            $step = $steps[$failed]->getMetaStep()?->isSentence ? $steps[$failed]->getMetaStep() : $steps[$failed];
             $this->output->line(' Step  ' . mb_ucfirst(trim((string) $step)));
         }
 

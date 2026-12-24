@@ -134,7 +134,7 @@ final class Coverage
         foreach (array_filter($this->reports) as $type => $file) {
             $path = codecept_is_path_absolute($file) ? $file : $directory . $file;
             match ($type) {
-                'coverage-text' => @file_put_contents($path, $this->text(false)) !== false || throw new ConfigurationException("Can't write the report to $path"),
+                'coverage-text' => @file_put_contents($path, $this->text(colors: false)) !== false || throw new ConfigurationException("Can't write the report to $path"),
                 'coverage-html' => $facade ? $facade->renderHtml($path, $generator, null, $this->thresholds()) : self::process(Report\Html\Facade::class, $coverage, $path, $generator, null, $this->thresholds()),
                 'coverage-xml' => $facade ? $facade->renderClover($path) : self::process(Report\Clover::class, $coverage, $path),
                 'coverage-cobertura' => $facade ? $facade->renderCobertura($path) : self::process(Report\Cobertura::class, $coverage, $path),

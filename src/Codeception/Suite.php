@@ -16,7 +16,7 @@ class Suite
 
     private string $baseName = '';
 
-    private bool $backupsGlobals = false;
+    public private(set) bool $backupsGlobals = false;
 
     public function __construct(protected EventDispatcherInterface $dispatcher, private string $name = '')
     {
@@ -68,11 +68,6 @@ class Suite
     public function backupGlobals(bool $enabled): void
     {
         $this->backupsGlobals = $enabled;
-    }
-
-    public function backupsGlobals(): bool
-    {
-        return $this->backupsGlobals;
     }
 
     public function getTestCount(): int

@@ -154,7 +154,7 @@ final class RunCest
             "doesn't belong to any suite" => ['src/Calculator.php'],
             'is not supported' => ['Unit', 'notes.txt'],
             'File or path not found' => ['Unit', 'MissingCest.php'],
-            'missing.php can\'t be loaded' => ['Unit', '--bootstrap', 'missing.php'],
+            "missing.php can't be loaded" => ['Unit', '--bootstrap', 'missing.php'],
             'Class `Nobody` is not defined' => ['Unit', '--ext', 'Nobody'],
             "can't be used together" => ['Unit', 'CalculatorTest:adds', '--filter', 'x'],
         ];

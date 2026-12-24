@@ -41,7 +41,7 @@ class Unit implements LoaderInterface
                 }
                 $params = Attributes::ofMethod($reflection, $method->name);
                 $sets = isset($params['example']) || isset($params['dataprovider']) ? self::dataFor($method, $reflection) : null;
-                if ($sets === [] && array_any($method->getAttributes(), static fn(\ReflectionAttribute $attribute) => $attribute->getArguments()['skipWhenEmpty'] ?? false)) {
+                if ($sets === [] && array_any($method->getAttributes(), self::skipsWhenEmpty(...))) {
                     $params['skip'] = ['The data provider returned nothing'];
                 }
                 // without data, a test that takes arguments fails
@@ -64,6 +64,12 @@ class Unit implements LoaderInterface
             return null; // the test skips itself, but its data may not be available
         }
         return DataProvider::getDataForMethod($method, $class);
+    }
+
+    private static function skipsWhenEmpty(\ReflectionAttribute $attribute): bool
+    {
+        $provider = str_starts_with($attribute->getName(), \PHPUnit\Framework\Attributes\DataProvider::class) ? $attribute->newInstance() : null;
+        return $provider && method_exists($provider, 'skipWhenEmpty') && $provider->skipWhenEmpty();
     }
 
     public static function isTest(\ReflectionMethod $method): bool

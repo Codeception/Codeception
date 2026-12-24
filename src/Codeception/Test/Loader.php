@@ -50,13 +50,9 @@ class Loader
 
     private function loadFile(string $file): void
     {
-        foreach ($this->formats as $format) {
-            if (preg_match($format->getPattern(), $file)) {
-                $format->loadTests($file);
-                return;
-            }
-        }
-        throw new ConfigurationException("Test format of `$file` is not supported, its name must end with Cest.php, Test.php, Cept.php or .feature");
+        $format = array_find($this->formats, static fn(LoaderInterface $format) => preg_match($format->getPattern(), $file) === 1)
+            ?? throw new ConfigurationException("Test format of `$file` is not supported, its name must end with Cest.php, Test.php, Cept.php or .feature");
+        $format->loadTests($file);
     }
 
     private function locate(string $path): string

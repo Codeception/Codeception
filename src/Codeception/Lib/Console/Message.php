@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Codeception\Lib\Console;
 
+use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Helper\Helper;
+
 class Message implements \Stringable
 {
     private const int VERBOSITIES = Output::VERBOSITY_QUIET | Output::VERBOSITY_NORMAL | Output::VERBOSITY_VERBOSE | Output::VERBOSITY_VERY_VERBOSE | Output::VERBOSITY_DEBUG;
@@ -53,7 +56,7 @@ class Message implements \Stringable
 
     public function getLength(bool $includeTags = false): int
     {
-        return mb_strwidth($includeTags ? $this->message : strip_tags($this->message), 'utf-8');
+        return Helper::width($includeTags ? $this->message : Helper::removeDecoration($this->output?->getFormatter() ?? new OutputFormatter(), $this->message));
     }
 
     public function write(int $verbosity = Output::VERBOSITY_NORMAL): void

@@ -30,6 +30,7 @@ final class ConsoleTest extends UnitTestCase
 
     #[TestWith(['<info>日本</info>', false, 4])]
     #[TestWith(['<info>a</info>', true, 14])]
+    #[TestWith(['a<b, List<int>', false, 14])]
     public function testMeasuresWhatIsVisible(string $text, bool $includeTags, int $length): void
     {
         self::assertSame($length, new Message($text)->getLength($includeTags));

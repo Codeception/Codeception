@@ -27,7 +27,7 @@ final class ConfigurationTest extends UnitTestCase
     public function testFillsInDefaults(): void
     {
         $config = $this->load('');
-        self::assertSame(['tests/_output', 'tests/_support', 'tests/_data', 'tests/_envs'], array_map(static fn($path) => $config['paths'][$path], ['output', 'support', 'data', 'envs']));
+        self::assertSame(['tests/_output', 'tests/_support', 'tests/_data', 'tests/_envs'], array_map(static fn(string $path) => $config['paths'][$path], ['output', 'support', 'data', 'envs']));
         self::assertSame([false, true, 'Tester'], [$config['settings']['shuffle'], $config['settings']['colors'], $config['actor_suffix']]);
         self::assertSame([], Configuration::suites());
         $this->load('suites: {2: ~}');
@@ -170,7 +170,7 @@ final class ConfigurationTest extends UnitTestCase
     {
         $config = $this->load("settings: {bootstrap: _bootstrap.php}\nsuites: {web: {}, api: {}, cli: {bootstrap: own.php}}");
         $this->write('tests/web/_bootstrap.php');
-        $read = static fn() => array_map(static fn($suite) => Configuration::suiteSettings($suite, $config)['bootstrap'], ['web', 'api', 'cli']);
+        $read = static fn() => array_map(static fn(string $suite) => Configuration::suiteSettings($suite, $config)['bootstrap'], ['web', 'api', 'cli']);
         self::assertSame(['_bootstrap.php', '_bootstrap.php', 'own.php'], $read());
         $this->write('tests/_bootstrap.php');
         self::assertSame(['_bootstrap.php', Configuration::testsDir() . '_bootstrap.php', 'own.php'], $read());
@@ -189,7 +189,7 @@ final class ConfigurationTest extends UnitTestCase
         $this->write('tests/_envs/chrome.yml', 'size: large');
         $this->write('tests/_envs/remote/cloud.yml', 'host: %host%');
         $config = $this->load("params: [{host: cloud.test}]\nsuites: {web: {browser: none, env: {dev: {host: localhost}, chrome: {tabs: 2}}}}");
-        $read = static fn(?string $env) => array_map(static fn($key) => Configuration::suiteSettings('web', $config, $env)[$key] ?? null, ['browser', 'size', 'tabs', 'host', 'current_environment']);
+        $read = static fn(?string $env) => array_map(static fn(string $key) => Configuration::suiteSettings('web', $config, $env)[$key] ?? null, ['browser', 'size', 'tabs', 'host', 'current_environment']);
         self::assertSame(['none', null, null, null, null], $read(null));
         self::assertSame(['chrome', 'large', 2, null, 'chrome'], $read('chrome'));
         self::assertSame(['chrome', 'large', 2, 'cloud.test', 'chrome,cloud'], $read('chrome,cloud'));

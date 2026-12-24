@@ -109,7 +109,7 @@ final class ModuleHooks implements EventSubscriberInterface
 
     private static function concernsModules(Step $step): bool
     {
-        return !$step instanceof Meta || $step->isSentence();
+        return !$step instanceof Meta || $step->isSentence;
     }
 
     public function beforeStep(StepEvent $event): void

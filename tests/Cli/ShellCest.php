@@ -70,13 +70,11 @@ final class ShellCest
 
     public function completesCommandsAndSuites(CliTester $I): void
     {
-        $I->runCodecept('completion', 'bash');
-        preg_match('~-a[\d.]+~', $I->grabOutput(), $version);
-        $complete = static fn(string ...$words) => ['_complete', '--no-interaction', '-sbash', ...$version, '-c' . count($words), ...array_map(static fn($word) => "-i$word", $words)];
+        $complete = static fn(string ...$words) => ['_complete', '--no-interaction', '-sbash', '-c' . count($words), ...array_map(static fn(string $word) => "-i$word", $words)];
         $I->runCodecept(...$complete('codecept', 'run'));
         $I->seeSuccess();
         $I->seeInOutput("Features\nSteps\nUnit\nWeb");
-        $I->runCodecept('_complete', '--no-interaction', '-sbash', ...$version, ...['-c2', '-icodecept', '-irun', '-i--con']);
+        $I->runCodecept('_complete', '--no-interaction', '-sbash', '-c2', '-icodecept', '-irun', '-i--con');
         $I->seeInOutput('--config');
         $I->runCodecept(...$complete('codecept'));
         $I->seeInOutput('generate:cest');

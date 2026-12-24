@@ -6,6 +6,7 @@ namespace Tests\Cli;
 
 use Codeception\Attribute\Examples;
 use Codeception\Example;
+use Codeception\Extension\RunFailed;
 use Tests\Support\CliTester;
 use Tests\Support\Helper\Codecept;
 
@@ -146,9 +147,9 @@ final class ExtensionsCest
     public function namesTheGroupOfFailedTests(CliTester $I): void
     {
         $override = 'extensions: config: Codeception\Extension\RunFailed: fail-group: again';
-        $I->runCodecept('run', 'Unit', '-e', 'Codeception\Extension\RunFailed', '-o', $override);
+        $I->runCodecept('run', 'Unit', '-e', RunFailed::class, '-o', $override);
         $I->grabProjectFile('tests/_output/again');
-        $I->runCodecept('run', 'Unit', '-g', 'again', '-e', 'Codeception\Extension\RunFailed', '-o', $override);
+        $I->runCodecept('run', 'Unit', '-g', 'again', '-e', RunFailed::class, '-o', $override);
         $I->seeInOutput('Tests: 2,');
     }
 

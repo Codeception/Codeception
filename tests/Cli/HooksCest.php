@@ -6,6 +6,7 @@ namespace Tests\Cli;
 
 use Codeception\Attribute\Examples;
 use Codeception\Example;
+use Codeception\Reporter\ReportPrinter;
 use Tests\Support\CliTester;
 use Tests\Support\Helper\Codecept;
 
@@ -156,7 +157,7 @@ final class HooksCest
         $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {extensions: {enabled: [Hears]}}}");
         $I->writeProjectFile('classes.php', '<?php class Hears extends Codeception\Extension { static $events = ["test.error" => "hear"]; function hear($e) { echo "[{$e->getFail()->getMessage()}]"; } }');
         $I->writeTest('ATest', 'static function tearDownAfterClass(): void { throw new Exception("still open"); } function testA() ' . Codecept::PASS);
-        $I->runCodecept('run', '--ext', 'Codeception\Reporter\ReportPrinter');
+        $I->runCodecept('run', '--ext', ReportPrinter::class);
         $I->seeFailure();
         $I->seeInOutput('[still open]');
         $I->assertMatchesRegularExpression('~ATest: A\.+ERROR~', $I->grabOutput());

@@ -26,6 +26,7 @@ return new PhpCsFixer\Config()->setFinder($finder)->setRiskyAllowed(true)->setRu
     'lambda_not_used_import' => true,
     'logical_operators' => true,
     'no_extra_blank_lines' => true,
+    'no_null_property_initialization' => true,
     'no_superfluous_elseif' => true,
     'no_unneeded_braces' => true,
     'no_unneeded_control_parentheses' => true,
