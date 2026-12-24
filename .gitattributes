@@ -1,7 +1,5 @@
-# Auto detect text files and perform LF normalization
 *       text=auto
 
-# Denote text files explicitly, normalize line endings to LF on checkin and forbid conversion to CRLF on checkout
 # Without eol=lf, core.autocrlf might come in effect
 *.html  eol=lf diff=html
 *.css   eol=lf
@@ -15,8 +13,6 @@
 *.json  eol=lf
 *.lock  eol=lf
 
-# Denote all files that are truly binary and should not be modified.
-# Git would detect them automatically, but this will save the autodetection
 *.png   binary
 *.jpg   binary
 *.gif   binary
@@ -32,7 +28,6 @@
 *.woff  binary
 *.phar  binary
 
-# Exclude files that don't need to be present in packages (so they're not downloaded by Composer)
 /tests                  export-ignore
 /tools                  export-ignore
 /phar                   export-ignore

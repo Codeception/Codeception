@@ -19,7 +19,8 @@ $src  = getenv('ECOSYSTEM_SRC') ?: dirname($root) . '/codeception';
 $work = getenv('ECOSYSTEM_WORK') ?: dirname($root) . '/ecosystem';
 ['targets' => $targets, 'excluded' => $excluded] = require __DIR__ . '/ecosystem.manifest.php';
 
-[, $command, $names] = [null, $argv[1] ?? 'list', array_slice($argv, 2)];
+$command = $argv[1] ?? 'list';
+$names = array_slice($argv, 2);
 $selected = $names ? array_intersect_key($targets, array_flip($names)) : $targets;
 if ($unknown = array_diff($names, array_keys($targets))) {
     fwrite(STDERR, 'Unknown target: ' . implode(', ', $unknown) . "\n");
@@ -38,10 +39,10 @@ function install(array $targets, string $src, string $work, string $root): int
 {
     foreach ($targets as $name => &$target) {
         $dir = "$work/$name";
-        $origin = $target['source'] ?? "$src/" . ($target['repo'] ?? $name);
+        $origin = $target['source'] ?? "$src/$name";
         if (isset($target['branch'])) {
             $clone = "$origin-$target[branch]";
-            is_dir($clone) || passthru("git clone -q --depth 1 -b $target[branch] " . ($target['url'] ?? "https://github.com/Codeception/$target[repo]") . " $clone");
+            is_dir($clone) || passthru("git clone -q --depth 1 -b $target[branch] https://github.com/Codeception/$name $clone");
             $origin = $clone;
         }
         shell_exec("mkdir -p $dir && rsync -a --delete --exclude=/vendor --exclude=/node_modules --exclude=/composer.lock --exclude=/.git $origin/ $dir/");
@@ -89,13 +90,13 @@ function run(array $targets, string $work): int
 
     return pool($targets, $work, '', static function (string $log): string {
         $log = preg_replace('~\e\[[\d;]*m~', '', $log);
-        return preg_match_all('~^.*(?:Tests: \d|OK \(|No tests).*$~m', $log, $match)
+        return preg_match_all('~^.*(?:Tests: \d|OK \().*$~m', $log, $match)
             ? implode(' | ', array_map(trim(...), $match[0]))
-            : trim(preg_replace('~\s+~', ' ', substr($log, -160)));
+            : throw new UnexpectedValueException('No tests: ' . trim(preg_replace('~\s+~', ' ', substr($log, -160))));
     });
 }
 
-/** @param callable(string): */
+/** @param callable(string): string $summarize */
 function pool(array $queue, string $work, string $suffix, callable $summarize): int
 {
     $jobs = (int) (getenv('JOBS') ?: 4);
@@ -125,14 +126,20 @@ function pool(array $queue, string $work, string $suffix, callable $summarize): 
                 continue;
             }
             unset($running[$name]);
-            $status['exitcode'] === 0 || $failed[] = $name;
+            $isGreen = $status['exitcode'] === 0;
+            try {
+                $summary = $summarize(file_get_contents($job['log']));
+            } catch (UnexpectedValueException $e) {
+                [$isGreen, $summary] = [false, $e->getMessage()];
+            }
+            $isGreen || $failed[] = $name;
             $without = isset($job['without']) && $suffix === '' ? "\n     without $job[without]" : '';
             printf(
                 "%s %-22s %6.2fs  %s$without\n",
-                $status['exitcode'] === 0 ? 'PASS' : 'FAIL',
+                $isGreen ? 'PASS' : 'FAIL',
                 $name,
                 microtime(true) - $job['start'],
-                $summarize(file_get_contents($job['log'])),
+                $summary,
             );
         }
     }

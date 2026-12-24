@@ -16,6 +16,7 @@
         "codeception/module-webdriver": "*",
         "codeception/util-universalframework": "*",
         "monolog/monolog": "^3.0",
+        "symfony/dotenv": "*",
         "symfony/event-dispatcher": "*"
     },
     "autoload-dev": {

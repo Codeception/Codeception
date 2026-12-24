@@ -49,13 +49,11 @@ jobs:
     name: PHP ${{ matrix.php }}, PHPUnit ${{ matrix.phpunit }}${{ matrix.flags && format(', {0}', matrix.flags) || '' }}${{ matrix.os != 'ubuntu-latest' && format(', {0}', matrix.os) || '' }}
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.os == 'windows-latest' }}
-    env:
-      COLUMNS: 120
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        php: ['8.4', '8.5']
+        php: ['8.4', '8.5', '8.6']
         phpunit: ['12.5', '13']
         # without it GitHub merges the entries below into the combinations above
         flags: ['']

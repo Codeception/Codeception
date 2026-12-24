@@ -27,8 +27,7 @@ cd "$BUILD_DIR"
 composer config repositories.codeception "{\"type\": \"path\", \"url\": \"codeception\", \"options\": {\"symlink\": false, \"versions\": {\"codeception/codeception\": \"$TAG\"}}}"
 # the alias is for modules that only accept Codeception 5
 composer require --no-update "codeception/codeception:$TAG as 5.4.0"
-# TODO: remove once module-ftp allows a phpseclib version without security advisories
-COMPOSER_NO_SECURITY_BLOCKING=1 composer update --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress \
+composer update --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress \
     --ignore-platform-req=ext-apcu \
     --ignore-platform-req=ext-mongodb \
     --ignore-platform-req=ext-phalcon

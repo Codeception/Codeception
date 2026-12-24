@@ -23,9 +23,7 @@ RUN set -eux; \
         memcached-stable \
         mongodb-stable \
         xdebug-stable \
-        # and composer \
         @composer; \
-    # Configure php \
     echo "date.timezone = UTC" >> /usr/local/etc/php/php.ini;
 
 ENV COMPOSER_ALLOW_SUPERUSER=1
@@ -36,8 +34,6 @@ WORKDIR /codecept
 # Defaults to the one in the sources, so a plain `docker build .` works.
 ARG CODECEPTION_VERSION
 
-# Install the framework from the build context (the workflow uses `git archive <tag>` as context)
-# TODO: remove COMPOSER_NO_SECURITY_BLOCKING once module-ftp allows a phpseclib version without security advisories
 # The alias is for modules that only accept Codeception 5
 RUN --mount=type=bind,target=/tmp/codeception \
     set -eux; \
@@ -61,11 +57,10 @@ RUN --mount=type=bind,target=/tmp/codeception \
         codeception/module-sequence \
         codeception/module-soap \
         codeception/module-webdriver; \
-    COMPOSER_NO_SECURITY_BLOCKING=1 composer update --no-dev --prefer-dist --no-interaction --optimize-autoloader --apcu-autoloader; \
+    composer update --no-dev --prefer-dist --no-interaction --optimize-autoloader --apcu-autoloader; \
     ln -s /codecept/vendor/bin/codecept /usr/local/bin/codecept; \
     mkdir /project;
 
 ENTRYPOINT ["codecept"]
 
-# Prepare host-volume working directory
 WORKDIR /project
