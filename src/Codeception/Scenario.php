@@ -4,80 +4,85 @@ declare(strict_types=1);
 
 namespace Codeception;
 
-use Codeception\Event\FailEvent;
 use Codeception\Event\StepEvent;
 use Codeception\Exception\ConditionalAssertionFailed;
-use Codeception\Exception\InjectionException;
 use Codeception\Step\Comment;
 use Codeception\Step\Meta;
 use Codeception\Test\Metadata;
-use PHPUnit\Framework\IncompleteTestError;
-use PHPUnit\Framework\SkippedTestError;
-use PHPUnit\Framework\SkippedWithMessageException;
-use PHPUnit\Runner\Version as PHPUnitVersion;
 
 class Scenario
 {
-    protected Metadata $metadata;
-
     /** @var Step[] */
-    protected array $steps = [];
+    private array $steps = [];
 
-    protected string $feature;
+    private array $metaCall = [];
 
-    protected ?Meta $metaStep = null;
-
-    public function __construct(protected TestInterface $test)
+    public function __construct(private readonly TestInterface $test)
     {
-        $this->metadata = $this->test->getMetadata();
     }
 
-    public function setFeature(string $feature): void
-    {
-        $this->metadata->setFeature($feature);
-    }
-
-    public function getFeature(): string
-    {
-        return $this->metadata->getFeature();
-    }
-
-    public function getGroups(): array
-    {
-        return $this->metadata->getGroups();
-    }
-
-    public function current(?string $key = null)
-    {
-        return $this->metadata->getCurrent($key);
-    }
-
-    /**
-     * @throws InjectionException
-     */
     public function runStep(Step $step): mixed
     {
-        $step->saveTrace();
-        if ($this->metaStep instanceof Meta) {
-            $step->setMetaStep($this->metaStep);
-        }
+        $this->locate($step);
         $this->steps[] = $step;
-
-        $dispatcher = $this->metadata->getService('dispatcher');
-        $dispatcher->dispatch(new StepEvent($this->test, $step), Events::STEP_BEFORE);
-
+        $metadata = $this->test->getMetadata();
+        $dispatcher = $metadata->getService('dispatcher', false);
+        $modules = $metadata->getService('modules', false);
+        $dispatcher?->dispatch(new StepEvent($this->test, $step), Events::STEP_BEFORE);
         try {
-            $result = $step->run($this->metadata->getService('modules'));
-        } catch (ConditionalAssertionFailed $failure) {
-            $this->test->getResultAggregator()
-                ->addFailure(new FailEvent(clone $this->test, $failure, 0));
-            $result = null;
+            $result = $step->run($modules);
+        } catch (\Throwable $failure) {
+            $original = $failure instanceof ConditionalAssertionFailed ? $failure->getPrevious() ?? $failure : $failure;
+            $step->setFailure($original);
+            $step->getMetaStep()?->setFailed(true);
+            $dispatcher?->dispatch(new StepEvent($this->test, $step), Events::STEP_FAIL);
+            if (!$failure instanceof ConditionalAssertionFailed) {
+                throw $failure;
+            }
+            $metadata->addSoftFailure($original);
         } finally {
-            $dispatcher->dispatch(new StepEvent($this->test, $step), Events::STEP_AFTER);
-            $step->executed = true;
+            $dispatcher?->dispatch(new StepEvent($this->test, $step), Events::STEP_AFTER);
         }
 
-        return $result;
+        return $result ?? null;
+    }
+
+    private function locate(Step $step): void
+    {
+        $test = $this->test->getMetadata()->getFilename();
+        $previous = $this->steps ? $this->steps[array_key_last($this->steps)] : null;
+        if ($step instanceof Meta) {
+            return;
+        }
+        if (str_ends_with($test, '.feature')) {
+            $step->setMetaStep($previous instanceof Meta ? $previous : $previous?->getMetaStep());
+            return;
+        }
+        $files = [$test];
+        if ($this->test instanceof Test\Cest) {
+            $files[] = new \ReflectionMethod($this->test->getTestInstance(), $this->test->getTestMethod())->getFileName();
+        }
+        $isOutside = static fn(array $frame) => isset($frame['file']) && !str_starts_with($frame['file'], __DIR__) && !str_contains($frame['file'], '_generated');
+        $caller = array_find(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8), $isOutside);
+        $caller && $step->setLocation($caller['file'], $caller['line']);
+        if (!in_array($caller['file'] ?? null, $files, true)) {
+            $this->setMetaStep($step, array_find(debug_backtrace(), static fn(array $frame) => in_array($frame['file'] ?? null, $files, true)), $previous);
+        }
+    }
+
+    /** @param array<string, mixed>|null $frame the call of a page object or step object in the file of the test */
+    private function setMetaStep(Step $step, ?array $frame, ?Step $previous): void
+    {
+        $object = $frame['object'] ?? null;
+        $class = $object ? $object::class : $frame['class'] ?? null;
+        if ($class === null || $object instanceof Lib\Friend || $object instanceof Actor && method_exists(Actor::class, $frame['function'])) {
+            return;
+        }
+        $subject = $object instanceof Actor ? '' : $class;
+        $call = [$subject, $frame['function'], $frame['line'], $frame['args'] ?? []];
+        $isSame = $call === $this->metaCall && $previous?->getMetaStep();
+        $this->metaCall = $call;
+        $step->setMetaStep($isSame ? $previous->getMetaStep() : new Meta($frame['function'], $frame['args'] ?? [], $subject));
     }
 
     public function addStep(Step $step): void
@@ -91,58 +96,63 @@ class Scenario
         return $this->steps;
     }
 
-    public function getHtml(): string
+    public function comment(string $comment): void
     {
-        $text = '';
-        foreach ($this->steps as $step) {
-            if ($step->getName() === 'Comment') {
-                $text .= trim($step->getHumanizedArguments(), '"') . '<br/>';
-            } else {
-                $text .= $step->getHtml() . '<br/>';
-            }
-        }
-        $text = str_replace(['"\'', '\'"'], ["'", "'"], $text);
-        return '<h3>' . mb_strtoupper('I want to ' . $this->getFeature(), 'utf-8') . '</h3>' . $text;
+        $this->runStep(new Comment($comment));
+    }
+
+    public function getFeature(): string
+    {
+        return $this->test->getMetadata()->getFeature();
+    }
+
+    public function setFeature(string $feature): void
+    {
+        $this->test->getMetadata()->setFeature($feature);
     }
 
     public function getText(): string
     {
-        $text = '';
-        foreach ($this->steps as $step) {
-            $text .= $step->getPrefix() . "{$step} \r\n";
-        }
-        $text = trim(str_replace(['"\'', '\'"'], ["'", "'"], $text));
-        return mb_strtoupper('I want to ' . $this->getFeature(), 'utf-8') . "\r\n\r\n" . $text . "\r\n\r\n";
+        return $this->title() . "\n\n" . implode("\n", array_map(static fn(Step $step) => $step->getSentence(), $this->steps)) . "\n\n";
     }
 
-    public function comment(string $comment): void
+    public function getHtml(): string
     {
-        $this->runStep(new Comment($comment, []));
+        return '<h3>' . htmlspecialchars($this->title()) . '</h3>' . implode('', array_map(static fn(Step $step) => "{$step->getHtml()}<br/>", $this->steps));
     }
 
-    public function skip(string $message = ''): void
+    private function title(): string
     {
-        if (
-            version_compare(PHPUnitVersion::series(), '10.0', '<')
-            && class_exists(SkippedTestError::class)
-        ) {
-            throw new SkippedTestError($message);
-        }
-        throw new SkippedWithMessageException($message);
+        return 'I WANT TO ' . mb_strtoupper($this->getFeature());
     }
 
-    public function incomplete(string $message = ''): void
+    public function current(?string $key = null): mixed
     {
-        throw new IncompleteTestError($message);
+        return $this->test->getMetadata()->getCurrent($key);
     }
 
-    public function setMetaStep(?Meta $metaStep): void
+    public function getMetadata(): Metadata
     {
-        $this->metaStep = $metaStep;
+        return $this->test->getMetadata();
     }
 
-    public function getMetaStep(): ?Meta
+    public function getGroups(): array
     {
-        return $this->metaStep;
+        return $this->test->getMetadata()->getGroups();
+    }
+
+    public function skip(string $message = ''): never
+    {
+        throw new \PHPUnit\Framework\SkippedWithMessageException($message);
+    }
+
+    public function incomplete(string $message = ''): never
+    {
+        throw new \PHPUnit\Framework\IncompleteTestError($message);
+    }
+
+    public function __clone()
+    {
+        $this->steps = [];
     }
 }

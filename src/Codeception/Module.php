@@ -6,10 +6,8 @@ namespace Codeception;
 
 use Codeception\Exception\ModuleConfigException;
 use Codeception\Exception\ModuleException;
-use Codeception\Lib\Interfaces\RequiresPackage;
 use Codeception\Lib\ModuleContainer;
-use Codeception\Util\Shared\Asserts;
-use Exception;
+use Codeception\Util\Debug;
 
 /**
  * Basic class for Modules and Helpers.
@@ -21,7 +19,7 @@ use Exception;
  */
 abstract class Module
 {
-    use Asserts;
+    use Util\Shared\Asserts;
 
     /**
      * By setting it to false module won't inherit methods of parent class.
@@ -43,13 +41,11 @@ abstract class Module
      */
     public static array $aliases = [];
 
-    protected array $storage = [];
-
     protected array $config = [];
 
-    protected array $backupConfig = [];
-
     protected array $requiredFields = [];
+
+    protected ?array $backupConfig = null;
 
     /**
      * Module constructor.
@@ -58,119 +54,9 @@ abstract class Module
      */
     public function __construct(protected ModuleContainer $moduleContainer, ?array $config = null)
     {
-        $this->backupConfig = $this->config;
-        if (is_array($config)) {
+        if ($config !== null) {
             $this->_setConfig($config);
         }
-    }
-
-    /**
-     * Allows to define initial module config.
-     * Can be used in `_beforeSuite` hook of Helpers or Extensions
-     *
-     * ```php
-     * <?php
-     * public function _beforeSuite($settings = []) {
-     *     $this->getModule('otherModule')->_setConfig($this->myOtherConfig);
-     * }
-     * ```
-     *
-     * @throws ModuleConfigException|ModuleException
-     */
-    public function _setConfig(array $config): void
-    {
-        $this->config       = array_merge($this->config, $config);
-        $this->backupConfig = $this->config;
-        $this->validateConfig();
-    }
-
-    /**
-     * Allows to redefine config for a specific test.
-     * Config is restored at the end of a test.
-     *
-     * ```php
-     * <?php
-     * // cleanup DB only for specific group of tests
-     * public function _before(TestInterface $test) {
-     *     if (in_array('cleanup', $test->getMetadata()->getGroups())) {
-     *         $this->getModule('Db')->_reconfigure(['cleanup' => true]);
-     *     }
-     * }
-     * ```
-     *
-     * @throws ModuleConfigException|ModuleException
-     */
-    public function _reconfigure(array $config): void
-    {
-        $this->config = array_merge($this->backupConfig, $config);
-        $this->onReconfigure();
-        $this->validateConfig();
-    }
-
-    /**
-     * HOOK to be executed when config changes with `_reconfigure`.
-     */
-    protected function onReconfigure()
-    {
-        // update client on reconfigurations
-    }
-
-    /**
-     * Reverts config changed by `_reconfigure`
-     */
-    public function _resetConfig(): void
-    {
-        $this->config = $this->backupConfig;
-    }
-
-    /**
-     * Validates current config for required fields and required packages.
-     *
-     * @throws ModuleConfigException|ModuleException
-     */
-    protected function validateConfig(): void
-    {
-        if (($missing = array_diff($this->requiredFields, array_keys($this->config))) !== []) {
-            throw new ModuleConfigException(
-                static::class,
-                sprintf(
-                    "\nOptions: %s are required\nPlease, update the configuration and set all the required fields\n\n",
-                    implode(', ', $missing)
-                )
-            );
-        }
-
-        if ($this instanceof RequiresPackage) {
-            $errors = '';
-            foreach ($this->_requires() as $className => $package) {
-                if (!class_exists($className)) {
-                    $errors .= "Class {$className} can't be loaded, please add {$package} to composer.json\n";
-                }
-            }
-            if ($errors !== '') {
-                throw new ModuleException($this, $errors);
-            }
-        }
-    }
-
-    /**
-     * Returns a module name for a Module, a class name for Helper
-     */
-    public function _getName(): string
-    {
-        $moduleName = '\\' . static::class;
-
-        return str_starts_with($moduleName, ModuleContainer::MODULE_NAMESPACE)
-            ? substr($moduleName, strlen(ModuleContainer::MODULE_NAMESPACE))
-            : $moduleName;
-    }
-
-    /**
-     * Checks if a module has required fields
-     */
-    public function _hasRequiredFields(): bool
-    {
-        return $this->requiredFields !== [];
     }
 
     /**
@@ -225,35 +111,114 @@ abstract class Module
     /**
      * **HOOK** executed when test fails but before `_after`
      */
-    public function _failed(TestInterface $test, Exception $fail)
+    public function _failed(TestInterface $test, \Exception $fail)
     {
     }
 
     /**
-     * Print debug message to the screen.
+     * HOOK to be executed when config changes with `_reconfigure`.
      */
-    protected function debug(mixed $message): void
+    protected function onReconfigure()
     {
-        codecept_debug($message);
     }
 
     /**
-     * Print debug message with a title
+     * Allows to define initial module config.
+     * Can be used in `_beforeSuite` hook of Helpers or Extensions
+     *
+     * ```php
+     * <?php
+     * public function _beforeSuite($settings = []) {
+     *     $this->getModule('otherModule')->_setConfig($this->myOtherConfig);
+     * }
+     * ```
+     *
+     * @throws ModuleConfigException|ModuleException
      */
-    protected function debugSection(string $title, mixed $msg): void
+    public function _setConfig(array $config): void
     {
-        if (is_array($msg) || is_object($msg)) {
-            $msg = json_encode($msg, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $this->config = array_merge($this->config, $config);
+        $this->backupConfig = $this->config;
+        $this->validateConfig();
+    }
+
+    /**
+     * Allows to redefine config for a specific test.
+     * Config is restored at the end of a test.
+     *
+     * ```php
+     * <?php
+     * // cleanup DB only for specific group of tests
+     * public function _before(TestInterface $test) {
+     *     if (in_array('cleanup', $test->getMetadata()->getGroups())) {
+     *         $this->getModule('Db')->_reconfigure(['cleanup' => true]);
+     *     }
+     * }
+     * ```
+     *
+     * @throws ModuleConfigException|ModuleException
+     */
+    public function _reconfigure(array $config): void
+    {
+        $this->backupConfig ??= $this->config;
+        $this->config = array_merge($this->backupConfig, $config);
+        $this->validateConfig();
+        $this->onReconfigure();
+    }
+
+    /**
+     * Reverts config changed by `_reconfigure`
+     */
+    public function _resetConfig(): void
+    {
+        $this->config = $this->backupConfig ?? $this->config;
+    }
+
+    /**
+     * Get config values or specific config item.
+     *
+     * @param string|null $key
+     * @return mixed the config item's value or null if it doesn't exist
+     */
+    public function _getConfig(?string $key = null): mixed
+    {
+        return $key === null ? $this->config : $this->config[$key] ?? null;
+    }
+
+    /**
+     * Returns a module name for a Module, a class name for Helper
+     */
+    public function _getName(): string
+    {
+        return ModuleContainer::shortName(static::class);
+    }
+
+    /**
+     * Checks if a module has required fields
+     */
+    public function _hasRequiredFields(): bool
+    {
+        return $this->requiredFields !== [];
+    }
+
+    /**
+     * Validates current config for required fields and required packages.
+     *
+     * @throws ModuleConfigException|ModuleException
+     */
+    protected function validateConfig(): void
+    {
+        if ($missing = array_diff($this->requiredFields, array_keys($this->config))) {
+            throw new ModuleConfigException($this, 'Options: ' . implode(', ', $missing) . " are required\nPlease, update the configuration and set all the required fields\n\n");
         }
-        $this->debug("[{$title}] {$msg}");
-    }
-
-    /**
-     * Shortens text message to a given number of chars
-     */
-    protected function shortenMessage(string $message, int $chars = 150): string
-    {
-        return mb_substr($message, 0, $chars, 'utf-8');
+        if ($this instanceof Lib\Interfaces\RequiresPackage) {
+            $missing = array_filter($this->_requires(), static fn(string $class) => !class_exists($class), ARRAY_FILTER_USE_KEY);
+            if ($missing) {
+                $classes = implode(', ', array_keys($missing));
+                $packages = preg_replace('~^"([^"]+)"\s*:\s*"([^"]+)"$~', '"$1:$2"', array_values($missing));
+                throw new ModuleException($this, "Missing classes: $classes. Get them with: composer require --dev " . implode(' ', $packages));
+            }
+        }
     }
 
     /**
@@ -262,14 +227,6 @@ abstract class Module
     protected function hasModule(string $name): bool
     {
         return $this->moduleContainer->hasModule($name);
-    }
-
-    /**
-     * Get all enabled modules
-     */
-    protected function getModules(): array
-    {
-        return $this->moduleContainer->all();
     }
 
     /**
@@ -284,34 +241,49 @@ abstract class Module
      */
     protected function getModule(string $name): Module
     {
-        if (!$this->hasModule($name)) {
-            $this->moduleContainer->throwMissingModuleExceptionWithSuggestion(self::class, $name);
-        }
         return $this->moduleContainer->getModule($name);
     }
 
     /**
-     * Get config values or specific config item.
-     *
-     * @param string|null $key
-     * @return mixed the config item's value or null if it doesn't exist
+     * Get all enabled modules
      */
-    public function _getConfig(?string $key = null): mixed
+    protected function getModules(): array
     {
-        return $key === null ? $this->config : ($this->config[$key] ?? null);
+        return $this->moduleContainer->all();
+    }
+
+    /**
+     * Print debug message to the screen.
+     */
+    protected function debug(mixed $message): void
+    {
+        Debug::debug($message);
+    }
+
+    /**
+     * Print debug message with a title
+     */
+    protected function debugSection(string $title, mixed $msg): void
+    {
+        if (is_array($msg) || is_object($msg)) {
+            $msg = json_encode($msg, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+        $this->debug("[$title] $msg");
+    }
+
+    /**
+     * Shortens text message to a given number of chars
+     */
+    protected function shortenMessage(string $message, int $chars = 150): string
+    {
+        return mb_substr($message, 0, $chars, 'utf-8');
     }
 
     protected function scalarizeArray(array $array): array
     {
-        array_walk_recursive(
-            $array,
-            static function (&$value): void {
-                if (!is_null($value) && !is_scalar($value)) {
-                    $value = (string)$value;
-                }
-            }
-        );
-
+        array_walk_recursive($array, static function (&$value): void {
+            $value = $value === null || is_scalar($value) ? $value : (string) $value;
+        });
         return $array;
     }
 }

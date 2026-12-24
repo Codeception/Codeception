@@ -9,306 +9,211 @@ use Codeception\Event\PrintResultEvent;
 use Codeception\Event\SuiteEvent;
 use Codeception\Event\TestEvent;
 use Codeception\Events;
+use Codeception\Exception\ConfigurationException;
+use Codeception\Internal\Report\ConsoleReport;
+use Codeception\Internal\Status;
 use Codeception\Lib\Console\Output;
 use Codeception\Step;
 use Codeception\Step\Meta;
-use Codeception\Subscriber\Shared\StaticEventsTrait;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Interfaces\ScenarioDriven;
-use Codeception\Test\Test;
+use Codeception\TestInterface;
 use Codeception\Util\PathResolver;
-use SebastianBergmann\Template\Template;
-use SebastianBergmann\Timer\Timer;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
-
-use function trigger_error;
 
 class HtmlReporter implements EventSubscriberInterface
 {
-    use StaticEventsTrait;
-
-    /**
-     * @var array<string, string>
-     */
-    protected static array $events = [
-        Events::SUITE_BEFORE       => 'beforeSuite',
-        Events::RESULT_PRINT_AFTER => 'afterResult',
-        Events::TEST_SUCCESS       => 'testSuccess',
-        Events::TEST_FAIL          => 'testFailure',
-        Events::TEST_ERROR         => 'testError',
-        Events::TEST_INCOMPLETE    => 'testIncomplete',
-        Events::TEST_SKIPPED       => 'testSkipped',
-        Events::TEST_USELESS       => 'testUseless',
-        Events::TEST_WARNING       => 'testWarning',
+    private const array KINDS = [
+        'success' => ['Success', 'Successful', 'Successful scenarios:'],
+        'failure' => ['Failed', 'Failed', 'Failed scenarios:'],
+        'error' => ['Error', 'Errors', 'Errored scenarios:'],
+        'skipped' => ['Skipped', 'Skipped', 'Skipped scenarios:'],
+        'incomplete' => ['Incomplete', 'Incomplete', 'Incomplete scenarios:'],
+        'useless' => ['Useless', 'Useless', 'Useless scenarios:'],
     ];
 
-    protected int $id = 0;
-    protected string $scenarios = '';
-    protected string $templatePath;
-    private string $reportFile;
-    private Timer $timer;
+    private const string PAGE = <<<'HTML'
+        <!DOCTYPE html>
+        <html lang="en"><head><meta charset="utf-8"><title>Codeception Results</title><style>
+        body{font:15px/1.5 system-ui,sans-serif;max-width:70rem;margin:0 auto;padding:1rem;color:#222}
+        #toolbar-filter{position:sticky;top:0;display:flex;gap:.5rem;list-style:none;margin:0;padding:.5rem 0;background:#fff}
+        #toolbar-filter a{padding:.2rem .7rem;border-radius:1rem;background:#eee;color:inherit;text-decoration:none}
+        #toolbar-filter a.disabled{opacity:.4}
+        table{border-collapse:collapse;width:100%%}td{padding:.1rem .5rem;vertical-align:top}
+        .scenarioRow p{margin:.2rem 0;padding:.2rem .7rem;border-left:4px solid #3a3;background:#f7f7f7;cursor:pointer}
+        p.scenarioFailed,p.scenarioError{border-color:#c33}p.scenarioSkipped,p.scenarioIncomplete,p.scenarioUseless{border-color:#db3}
+        .stepName{padding-left:1.5rem}.substeps .stepName{padding-left:3rem}.failedStep{color:#c33;font-weight:600}
+        pre{white-space:pre-wrap;margin:.3rem 1.5rem}small{color:#777}
+        </style></head><body>
+        <ul id="toolbar-filter"><li><a href="#" title="Show all">&#9711;</a></li>%4$s</ul>
+        <div class="layout">
+        <h1>Codeception Results <small><span style="color: %1$s">%2$s</span> (%3$.2Fs)</small></h1>
+        <table>
+        %5$s<tr>
+        <td><h2>Summary</h2>
+        <div id="stepContainerSummary"><table>
+        %6$s</table></div></td>
+        </tr>
+        </table>
+        </div>
+        <script>
+        function showHide(id){const steps=document.getElementById('stepContainer'+id);steps.hidden=!steps.hidden}
+        const links=[...document.querySelectorAll('#toolbar-filter a')],[all,...kinds]=links;
+        const isOn=a=>!a.classList.contains('disabled');
+        links.forEach(a=>a.onclick=event=>{
+          event.preventDefault();
+          // the first choice hides everything else, further ones add to it
+          if(a===all)kinds.forEach(k=>k.classList.remove('disabled'));
+          else if(kinds.every(isOn))kinds.forEach(k=>k.classList.toggle('disabled',k!==a));
+          else a.classList.toggle('disabled');
+          kinds.forEach(k=>document.querySelectorAll('tr.scenarioRow.'+k.dataset.kind).forEach(r=>r.style.display=isOn(k)?'':'none'))
+        });
+        </script></body></html>
 
-    public function __construct(array $options, private Output $output)
+        HTML;
+
+    /** @var string[] */
+    private array $rows = [];
+
+    private ?TestInterface $test = null;
+
+    /** @var \Throwable[] */
+    private array $fails = [];
+
+    /** @param array{html: string} $options */
+    public function __construct(private readonly array $options, private readonly Output $output)
     {
-        $this->reportFile = $options['html'];
-        if (!codecept_is_path_absolute($this->reportFile)) {
-            $this->reportFile = codecept_output_dir($this->reportFile);
-        }
-        codecept_debug(sprintf("Printing HTML report to %s", $this->reportFile));
+    }
 
-        $this->templatePath = sprintf(
-            '%s%stemplate%s',
-            __DIR__,
-            DIRECTORY_SEPARATOR,
-            DIRECTORY_SEPARATOR
-        );
-
-        $this->timer = new Timer();
-        $this->timer->start();
+    public static function getSubscribedEvents(): array
+    {
+        return [
+            Events::SUITE_BEFORE => 'beforeSuite',
+            Events::TEST_SUCCESS => 'testSuccess',
+            Events::TEST_FAIL => 'testFailure',
+            Events::TEST_ERROR => 'testError',
+            Events::TEST_SKIPPED => 'testSkipped',
+            Events::TEST_INCOMPLETE => 'testIncomplete',
+            Events::TEST_USELESS => 'testUseless',
+        ];
     }
 
     public function beforeSuite(SuiteEvent $event): void
     {
-        $suite = $event->getSuite();
-        if (!$suite->getName()) {
-            return;
-        }
-
-        $suiteTemplate = new Template($this->templatePath . 'suite.html');
-        $suiteTemplate->setVar(['suite' => ucfirst($suite->getName())]);
-        $this->scenarios .= $suiteTemplate->render();
+        $this->rows[] = '<tr><td><h3>' . self::escape(ucfirst($event->getSuite()->getName())) . " Tests</h3></td></tr>\n";
     }
 
     public function testSuccess(TestEvent $event): void
     {
-        $this->printTestEvent($event, 'scenarioSuccess');
-    }
-
-    public function testError(FailEvent $event): void
-    {
-        $this->printTestEvent($event, 'scenarioError');
+        $this->addTest($event, Status::Success);
     }
 
     public function testFailure(FailEvent $event): void
     {
-        $this->printTestEvent($event, 'scenarioFailed');
+        $this->addTest($event, Status::Failure);
     }
 
-    public function testWarning(FailEvent $event): void
+    public function testError(FailEvent $event): void
     {
-        $this->printTestEvent($event, 'scenarioSuccess');
+        $this->addTest($event, Status::Error);
     }
 
     public function testSkipped(FailEvent $event): void
     {
-        $this->printTestEvent($event, 'scenarioSkipped');
+        $this->addTest($event, Status::Skipped);
     }
 
     public function testIncomplete(FailEvent $event): void
     {
-        $this->printTestEvent($event, 'scenarioIncomplete');
+        $this->addTest($event, Status::Incomplete);
     }
 
     public function testUseless(FailEvent $event): void
     {
-        $this->printTestEvent($event, 'scenarioUseless');
+        $this->addTest($event, Status::Useless);
     }
 
-    public function printTestEvent(TestEvent $event, string $scenarioStatus): void
+    private function addTest(TestEvent $event, Status $status): void
     {
         $test = $event->getTest();
-        $failure = '';
-
-        if ($event instanceof FailEvent) {
-            $failTemplate = new Template($this->templatePath . 'fail.html');
-            $failTemplate->setVar(['fail' => nl2br($event->getFail()->getMessage())]);
-            $failure = $failTemplate->render() . PHP_EOL;
+        if ($test === $this->test) {
+            array_pop($this->rows);
+        } else {
+            $this->fails = [];
+            $this->test = $test;
         }
+        $event instanceof FailEvent && $this->fails[] = $event->getFail();
+        $kind = self::KINDS[$status->value][0];
+        $id = count($this->rows) + 1;
+        $details = $this->renderSteps($test instanceof ScenarioDriven ? $test->getScenario()->getSteps() : []);
+        foreach ($this->fails as $fail) {
+            $details .= '<pre>' . self::escape(trim(ConsoleReport::describe($fail) . "\n\n" . implode("\n", ConsoleReport::trace($fail)))) . "</pre>\n";
+        }
+        foreach ($test->getMetadata()->getReports() as $type => $path) {
+            $file = self::escape(PathResolver::getRelativeDir($path, dirname($this->options['html'])));
+            $details .= match ($type) {
+                'html' => "<div>See <a href='$file' target='_blank'>HTML snapshot</a> of a failed page</div>\n",
+                'png' => "<div><img src=\"$file\" alt=\"Failed page\" width=\"100%\"></div>\n",
+                default => "<div><a href=\"$file\">" . self::escape($type) . "</a></div>\n",
+            };
+        }
+        [$class, $name] = explode(': ', Descriptor::getTestAsString($test), 2) + [1 => ''];
+        $title = self::escape($class) . ' <strong>&raquo;</strong> ' . self::escape($name) . sprintf(' <small>%.2Fs</small>', $event->getTime());
+        $hidden = $status->isDefect() ? '' : ' hidden';
+        $this->rows[] = <<<HTML
+            <tr class="scenarioRow scenario$kind">
+            <td>
+            <p class="scenario$kind" onclick="showHide('$id', this)">$title</p>
+            </td>
+            </tr>
+            <tr class="scenarioRow scenario$kind">
+            <td>
+            <div id="stepContainer$id"$hidden>
+            $details</div>
+            </td>
+            </tr>
 
-        $stepsBuffer = $this->buildStepsBuffer($test);
-        $artifacts = $this->getFailureArtifacts($test);
-        $png = $artifacts['png'];
-        $html = $artifacts['html'];
-        $toggle = $stepsBuffer ? '<span class="toggle">+</span>' : '';
-        $testString = $this->formatTestName($test);
-
-        $this->scenarios .= $this->renderScenarioTemplate([
-            'id'             => ++$this->id,
-            'name'           => $testString,
-            'scenarioStatus' => $scenarioStatus,
-            'steps'          => $stepsBuffer,
-            'toggle'         => $toggle,
-            'failure'        => $failure,
-            'png'            => $png,
-            'html'           => $html,
-            'time'           => round($event->getTime(), 2),
-        ]);
+            HTML;
     }
 
-    /**
-     * @deprecated This method is deprecated and will be removed in Codeception 6.0.
-     */
-    public function printTestResult(Test $test, float $time, string $scenarioStatus): void
+    /** @param Step[] $steps */
+    private function renderSteps(array $steps): string
     {
-        trigger_error(
-            __METHOD__ . ' is deprecated, please use printTestEvent instead',
-            E_USER_DEPRECATED,
-        );
-
-        $stepsBuffer = $this->buildStepsBuffer($test);
-        $artifacts = $this->getFailureArtifacts($test);
-        $png = $artifacts['png'];
-        $html = $artifacts['html'];
-        $toggle = $stepsBuffer ? '<span class="toggle">+</span>' : '';
-        $testString = $this->formatTestName($test);
-
-        $this->scenarios .= $this->renderScenarioTemplate([
-            'id'             => ++$this->id,
-            'name'           => $testString,
-            'scenarioStatus' => $scenarioStatus,
-            'steps'          => $stepsBuffer,
-            'toggle'         => $toggle,
-            'failure'        => '',
-            'png'            => $png,
-            'html'           => $html,
-            'time'           => round($time, 2),
-        ]);
-    }
-
-    private function buildStepsBuffer(Test $test): string
-    {
-        $steps = [];
-
-        if ($test instanceof ScenarioDriven) {
-            $steps = $test->getScenario()->getSteps();
-        }
-
-        $stepsBuffer = '';
-        $subStepsRendered = [];
-
-        foreach ($steps as $step) {
-            $metaStep = $step->getMetaStep();
-            if ($metaStep) {
-                $key = $this->getMetaStepKey($metaStep);
-                $subStepsRendered[$key][] = $this->renderStep($step);
-            }
-        }
-
-        foreach ($steps as $step) {
-            $metaStep = $step->getMetaStep();
-            if ($metaStep) {
-                $key = $this->getMetaStepKey($metaStep);
-                if (isset($subStepsRendered[$key]) && $subStepsRendered[$key] !== []) {
-                    $subStepsBuffer = implode('', $subStepsRendered[$key]);
-                    unset($subStepsRendered[$key]);
-                    $stepsBuffer .= $this->renderSubsteps($step->getMetaStep(), $subStepsBuffer);
-                }
-            } else {
-                $stepsBuffer .= $this->renderStep($step);
-            }
-        }
-
-        return $stepsBuffer;
-    }
-
-    private function getFailureArtifacts(Test $test): array
-    {
-        $png = '';
         $html = '';
-        $reports = $test->getMetadata()->getReports();
-
-        if (isset($reports['png'])) {
-            $localPath = PathResolver::getRelativeDir($reports['png'], codecept_output_dir());
-            $png = "<tr><td class='error'><div class='screenshot'><img src='$localPath' alt='failure screenshot'></div></td></tr>";
-        }
-        if (isset($reports['html'])) {
-            $localPath = PathResolver::getRelativeDir($reports['html'], codecept_output_dir());
-            $html = "<tr><td class='error'>See <a href='$localPath' target='_blank'>HTML snapshot</a> of a failed page</td></tr>";
-        }
-
-        return ['png' => $png, 'html' => $html];
-    }
-
-    private function formatTestName(Test $test): string
-    {
-        $testString = htmlspecialchars(ucfirst(Descriptor::getTestAsString($test)), ENT_QUOTES | ENT_SUBSTITUTE);
-        return preg_replace('~^([\s\w\\\]+):\s~', '<span class="quiet">$1 &raquo;</span> ', $testString);
-    }
-
-    private function getMetaStepKey(Meta $metaStep): string
-    {
-        $key = '';
-        $filePath = $metaStep->getFilePath();
-        if ($filePath !== null) {
-            $key = $filePath;
-            $lineNumber = $metaStep->getLineNumber();
-            if ($lineNumber !== null) {
-                $key .= ':' . $lineNumber;
+        $meta = null;
+        foreach ($steps as $step) {
+            $parent = $step instanceof Meta ? $step : $step->getMetaStep();
+            if ($parent !== $meta) {
+                $html .= ($meta ? "</div>\n" : '') . ($parent ? $this->renderStep($parent) . "<div class=\"substeps \">\n" : '');
+                $meta = $parent;
             }
+            $html .= $step instanceof Meta ? '' : $this->renderStep($step);
         }
-        return $key . $metaStep->getAction();
+        return $html . ($meta ? "</div>\n" : '');
     }
 
-    protected function renderStep(Step $step): string
+    private function renderStep(Step $step): string
     {
-        $stepTemplate = new Template($this->templatePath . 'step.html');
-        $stepTemplate->setVar(['action' => $step->getHtml(), 'error' => $step->hasFailed() ? 'failedStep' : '']);
-        return $stepTemplate->render();
-    }
-
-    protected function renderSubsteps(Meta $metaStep, string $substepsBuffer): string
-    {
-        $metaTemplate = new Template($this->templatePath . 'substeps.html');
-        $metaTemplate->setVar([
-            'metaStep' => $metaStep->getHtml(),
-            'error'    => $metaStep->hasFailed() ? 'failedStep' : '',
-            'steps'    => $substepsBuffer,
-            'id'       => uniqid(),
-        ]);
-        return $metaTemplate->render();
-    }
-
-    private function renderScenarioTemplate(array $vars): string
-    {
-        $scenarioTemplate = new Template($this->templatePath . 'scenario.html');
-        $scenarioTemplate->setVar($vars);
-        return $scenarioTemplate->render();
+        return '<div class="stepName ' . ($step->hasFailed() ? 'failedStep' : '') . "\">{$step->getHtml()}</div>\n";
     }
 
     public function afterResult(PrintResultEvent $event): void
     {
-        $timeTaken = $this->timer->stop()->asString();
         $result = $event->getResult();
+        $toolbar = $summary = '';
+        foreach (self::KINDS as $status => [$class, $title, $label]) {
+            $count = $result->count(Status::from($status));
+            $toolbar .= "<li><a href=\"#\" title=\"$title\" data-kind=\"scenario$class\">" . Status::from($status)->symbol() . " $count</a></li>";
+            $summary .= "<tr><td class=\"scenario$class\">$label</td><td class=\"scenario{$class}Value\"><strong>$count</strong></td></tr>\n";
+        }
+        [$color, $outcome] = $result->wasSuccessful() ? ['green', 'OK'] : ['red', 'FAILED'];
+        $page = sprintf(self::PAGE, $color, $outcome, $result->time, $toolbar, implode('', $this->rows), $summary);
+        @file_put_contents($this->options['html'], $page) === false && throw new ConfigurationException("Can't write the report to {$this->options['html']}");
+        $this->output->writeln("- <bold>HTML</bold> report generated in file://{$this->options['html']}");
+    }
 
-        $status = $result->wasSuccessfulIgnoringWarnings()
-            ? '<span style="color: green">OK</span>'
-            : '<span style="color: #e74c3c">FAILED</span>';
-
-        $scenarioHeaderTemplate = new Template($this->templatePath . 'scenario_header.html');
-        $scenarioHeaderTemplate->setVar([
-            'name'   => 'Codeception Results',
-            'status' => $status,
-            'time'   => $timeTaken,
-        ]);
-
-        $header = $scenarioHeaderTemplate->render();
-
-        $scenariosTemplate = new Template($this->templatePath . 'scenarios.html');
-        $scenariosTemplate->setVar([
-            'header'              => $header,
-            'scenarios'           => $this->scenarios,
-            'successfulScenarios' => $result->successfulCount(),
-            'failedScenarios'     => $result->failureCount(),
-            'errorScenarios'      => $result->errorCount(),
-            'skippedScenarios'    => $result->skippedCount(),
-            'incompleteScenarios' => $result->incompleteCount(),
-            'uselessScenarios'    => $result->uselessCount(),
-        ]);
-
-        file_put_contents($this->reportFile, $scenariosTemplate->render());
-        $this->output->message(
-            "- <bold>HTML</bold> report generated in <comment>file://%s</comment>",
-            $this->reportFile
-        )->writeln();
+    private static function escape(string $text): string
+    {
+        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE);
     }
 }

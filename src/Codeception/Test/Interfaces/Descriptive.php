@@ -1,10 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Codeception\Test\Interfaces;
 
-use PHPUnit\Framework\SelfDescribing;
-
-interface Descriptive extends SelfDescribing
+interface Descriptive extends \PHPUnit\Framework\SelfDescribing
 {
     public function getFileName(): string;
 

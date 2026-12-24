@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace Codeception\Command;
 
 use Codeception\Configuration;
+use Codeception\Internal\Command;
+use Codeception\Internal\Config\Projects;
 use Codeception\Util\FileSystem;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -16,32 +17,24 @@ use Symfony\Component\Console\Output\OutputInterface;
  *
  * * `codecept clean`
  *
+ *
  */
-#[AsCommand(
-    name: 'clean',
-    description: 'Recursively cleans log and generated code'
-)]
 class Clean extends Command
 {
-    use Shared\ConfigTrait;
+    protected const array ARGUMENTS = ['path' => self::OPTIONAL];
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $this->cleanProjectsRecursively($output, Configuration::projectDir());
-        $output->writeln('Done');
-        return Command::SUCCESS;
-    }
-
-    private function cleanProjectsRecursively(OutputInterface $output, string $projectDir): void
-    {
-        $config = Configuration::config($projectDir);
-        $logDir = Configuration::outputDir();
-        $output->writeln(sprintf('<info>Cleaning up output %s...</info>', $logDir));
-        FileSystem::doEmptyDir($logDir);
-
-        $subProjects = $config['include'];
-        foreach ($subProjects as $subProject) {
-            $this->cleanProjectsRecursively($output, $projectDir . $subProject);
+        $this->loadConfig($input);
+        $directories = [];
+        foreach (Projects::load() as $_) {
+            array_push($directories, Configuration::outputDir(), Configuration::supportDir() . '_generated');
         }
+        foreach (array_filter($directories, is_dir(...)) as $directory) {
+            $output->writeln("<info>Cleaning up " . OutputFormatter::escape($directory) . "</info>");
+            FileSystem::doEmptyDir($directory);
+        }
+        $output->writeln('Done');
+        return self::SUCCESS;
     }
 }

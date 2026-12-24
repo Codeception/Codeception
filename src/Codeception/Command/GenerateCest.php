@@ -4,14 +4,9 @@ declare(strict_types=1);
 
 namespace Codeception\Command;
 
-use Codeception\Lib\Generator\Cest as CestGenerator;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputArgument;
-use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Output\OutputInterface;
-
-use function file_exists;
+use Codeception\Exception\ConfigurationException;
+use Codeception\Internal\ActorGenerator;
+use Codeception\Internal\Generator;
 
 /**
  * Generates Cest (scenario-driven object-oriented test) file:
@@ -22,46 +17,37 @@ use function file_exists;
  * * `codecept g:cest suite "App\Login"`
  *
  */
-#[AsCommand(
-    name: 'generate:cest',
-    description: 'Generates empty Cest file in suite'
-)]
-class GenerateCest extends Command
+class GenerateCest extends Generator
 {
-    use Shared\FileSystemTrait;
-    use Shared\ConfigTrait;
+    protected const array ARGUMENTS = ['suite' => self::REQUIRED, 'class' => self::REQUIRED];
 
-    protected function configure(): void
+    protected function generate(string $suite, string $class): void
     {
-        $this
-            ->addArgument('suite', InputArgument::REQUIRED, 'suite where tests will be put')
-            ->addArgument('class', InputArgument::REQUIRED, 'test name');
-    }
-
-    protected function execute(InputInterface $input, OutputInterface $output): int
-    {
-        $suite = $input->getArgument('suite');
-        $class = $input->getArgument('class');
-
         $config = $this->getSuiteConfig($suite);
-        $className = $this->getShortClassName($class);
-        $path = $this->createDirectoryFor($config['path'], $class);
+        $actor = ActorGenerator::actorClass($config) ?? throw new ConfigurationException("Suite $suite has no actor, which tests of this format need");
+        [$file, $namespace, $class] = $this->target($config['path'], self::testNamespace($config), $class, 'Cest');
+        $parameter = $this->getShortClassName($actor) . ' $I';
+        $this->write($file, <<<PHP
+            <?php
 
-        $filename = $this->completeSuffix($className, 'Cest');
-        $filename = $path . $filename;
+            declare(strict_types=1);
+            $namespace
+            use $actor;
 
-        if (file_exists($filename)) {
-            $output->writeln("<error>Test {$filename} already exists</error>");
-            return Command::FAILURE;
-        }
-        $cest = new CestGenerator($class, $config);
-        $res = $this->createFile($filename, $cest->produce());
-        if (!$res) {
-            $output->writeln("<error>Test {$filename} already exists</error>");
-            return Command::FAILURE;
-        }
+            final class $class
+            {
+                public function _before($parameter): void
+                {
+                    // Code here will be executed before each test function.
+                }
 
-        $output->writeln("<info>Test was created in {$filename}</info>");
-        return Command::SUCCESS;
+                // All `public` methods will be executed as tests.
+                public function tryToTest($parameter): void
+                {
+                    // Write your test content here.
+                }
+            }
+
+            PHP, 'Test');
     }
 }

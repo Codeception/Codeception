@@ -1,0 +1,104 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Codeception\Internal;
+
+use Codeception\Util\Annotation;
+
+final class Attributes
+{
+    private const array ALIASES = [
+        'examplerow' => 'example',
+        'testwith' => 'example',
+        'dataproviderexternal' => 'dataprovider',
+        'small' => 'group',
+        'medium' => 'group',
+        'large' => 'group',
+        'dependsexternal' => 'depends',
+        'dependsusingdeepclone' => 'depends',
+        'dependsusingshallowclone' => 'depends',
+        'dependsexternalusingdeepclone' => 'depends',
+        'dependsexternalusingshallowclone' => 'depends',
+    ];
+
+    /** @var array<class-string, array<string, list<mixed>>> */
+    private static array $classes = [];
+
+    /** @return array<string, list<mixed>> */
+    public static function ofMethod(string $class, string $method): array
+    {
+        $reflection = new \ReflectionMethod($class, $method);
+        return array_merge_recursive(self::ofClass($class), self::read($reflection));
+    }
+
+    public static function ofClass(string $class): array
+    {
+        return self::$classes[$class] ??= array_diff_key(self::read(new \ReflectionClass($class)), ['before' => 1, 'after' => 1, 'example' => 1, 'dataprovider' => 1]);
+    }
+
+    private static function read(\ReflectionClass|\ReflectionMethod $reflection): array
+    {
+        $params = $examples = [];
+        foreach ($reflection->getAttributes() as $attribute) {
+            if (!preg_match('~^(?:Codeception\\\\Attribute|PHPUnit\\\\Framework\\\\Attributes)\\\\(\w+)$~', $attribute->getName(), $match)) {
+                continue;
+            }
+            $name = strtolower($match[1]);
+            if ($name === 'examples') {
+                $examples[] = $attribute->getArguments();
+                continue;
+            }
+            $key = self::ALIASES[$name] ?? $name;
+            $params[$key] = [...$params[$key] ?? [], ...self::values($name, $attribute->getArguments())];
+        }
+        $examples = array_values(array_filter($examples));
+        if (count($examples) === 1 && array_is_list($examples[0]) && array_all($examples[0], static fn(mixed $argument) => is_array($argument))) {
+            $examples = $examples[0];
+        }
+        if ($examples) {
+            $params['example'] = [...$examples, ...$params['example'] ?? []];
+        }
+        $comment = $reflection->getDocComment();
+        foreach ($comment ? self::fromComment($comment) : [] as $name => $values) {
+            $isAdded = in_array($name, ['group', 'env', 'depends', 'prepare'], true);
+            $params[$name] = $isAdded ? [...$params[$name] ?? [], ...$values] : $params[$name] ?? $values;
+        }
+        return $params;
+    }
+
+    private static function values(string $attribute, array $arguments): array
+    {
+        $values = array_values($arguments);
+        return match ($attribute) {
+            'examplerow' => [$arguments],
+            'testwith' => [$arguments['data'] ?? $values[0]],
+            'dataprovider' => [$arguments['methodName'] ?? $values[0]],
+            'dataproviderexternal' => [($arguments['className'] ?? $arguments[0]) . '::' . ($arguments['methodName'] ?? $arguments[1])],
+            'dependsexternal' => [($arguments['className'] ?? $arguments[0]) . ':' . ($arguments['methodName'] ?? $arguments[1])],
+            'dependsusingdeepclone' => ["clone $values[0]"],
+            'dependsusingshallowclone' => ["shallow clone $values[0]"],
+            'dependsexternalusingdeepclone' => ['clone ' . self::values('dependsexternal', $arguments)[0]],
+            'dependsexternalusingshallowclone' => ['shallow clone ' . self::values('dependsexternal', $arguments)[0]],
+            'small', 'medium', 'large' => [$attribute],
+            'skip', 'incomplete' => [$values[0] ?? ''],
+            default => array_merge(...array_map(static fn(mixed $value) => is_array($value) ? array_values($value) : [$value], $values)),
+        };
+    }
+
+    public static function fromComment(string $comment): array
+    {
+        $params = [];
+        foreach (Annotation::fetchAllAnnotationsFromDocblock($comment) as $name => $values) {
+            $key = strtolower($name);
+            $params[$key] = [...$params[$key] ?? [], ...match (true) {
+                $key === 'group' => preg_split('~\s*,\s*|\s+~', implode(' ', $values), flags: PREG_SPLIT_NO_EMPTY),
+                $key === 'env' => array_map(static fn(string $names) => str_replace(' ', '', $names), $values),
+                $key === 'example' => array_map(Annotation::arrayValue(...), $values),
+                in_array($key, ['depends', 'before', 'after', 'prepare', 'dataprovider'], true) => array_filter($values),
+                default => $values,
+            }];
+        }
+        return $params;
+    }
+}

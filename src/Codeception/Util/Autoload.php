@@ -4,34 +4,14 @@ declare(strict_types=1);
 
 namespace Codeception\Util;
 
-use function array_unshift;
-use function file_exists;
-use function rtrim;
-use function spl_autoload_register;
-use function str_contains;
-use function str_replace;
-use function strrchr;
-use function strrpos;
-use function substr;
-use function trim;
-
 /**
  * Autoloader, which is fully compatible with PSR-4,
  * and can be used to autoload your `Helper`, `Page`, and `Step` classes.
  */
 class Autoload
 {
-    protected static bool $registered = false;
-
-    /**
-     * An associative array where the key is a namespace prefix and the value
-     * is an array of base directories for classes in that namespace.
-     */
+    /** @var array<string, list<string>> */
     protected static array $map = [];
-
-    private function __construct()
-    {
-    }
 
     /**
      * Adds a base directory for a namespace prefix.
@@ -56,75 +36,37 @@ class Autoload
      */
     public static function addNamespace(string $prefix, string $baseDir, bool $prepend = false): void
     {
-        if (!self::$registered) {
-            spl_autoload_register(fn(string $class): string|false => self::load($class));
-            self::$registered = true;
-        }
-
-        $prefix  = trim($prefix, '\\') . '\\';
-        $baseDir = rtrim($baseDir, '/\\') . '/';
-        self::$map[$prefix] ??= [];
-
-        if ($prepend) {
-            array_unshift(self::$map[$prefix], $baseDir);
-        } else {
-            self::$map[$prefix][] = $baseDir;
+        self::$map || spl_autoload_register(static::load(...));
+        $prefix = ltrim(trim($prefix, '\\') . '\\', '\\');
+        $directory = rtrim($baseDir, '/\\') . DIRECTORY_SEPARATOR;
+        $directories = self::$map[$prefix] ?? [];
+        if (!in_array($directory, $directories, true)) {
+            self::$map[$prefix] = $prepend ? [$directory, ...$directories] : [...$directories, $directory];
         }
     }
 
     public static function load(string $class): string|false
     {
-        $prefix = $class;
-        while (false !== ($pos = strrpos($prefix, '\\'))) {
-            $prefix        = substr($class, 0, $pos + 1);
-            $relativeClass = substr($class, $pos + 1);
-            if ($file = self::loadMappedFile($prefix, $relativeClass)) {
-                return $file;
+        for ($prefix = $class;; $prefix = rtrim($prefix, '\\')) {
+            $prefix = substr($prefix, 0, (int) (($position = strrpos($prefix, '\\')) === false ? 0 : $position + 1));
+            foreach (self::$map[$prefix] ?? [] as $directory) {
+                $file = $directory . strtr(substr($class, strlen($prefix)), '\\', DIRECTORY_SEPARATOR) . '.php';
+                if (static::requireFile($file)) {
+                    return $file;
+                }
             }
-            $prefix = rtrim($prefix, '\\');
-        }
-
-        if (isset(self::$map['\\']) && ($class[0] ?? '') !== '\\') {
-            return self::load('\\' . $class);
-        }
-
-        if (str_contains($class, '\\')) {
-            $relativeClass = substr(strrchr($class, '\\'), 1);
-            if ($file = self::loadMappedFile('\\', $relativeClass)) {
-                return $file;
+            if ($prefix === '') {
+                return false;
             }
         }
-
-        return false;
     }
 
-    /**
-     * Load the mapped file for a namespace prefix and relative class.
-     *
-     * @param string $prefix The namespace prefix.
-     * @param string $relativeClass The relative class name.
-     * @return string|false Boolean false if no mapped file can be loaded, or the name of the mapped file that was loaded.
-     */
-    protected static function loadMappedFile(string $prefix, string $relativeClass): string|false
+    protected static function requireFile(string $file): bool
     {
-        if (!isset(self::$map[$prefix])) {
+        if (!is_file($file)) {
             return false;
         }
-        foreach (self::$map[$prefix] as $baseDir) {
-            $file = $baseDir . str_replace('\\', '/', $relativeClass) . '.php';
-            if (static::requireFile($file)) {
-                return $file;
-            }
-        }
-        return false;
-    }
-
-    protected static function requireFile($file): bool
-    {
-        if (file_exists($file)) {
-            require_once $file;
-            return true;
-        }
-        return false;
+        require_once $file;
+        return true;
     }
 }

@@ -4,78 +4,49 @@ declare(strict_types=1);
 
 namespace Codeception\Util;
 
-use function array_key_exists;
-use function explode;
-use function is_array;
-use function preg_quote;
-use function preg_replace_callback;
-use function sprintf;
-use function strval;
-
-/**
- * Basic template engine used for generating initial Cept/Cest/Test files.
- */
 class Template
 {
     private array $vars = [];
-    private readonly string $regex;
 
-    public function __construct(
-        private readonly string $template,
-        private readonly string $placeholderStart = '{{',
-        private readonly string $placeholderEnd = '}}',
-        private readonly ?string $encoderFunction = null,
-    ) {
-        $this->regex = sprintf(
-            '~%s([\w\.]+)%s~',
-            preg_quote($this->placeholderStart, '~'),
-            preg_quote($this->placeholderEnd, '~'),
-        );
+    public function __construct(private readonly string $template, private readonly string $placeholderStart = '{{', private readonly string $placeholderEnd = '}}')
+    {
     }
 
-    /**
-     * Replaces {{var}} string with provided value
-     */
-    public function place(string $var, $val): self
+    public function place(string $var, mixed $value): static
     {
-        $this->vars[$var] = $val;
+        $this->vars[$var] = $value;
         return $this;
     }
 
-    /**
-     * Sets all template vars
-     */
-    public function setVars(array $vars): void
+    public function setVars(array $vars): static
     {
         $this->vars = $vars;
+        return $this;
     }
 
-    public function getVar(string $name)
+    public function getVar(string $name): mixed
     {
-        return $this->vars[$name] ?? null;
+        return $this->find($name, null);
     }
 
-    /**
-     * Fills up template string with placed variables.
-     */
+    private function find(string $name, mixed $default): mixed
+    {
+        $value = $this->vars;
+        foreach (explode('.', $name) as $key) {
+            if (!is_array($value) || !array_key_exists($key, $value)) {
+                return $default;
+            }
+            $value = $value[$key];
+        }
+        return $value;
+    }
+
     public function produce(): string
     {
-        return preg_replace_callback($this->regex, function (array $match): string {
-            $placeholder = $match[1];
-            $value       = $this->vars;
-
-            foreach (explode('.', trim($placeholder, '\'"')) as $segment) {
-                if (is_array($value) && array_key_exists($segment, $value)) {
-                    $value = $value[$segment];
-                } else {
-                    return $match[0];
-                }
-            }
-            $value = $this->encoderFunction !== null
-                ? ($this->encoderFunction)($value)
-                : $value;
-
-            return is_string($value) ? $value : strval($value);
+        [$start, $end] = [preg_quote($this->placeholderStart, '~'), preg_quote($this->placeholderEnd, '~')];
+        return preg_replace_callback("~$start\s*([\w.]+)\s*$end~", function (array $match): string {
+            $value = $this->find($match[1], $match[0]);
+            return $value === null || is_scalar($value) || $value instanceof \Stringable ? (string) $value : $match[0];
         }, $this->template);
     }
 }

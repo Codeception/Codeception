@@ -1,10 +1,10 @@
 <?php
 
-namespace Codeception\Lib\Interfaces;
+declare(strict_types=1);
 
-use Doctrine\ORM\EntityManagerInterface;
+namespace Codeception\Lib\Interfaces;
 
 interface DoctrineProvider
 {
-    public function _getEntityManager(): EntityManagerInterface;
+    public function _getEntityManager(): \Doctrine\ORM\EntityManagerInterface;
 }

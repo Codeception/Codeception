@@ -5,14 +5,13 @@ declare(strict_types=1);
 namespace Codeception\Command;
 
 use Codeception\Configuration;
-use Codeception\Lib\Generator\Actions as ActionsGenerator;
-use Codeception\Lib\Generator\Actor as ActorGenerator;
-use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
+use Codeception\Internal\ActorGenerator;
+use Codeception\Internal\Command;
+use Codeception\Internal\Config\Projects;
+use Codeception\SuiteManager;
 use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Output\OutputInterface as SymfonyOutputInterface;
-
-use function implode;
+use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 
 /**
  * Generates Actor classes from suite configs.
@@ -22,88 +21,35 @@ use function implode;
  * * `codecept build path/to/project`
  *
  */
-#[AsCommand(
-    name: 'build',
-    description: 'Generates base classes for all suites'
-)]
 class Build extends Command
 {
-    use Shared\ConfigTrait;
-    use Shared\FileSystemTrait;
+    protected const array ARGUMENTS = ['path' => self::OPTIONAL];
 
-    protected string $inheritedMethodTemplate = ' * @method void %s(%s)';
+    protected const array OPTIONS = ['override' => ['o', self::VALUES, 'Override config values']];
 
-    protected ?SymfonyOutputInterface $output = null;
-
-    protected function execute(InputInterface $input, SymfonyOutputInterface $output): int
+    protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $this->output = $output;
-        $this->buildActorsForConfig();
-        return Command::SUCCESS;
-    }
-
-    private function buildActor(array $settings): bool
-    {
-        $actorGenerator = new ActorGenerator($settings);
-        $this->output->writeln(
-            '<info>' . Configuration::config()['namespace'] . '\\' . $actorGenerator->getActorName()
-            . "</info> includes modules: " . implode(', ', $actorGenerator->getModules())
-        );
-
-        $content = $actorGenerator->produce();
-
-        $file = $this->createDirectoryFor(
-            Configuration::supportDir(),
-            $settings['actor']
-        ) . $this->getShortClassName($settings['actor']);
-        $file .=  '.php';
-        return $this->createFile($file, $content);
-    }
-
-    private function buildActions(array $settings): bool
-    {
-        $actionsGenerator = new ActionsGenerator($settings);
-        $content = $actionsGenerator->produce();
-        $this->output->writeln(
-            sprintf(' -> %sActions.php generated successfully. ', $settings['actor'])
-            . $actionsGenerator->getNumMethods() . " methods added"
-        );
-
-        $file = $this->createDirectoryFor(Configuration::supportDir() . '_generated', $settings['actor']);
-        $file .= $this->getShortClassName($settings['actor']) . 'Actions.php';
-        return $this->createFile($file, $content, true);
-    }
-
-    private function buildSuiteActors(): void
-    {
-        $suites = $this->getSuites();
-        if ($suites !== []) {
-            $this->output->writeln("<info>Building Actor classes for suites: " . implode(', ', $suites) . '</info>');
+        $this->loadConfig($input);
+        foreach (Projects::load() as $_) {
+            $this->buildActors($output);
         }
-        foreach ($suites as $suite) {
+        return self::SUCCESS;
+    }
+
+    private function buildActors(OutputInterface $output): void
+    {
+        foreach ($this->getSuites() as $suite) {
             $settings = $this->getSuiteConfig($suite);
-            if (!$settings['actor']) {
-                continue; // no actor
+            $actor = ActorGenerator::actorClass($settings);
+            if ($actor === null) {
+                continue;
             }
-            $this->buildActions($settings);
-            $actorBuilt = $this->buildActor($settings);
-
-            if ($actorBuilt) {
-                $this->output->writeln($settings['actor'] . '.php created.');
-            }
-        }
-    }
-
-    protected function buildActorsForConfig(?string $configFile = null): void
-    {
-        $config = $this->getGlobalConfig($configFile);
-
-        $dir = Configuration::projectDir();
-        $this->buildSuiteActors();
-
-        foreach ($config['include'] as $subConfig) {
-            $this->output->writeln("\n<comment>Included Configuration: {$subConfig}</comment>");
-            $this->buildActorsForConfig($dir . DIRECTORY_SEPARATOR . $subConfig);
+            $manager = new SuiteManager(new EventDispatcher(), $suite, $settings);
+            $manager->createModules();
+            $generator = new ActorGenerator($settings, $manager->getModuleContainer());
+            $this->createFile(Configuration::supportDir() . $generator->actionsFile(), $generator->actionsCode(), true);
+            class_exists($actor) || $this->createFile(Configuration::supportDir() . "{$this->getShortClassName($actor)}.php", $generator->actorCode());
+            $output->writeln("<info>{$actor}Actions.php generated successfully.</info> Modules: " . implode(', ', array_keys($manager->getModuleContainer()->all())));
         }
     }
 }

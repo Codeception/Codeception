@@ -4,55 +4,38 @@ declare(strict_types=1);
 
 namespace Codeception\Lib\Console;
 
+use Codeception\Configuration;
+
 class ReplHistory
 {
-    protected string $outputFile;
+    private static ?self $instance = null;
 
-    protected array $stashedCommands = [];
+    /** @var string[] */
+    private array $commands = [];
 
-    protected static ?self $instance = null;
-
-    private function __construct()
+    public static function getInstance(): self
     {
-        $this->outputFile = codecept_output_dir('stashed-commands');
-
-        if (file_exists($this->outputFile)) {
-            unlink($this->outputFile);
-        }
+        return self::$instance ??= new self();
     }
 
-    public static function getInstance(): ReplHistory
+    public function add(string $command): void
     {
-        if (!static::$instance instanceof ReplHistory) {
-            static::$instance = new self();
-        }
-
-        return static::$instance;
+        $this->commands[] = $command;
     }
 
-    public function add($command): void
-    {
-        $this->stashedCommands[] = $command;
-    }
-
+    /** @return string[] */
     public function getAll(): array
     {
-        return $this->stashedCommands;
+        return $this->commands;
     }
 
     public function clear(): void
     {
-        $this->stashedCommands = [];
+        $this->commands = [];
     }
 
     public function save(): void
     {
-        if ($this->stashedCommands === []) {
-            return;
-        }
-
-        file_put_contents($this->outputFile, implode("\n", $this->stashedCommands) . "\n", FILE_APPEND);
-        codecept_debug("Stashed commands have been saved to {$this->outputFile}");
-        $this->clear();
+        $this->commands && file_put_contents(Configuration::outputDir() . 'stashed-commands', implode("\n", $this->commands) . "\n");
     }
 }

@@ -1,0 +1,144 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Codeception\Internal;
+
+use Codeception\Configuration;
+use Codeception\Coverage\PhpCodeCoverageFactory;
+use Codeception\Exception\ConfigurationException;
+use Codeception\Lib\Console\Output;
+use Codeception\Lib\Interfaces\Remote;
+use Codeception\Test\Test;
+use Codeception\TestInterface;
+use SebastianBergmann\CodeCoverage\CodeCoverage;
+use SebastianBergmann\CodeCoverage\Exception as CodeCoverageException;
+use SebastianBergmann\CodeCoverage\Report;
+use SebastianBergmann\CodeCoverage\Serialization\Serializer;
+
+final class Coverage
+{
+    /** @var string[] */
+    public array $remoteReports = [];
+
+    private ?CodeCoverage $total = null;
+
+    private ?CodeCoverage $current = null;
+
+    private bool $isStarted = false;
+
+    /** @param string[] $reports */
+    private function __construct(public readonly array $reports, private readonly array $settings)
+    {
+    }
+
+    /** @param array<string, string|null> $reports */
+    public static function create(array $reports, Output $output): ?self
+    {
+        $reports = preg_grep('~^coverage~', array_keys($reports));
+        $settings = Configuration::config()['coverage'];
+        if ($reports && !($settings['enabled'] ?? true)) {
+            $output->writeln('<pending>CodeCoverage is disabled in the configuration</pending>');
+            return null;
+        }
+        return $reports ? new self($reports, $settings) : null;
+    }
+
+    /** @param \Codeception\Module[] $modules */
+    public function startSuite(array $settings, array $modules): void
+    {
+        $options = $settings['coverage'] ?? [];
+        if (!($options['enabled'] ?? false) || array_any($modules, static fn(object $module) => $module instanceof Remote)) {
+            return;
+        }
+        $this->current = PhpCodeCoverageFactory::create($settings);
+        $this->current->filter()->isEmpty() && throw new ConfigurationException('Code coverage needs to know what to cover, set `coverage: include:`');
+        $isOn = static fn(string $option) => (bool) ($options[$option] ?? false);
+        $isOn('strict_covers_annotation') && $this->current->enableCheckForUnintentionallyCoveredCode();
+        $isOn('ignore_deprecated_code') && $this->current->ignoreDeprecatedCode();
+        $isOn('disable_code_coverage_ignore') && $this->current->disableAnnotationsForIgnoringCode();
+    }
+
+    public function endSuite(): void
+    {
+        $this->current && $this->merge($this->current);
+        $this->current = null;
+    }
+
+    public function start(TestInterface $test): void
+    {
+        if ($this->current && $test instanceof Test) {
+            $test->codeCoverageStart();
+            $this->isStarted = true;
+        }
+    }
+
+    public function stop(TestInterface $test, bool $hasPassed, float $time): ?CodeCoverageException
+    {
+        if (!$this->isStarted) {
+            return null;
+        }
+        $this->isStarted = false;
+        try {
+            $test->codeCoverageEnd($hasPassed ? Test::STATUS_OK : Test::STATUS_FAIL, $time);
+            return null;
+        } catch (CodeCoverageException $e) {
+            return $hasPassed ? $e : null;
+        }
+    }
+
+    public function merge(CodeCoverage $coverage): void
+    {
+        $this->total ? $this->total->merge($coverage) : $this->total = $coverage;
+    }
+
+    private function total(): CodeCoverage
+    {
+        $total = $this->total ??= PhpCodeCoverageFactory::create(Configuration::config());
+        ($this->settings['show_uncovered'] ?? false) ? $total->includeUncoveredFiles() : $total->excludeUncoveredFiles();
+        return $total;
+    }
+
+    public function print(Output $output): void
+    {
+        $this->remoteReports && $output->line("\nReports of remote code coverage:\n  " . implode("\n  ", $this->remoteReports));
+        if ($this->remoteReports && !$this->total) {
+            return;
+        }
+        if (!$this->total()->filter()->isEmpty()) {
+            $output->writeln($this->text($output->isDecorated()));
+        }
+    }
+
+    public function report(string $type, string $path, Output $output): void
+    {
+        $coverage = $this->total();
+        $facade = class_exists(Report\Facade::class) ? Report\Facade::fromObject($coverage) : null;
+        $generator = ', <a href="https://codeception.com">Codeception</a> and <a href="https://phpunit.de/">PHPUnit</a>';
+        $version = \PHPUnit\Runner\Version::id();
+        match ($type) {
+            'coverage' => class_exists(Serializer::class) ? new Serializer()->serialize($path, $coverage) : new Report\PHP()->process($coverage, $path),
+            'coverage-text' => @file_put_contents($path, $this->text(false)) !== false || throw new ConfigurationException("Can't write the report to $path"),
+            'coverage-html' => $facade ? $facade->renderHtml($path, $generator, thresholds: $this->thresholds()) : new Report\Html\Facade($generator, null, $this->thresholds())->process($coverage, $path),
+            'coverage-xml' => $facade ? $facade->renderClover($path) : new Report\Clover()->process($coverage, $path),
+            'coverage-cobertura' => $facade ? $facade->renderCobertura($path) : new Report\Cobertura()->process($coverage, $path),
+            'coverage-crap4j' => $facade ? $facade->renderCrap4j($path) : new Report\Crap4j()->process($coverage, $path),
+            'coverage-phpunit' => $facade ? $facade->renderXml($path, phpUnitVersion: $version) : new Report\Xml\Facade($version)->process($coverage, $path),
+        };
+        $name = ['coverage' => 'Serialized', 'coverage-html' => 'HTML', 'coverage-xml' => 'XML', 'coverage-phpunit' => 'PHPUnit'][$type] ?? ucfirst(substr($type, strlen('coverage-')));
+        $output->line("$name report generated in " . basename($path));
+    }
+
+    private function thresholds(): Report\Thresholds
+    {
+        return Report\Thresholds::from($this->settings['low_limit'] ?? 35, $this->settings['high_limit'] ?? 70);
+    }
+
+    private function text(bool $colors): string
+    {
+        $arguments = [$this->thresholds(), (bool) ($this->settings['show_uncovered'] ?? false), (bool) ($this->settings['show_only_summary'] ?? false)];
+        return class_exists(Report\Facade::class)
+            ? Report\Facade::fromObject($this->total())->renderText(null, ...$arguments, showColors: $colors)
+            : new Report\Text(...$arguments)->process($this->total(), $colors);
+    }
+}

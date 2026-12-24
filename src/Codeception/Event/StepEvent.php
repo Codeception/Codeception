@@ -6,21 +6,20 @@ namespace Codeception\Event;
 
 use Codeception\Step;
 use Codeception\TestInterface;
-use Symfony\Contracts\EventDispatcher\Event;
 
-class StepEvent extends Event
+class StepEvent extends \Symfony\Contracts\EventDispatcher\Event
 {
-    public function __construct(protected TestInterface $test, protected Step $step)
+    public function __construct(private readonly TestInterface $test, private readonly Step $step)
     {
-    }
-
-    public function getStep(): Step
-    {
-        return $this->step;
     }
 
     public function getTest(): TestInterface
     {
         return $this->test;
+    }
+
+    public function getStep(): Step
+    {
+        return $this->step;
     }
 }

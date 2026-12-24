@@ -4,75 +4,45 @@ declare(strict_types=1);
 
 namespace Codeception\Util;
 
+use Codeception\Internal\Shell;
 use Codeception\Lib\Console\Output;
-use Codeception\Lib\PauseShell;
-use Symfony\Component\Console\Helper\QuestionHelper;
-use Symfony\Component\Console\Input\ArgvInput;
-use Symfony\Component\Console\Question\ConfirmationQuestion;
 
-/**
- * This class is used only when Codeception is executed in `--debug` mode.
- * In other cases method of this class won't be seen.
- */
 class Debug
 {
-    protected static ?Output $output = null;
+    private static ?Output $output = null;
 
-    public static function setOutput(Output $output): void
+    public static function setOutput(?Output $output): void
     {
         self::$output = $output;
     }
 
-    /**
-     * Prints data to screen. Message can be any type of data
-     */
+    public static function isEnabled(): bool
+    {
+        return self::$output !== null;
+    }
+
     public static function debug(mixed $message): void
     {
         self::$output?->debug($message);
     }
 
-    public static function isEnabled(): bool
+    public static function confirm(string $question): bool
     {
-        return self::$output instanceof Output;
+        if (!self::$output) {
+            return false;
+        }
+        if (function_exists('readline')) {
+            $answer = readline("$question ");
+        } else {
+            self::$output->write("$question ");
+            $answer = fgets(STDIN);
+        }
+        return $answer !== false && !preg_match('~^n~i', trim($answer));
     }
 
-    public static function pause(array $vars = []): void
+    public static function pause(array $vars = [], ?object $context = null): void
     {
-        if (!self::isEnabled()) {
-            return;
-        }
-
-        $pauseShell = new PauseShell();
-        $psy = $pauseShell->getShell();
-        $psy->setScopeVariables($vars);
-
-        foreach (debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT, 3) as $backtraceStep) {
-            $class = $backtraceStep['class'] ?? null;
-            $fn = $backtraceStep['function'] ?? null;
-
-            if (
-                ($class === self::class && $fn === 'pause') ||
-                ($fn === 'codecept_pause' && !$class) ||
-                !isset($backtraceStep['object'])
-            ) {
-                continue;
-            }
-
-            $pauseShell->addMessage('Use $this-> to access current object');
-            $psy->setBoundObject($backtraceStep['object']);
-            break;
-        }
-
-        $psy->run();
-    }
-
-    public static function confirm($question)
-    {
-        if (!self::$output instanceof Output) {
-            return null;
-        }
-
-        return (new QuestionHelper())
-            ->ask(new ArgvInput(), self::$output, new ConfirmationQuestion($question));
+        $context ??= debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT, 2)[1]['object'] ?? null;
+        self::$output && Shell::start('Execution PAUSED', $vars, self::$output, $context);
     }
 }

@@ -4,65 +4,56 @@ declare(strict_types=1);
 
 namespace Codeception\Extension;
 
+use Codeception\Event\PrintResultEvent;
+use Codeception\Event\SuiteEvent;
 use Codeception\Event\TestEvent;
 use Codeception\Events;
 use Codeception\Extension;
+use Codeception\Lib\Interfaces\ConsolePrinter;
+use Codeception\Subscriber\Console;
 use Codeception\Test\Descriptor;
 
 /**
  * This extension demonstrates how you can implement console output of your own.
  * Recommended to be used for development purposes only.
  */
-class SimpleReporter extends Extension
+class SimpleReporter extends Extension implements ConsolePrinter
 {
-    public function _initialize(): void
-    {
-        $this->_reconfigure(['settings' => ['silent' => true]]); // turn off printing for everything else
-    }
-
-    /**
-     * We are listening for events
-     *
-     * @var array<string, string>
-     */
     public static array $events = [
         Events::SUITE_BEFORE => 'beforeSuite',
-        Events::TEST_END     => 'after',
         Events::TEST_SUCCESS => 'success',
-        Events::TEST_FAIL    => 'fail',
-        Events::TEST_ERROR   => 'error',
+        Events::TEST_FAIL => 'fail',
+        Events::TEST_ERROR => 'error',
+        Events::RESULT_PRINT_AFTER => 'printResult',
     ];
 
-    public function beforeSuite(): void
+    public function beforeSuite(SuiteEvent $event): void
     {
-        $this->output->writeln('');
+        $this->writeln("\n" . $event->getSuite()->getName());
     }
 
-    public function success(): void
+    public function success(TestEvent $event): void
     {
-        $this->output->write('[+] ');
+        $this->writeln("[+] {$this->nameOf($event)}");
     }
 
-    public function fail(): void
+    public function fail(TestEvent $event): void
     {
-        $this->output->write('[-] ');
+        $this->writeln("[-] {$this->nameOf($event)}");
     }
 
-    public function error(): void
+    public function error(TestEvent $event): void
     {
-        $this->output->write('[E] ');
+        $this->writeln("[E] {$this->nameOf($event)}");
     }
 
-    // we are printing test status and time taken
-    public function after(TestEvent $event): void
+    public function printResult(PrintResultEvent $event): void
     {
-        $secondsInput = $event->getTime();
-        // See https://stackoverflow.com/q/16825240
-        $milliseconds = (int)($secondsInput * 1000);
-        $seconds = (int)($milliseconds / 1000);
-        $time = ($seconds % 60) . (($milliseconds === 0) ? '' : '.' . $milliseconds);
+        new Console($this->options, $this->output)->afterResult($event);
+    }
 
-        $this->output->write(Descriptor::getTestSignature($event->getTest()));
-        $this->output->writeln(' (' . $time . 's)');
+    private function nameOf(TestEvent $event): string
+    {
+        return Descriptor::getTestSignature($event->getTest()) . sprintf(' (%.2Fs)', $event->getTime());
     }
 }

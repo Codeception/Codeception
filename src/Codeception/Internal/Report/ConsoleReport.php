@@ -1,0 +1,314 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Codeception\Internal\Report;
+
+use Codeception\Configuration;
+use Codeception\Event\StepEvent;
+use Codeception\Event\TestEvent;
+use Codeception\Events;
+use Codeception\Internal\Options;
+use Codeception\Internal\Outcome;
+use Codeception\Internal\Status;
+use Codeception\Lib\Console\Colorizer;
+use Codeception\Lib\Console\DiffFactory;
+use Codeception\Lib\Console\Output;
+use Codeception\Lib\Notification;
+use Codeception\ResultAggregator;
+use Codeception\Step;
+use Codeception\Step\Comment;
+use Codeception\Step\Meta;
+use Codeception\Suite;
+use Codeception\Test\Descriptor;
+use Codeception\Test\Interfaces\ScenarioDriven;
+use Codeception\Test\TestCaseWrapper;
+use Codeception\TestInterface;
+use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\ExpectationFailedException;
+use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+
+final class ConsoleReport implements EventSubscriberInterface
+{
+    private const int WIDTH = 72;
+
+    private const int MAX_FRAMES = 10;
+
+    private const array STYLES = ['success' => 'ok', 'failure' => 'fail', 'error' => 'fail'];
+
+    public bool $isReplaced = false;
+
+    private readonly bool $isInteractive;
+
+    private readonly int $start;
+
+    private ?Meta $metaStep = null;
+
+    public function __construct(private readonly Output $output, private readonly Options $options = new Options())
+    {
+        $this->start = hrtime(true);
+        $this->isInteractive = $output->isDecorated() && !getenv('CI') && stream_isatty(STDOUT);
+    }
+
+    public function isDetailed(): bool
+    {
+        return ($this->options->steps || $this->output->isDebugging()) && !$this->isReplaced;
+    }
+
+    public static function getSubscribedEvents(): array
+    {
+        return [Events::TEST_START => 'printTestStart', Events::STEP_BEFORE => 'printStep'];
+    }
+
+    public function startSuite(Suite $suite): void
+    {
+        if ($this->isReplaced) {
+            return;
+        }
+        $title = ucfirst($suite->getName()) . " Tests ({$suite->getTestCount()}) ";
+        $this->output->writeln("\n<bold>" . OutputFormatter::escape($title) . '</bold>' . str_repeat('-', max(3, self::WIDTH - mb_strlen($title))));
+        if ($this->output->isVerbose()) {
+            $this->output->line('Modules: ' . implode(', ', array_keys($suite->getModules())));
+        }
+    }
+
+    public function endSuite(): void
+    {
+        $this->isReplaced || $this->output->line(str_repeat('-', self::WIDTH));
+    }
+
+    public function printTestStart(TestEvent $event): void
+    {
+        $test = $event->getTest();
+        if (!$this->isDetailed()) {
+            $this->isInteractive && !$this->isReplaced && !$this->options->silent && $this->output->write('- ' . self::title($test));
+            return;
+        }
+        $this->metaStep = null;
+        $this->output->writeln(self::title($test));
+        $this->output->line('Signature: ' . Descriptor::getTestSignature($test) . "\nTest: " . Descriptor::getTestFullName($test) . "\nScenario --");
+    }
+
+    private static function title(TestInterface $test): string
+    {
+        return preg_replace('~^([^:]+:)(?= )~', '<focus>$1</focus>', OutputFormatter::escape(Descriptor::getTestAsString($test)));
+    }
+
+    private static function sentenceOf(Step $step): string
+    {
+        return $step instanceof Meta && $step->isSentence()
+            ? $step->getPrefix() . mb_strtolower(mb_substr($step->getAction(), 0, 1)) . mb_substr($step->getAction(), 1)
+            : $step->getSentence();
+    }
+
+    public function printStep(StepEvent $event): void
+    {
+        $step = $event->getStep();
+        if (!$this->isDetailed() || (string) $step === '') {
+            return;
+        }
+        $meta = $step->getMetaStep();
+        if ($meta && $meta !== $this->metaStep) {
+            $this->output->line(' ' . self::sentenceOf($meta));
+        }
+        $this->metaStep = $step instanceof Meta ? $step : $meta;
+        $this->output->line(($meta ? '   ' : ' ') . self::sentenceOf($step));
+    }
+
+    public function printOutcome(Outcome $outcome): void
+    {
+        if ($this->options->silent || $this->isReplaced) {
+            return;
+        }
+        $style = self::STYLES[$outcome->status->value] ?? 'pending';
+        if ($this->isDetailed()) {
+            $name = $outcome->status === Status::Success ? 'PASSED' : ($outcome->status === Status::Failure ? 'FAIL' : strtoupper($outcome->status->name));
+            $this->output->line(" $name", $style);
+            $fail = $outcome->getFail();
+            $fail && !$outcome->status->isDefect() && $this->output->line($fail->getMessage());
+            $this->output->writeln('');
+            return;
+        }
+        $soft = $outcome->softFailures();
+        $mark = $soft ? ' ' . ($soft > 1 ? "{$soft}x" : '') . '[F]' : '';
+        $this->isInteractive && $this->output->write("\r\e[2K");
+        $this->output->writeln("<$style>{$outcome->status->symbol($this->output->ascii)}</$style> " . self::title($outcome->test) . $mark . sprintf(' (%.2fs)', $outcome->time));
+    }
+
+    public function finish(ResultAggregator $result): void
+    {
+        if ($this->isReplaced) {
+            $this->printNotifications();
+            return;
+        }
+        $this->output->line(sprintf("\nTime: %s, Memory: %.2f MB\n", self::duration((hrtime(true) - $this->start) / 1e9), memory_get_peak_usage(true) / 1048576));
+        $isVerbose = $this->output->isVerbose();
+        foreach ([Status::Error, Status::Failure, Status::Useless, ...$isVerbose ? [Status::Incomplete, Status::Skipped] : []] as $status) {
+            $this->printOutcomes($result, $status);
+        }
+        $this->printNotifications();
+        $this->printSummary($result);
+        if (!$isVerbose && $result->count(Status::Incomplete) + $result->count(Status::Skipped)) {
+            $this->output->line('run with `-v` to get more info about skipped or incomplete tests');
+        }
+    }
+
+    private function printNotifications(): void
+    {
+        foreach ($this->options->silent ? [] : Notification::all() as $message) {
+            $this->output->line($message, 'pending');
+        }
+    }
+
+    private function printOutcomes(ResultAggregator $result, Status $status): void
+    {
+        $fails = $result->fails($status);
+        $count = count($fails);
+        $count && $this->output->line($count === 1 ? "There was 1 {$status->noun(1)}:" : "There were $count {$status->noun($count)}:");
+        foreach ($fails as $i => $event) {
+            $this->printFail($i + 1, $event->getTest(), $event->getFail());
+        }
+    }
+
+    private function printFail(int $number, TestInterface $test, \Throwable $fail): void
+    {
+        $status = Status::of($fail);
+        $scenario = $test instanceof ScenarioDriven || $test instanceof TestCaseWrapper ? $test->getScenario() : null;
+        $steps = $scenario?->getSteps() ?? [];
+        $failed = array_find_key($steps, static fn(Step $step) => $step->getFailure() === $fail);
+        $this->output->writeln("$number) " . self::title($test));
+        $this->output->line(' Test  ' . self::link($test->getMetadata()->getFilename(), self::lineOf($fail, $test), Descriptor::getTestFullName($test)));
+        if ($failed !== null) {
+            $step = $steps[$failed]->getMetaStep()?->isSentence() ? $steps[$failed]->getMetaStep() : $steps[$failed];
+            $this->output->line(' Step  ' . ucfirst(trim((string) $step)));
+        }
+
+        $message = trim($fail->getMessage());
+        $message = $message === '' ? '(no message)' : $message;
+        $isFailure = $status === Status::Failure;
+        $this->output->writeln(match (true) {
+            $isFailure => '<fail> Fail  ' . OutputFormatter::escape($message) . '</fail>',
+            $status->isDefect() => '<fail> [' . $fail::class . '] ' . OutputFormatter::escape($message) . '</fail>',
+            default => '<pending>' . OutputFormatter::escape($message) . '</pending>',
+        });
+        if ($fail instanceof ExpectationFailedException && $fail->getComparisonFailure()) {
+            $diff = (string) new DiffFactory()->createDiff($fail->getComparisonFailure());
+            $this->output->line('- Expected | + Actual');
+            foreach (explode("\n", rtrim($diff)) as $line) {
+                $this->output->writeln(new Colorizer()->colorize(OutputFormatter::escape($line)));
+            }
+        }
+        if ($status->isDefect() || $status === Status::Useless) {
+            $this->printSteps($steps, $failed);
+        }
+        if ($status->isDefect()) {
+            $this->printTrace($fail);
+            $this->options->noArtifacts || $this->printArtifacts($test);
+        }
+        $this->output->writeln('');
+    }
+
+    /** @param Step[] $steps */
+    private function printSteps(array $steps, ?int $failed): void
+    {
+        $steps = array_slice($steps, 0, $failed === null ? null : $failed + 1, true);
+        if (!$steps) {
+            return;
+        }
+        $this->output->line("\nScenario Steps:\n");
+        foreach (array_slice(array_reverse($steps, true), 0, $this->output->isVerbose() ? null : 6, true) as $i => $step) {
+            $location = $step instanceof Comment || $step->getLocation() === null ? null : self::link(codecept_absolute_path($step->getFilePath()), (int) $step->getLineNumber(), $step->getLocation());
+            $this->output->line(' ' . ($i + 1) . ". {$step->getPhpCode(Step::DEFAULT_MAX_LENGTH)}" . ($location === null ? '' : " at $location"), $step->hasFailed() ? 'fail' : ($step instanceof Comment ? 'dim' : null));
+        }
+        $this->output->writeln('');
+    }
+
+    private function printTrace(\Throwable $fail): void
+    {
+        $isComplete = $this->output->getVerbosity() >= Output::VERBOSITY_DEBUG;
+        for ($e = $fail; $e; $e = $e->getPrevious()) {
+            $e === $fail || $this->output->line('Caused by: [' . $e::class . "] {$e->getMessage()}");
+            foreach (array_slice(self::trace($e, $isComplete, true), 0, $isComplete ? null : self::MAX_FRAMES) as $i => $frame) {
+                $this->output->line('#' . ($i + 1) . "  $frame");
+            }
+        }
+    }
+
+    private static function lineOf(\Throwable $fail, TestInterface $test): int
+    {
+        $frames = [['file' => $fail->getFile(), 'line' => $fail->getLine()], ...$fail->getTrace()];
+        return array_find($frames, static fn(array $frame) => ($frame['file'] ?? null) === $test->getMetadata()->getFilename())['line'] ?? 1;
+    }
+
+    private static function link(string $file, int $line, string $default): string
+    {
+        $url = Configuration::config()['settings']['editor_url'] ?? null;
+        return is_string($url) ? strtr($url, ['%%file%%' => $file, '%%line%%' => $line]) : $default;
+    }
+
+    private function printArtifacts(TestInterface $test): void
+    {
+        $reports = $test->getMetadata()->getReports();
+        $reports && $this->output->line("\nArtifacts:\n");
+        foreach ($reports as $type => $path) {
+            $this->output->line(ucfirst($type) . ": $path");
+        }
+    }
+
+    /** @return string[] */
+    public static function trace(\Throwable $fail, bool $isComplete = false, bool $hasLinks = false): array
+    {
+        $frames = array_values(array_filter($fail->getTrace(), static fn(array $frame) => isset($frame['file'])));
+        $origin = ['file' => $fail->getFile(), 'line' => $fail->getLine()];
+        if (!$frames || array_diff_assoc($origin, array_intersect_key($frames[0], $origin))) {
+            array_unshift($frames, $origin);
+        }
+        $relevant = $isComplete ? [] : array_filter($frames, static fn(array $frame) => !self::isInternal($frame['file']));
+        return array_values(array_map(static function (array $frame) use ($hasLinks): string {
+            $path = codecept_relative_path($frame['file']);
+            $location = (str_starts_with($path, '..') ? $frame['file'] : $path) . ":$frame[line]";
+            return $hasLinks ? self::link($frame['file'], $frame['line'], $location) : $location;
+        }, $relevant ?: array_slice($frames, 0, $isComplete ? null : 1)));
+    }
+
+    private static function isInternal(string $file): bool
+    {
+        $root = dirname(__DIR__, 4) . DIRECTORY_SEPARATOR;
+        return array_any([$root . 'src', $root . 'app.php', $root . 'codecept', $root . 'bin'], static fn(string $path) => str_starts_with($file, $path))
+            || preg_match('~[/\\\\](?:bin[/\\\\]codecept$|vendor[/\\\\](?:phpunit|codeception|symfony[/\\\\](?:console|event-dispatcher))[/\\\\]|_generated[/\\\\])~', $file);
+    }
+
+    public static function describe(\Throwable $fail): string
+    {
+        $diff = $fail instanceof ExpectationFailedException ? $fail->getComparisonFailure()?->getDiff() : null;
+        return ($fail instanceof AssertionFailedError ? '' : $fail::class . ': ') . $fail->getMessage() . ($diff ? "\n" . trim($diff) : '');
+    }
+
+    private function printSummary(ResultAggregator $result): void
+    {
+        if ($result->count() === 0) {
+            $this->output->line('No tests executed!', 'warning');
+            return;
+        }
+        $counts = [sprintf('Tests: %d, Assertions: %d', $result->count(), $result->assertions)];
+        foreach ([Status::Error, Status::Failure, Status::Skipped, Status::Incomplete, Status::Useless] as $status) {
+            if ($result->count($status)) {
+                $counts[] = "{$status->plural()}: {$result->count($status)}";
+            }
+        }
+        $counts = implode(', ', $counts) . '.';
+        [$text, $style] = match (true) {
+            $result->count(Status::Error) > 0 => ["ERRORS!\n$counts", 'error'],
+            !$result->wasSuccessful() => ["FAILURES!\n$counts", 'error'],
+            $result->count() !== $result->count(Status::Success) => ["OK, but incomplete, skipped, or useless tests!\n$counts", 'warning'],
+            default => [sprintf('OK (%d test%s, %d assertion%s)', $result->count(), $result->count() === 1 ? '' : 's', $result->assertions, $result->assertions === 1 ? '' : 's'), 'success'],
+        };
+        $this->output->line($text, $style);
+    }
+
+    private static function duration(float $seconds): string
+    {
+        return sprintf('%02d:%06.3f', intdiv((int) $seconds, 60), fmod($seconds, 60));
+    }
+}

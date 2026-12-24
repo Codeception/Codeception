@@ -5,177 +5,142 @@ declare(strict_types=1);
 namespace Codeception;
 
 use Codeception\Event\FailEvent;
-use Codeception\Test\Test;
+use Codeception\Internal\Outcome;
+use Codeception\Internal\Status;
 
 class ResultAggregator
 {
-    /**
-     * @var bool Stop execution of test suite if this property is true
-     */
-    private bool $stop = false;
+    /** @var Outcome[] */
+    private array $outcomes = [];
 
-    /**
-     * @var FailEvent[]
-     */
-    private array $failures = [];
+    /** @var array<string, int> */
+    private array $counts = [];
 
-    /**
-     * @var FailEvent[]
-     */
-    private array $errors = [];
+    private int $tests = 0;
 
-    /**
-     * @var FailEvent[]
-     */
-    private array $warnings = [];
+    public private(set) int $assertions = 0;
 
-    /**
-     * @var FailEvent[]
-     */
-    private array $useless = [];
+    public private(set) float $time = 0.0;
 
-    /**
-     * @var FailEvent[]
-     */
-    private array $skipped = [];
+    private bool $shouldStop = false;
 
-    /**
-     * @var FailEvent[]
-     */
-    private array $incomplete = [];
-    private int $count = 0;
-    private int $successful = 0;
-    private int $assertions = 0;
+    /** @var array<string, bool> */
+    private array $passed = [];
+
+    public function __construct(private readonly int $maxDefects = 0)
+    {
+    }
+
+    public function add(Outcome $outcome): void
+    {
+        $this->tests++;
+        $this->record($outcome);
+    }
+
+    private function record(Outcome $outcome): void
+    {
+        foreach ($outcome->fails ? array_map($outcome->statusOf(...), $outcome->fails) : [$outcome->status] as $status) {
+            $this->counts[$status->value] = $this->count($status) + 1;
+        }
+        $this->assertions += $outcome->assertions;
+        $this->time += $outcome->time;
+        if ($outcome->status !== Status::Success) {
+            $this->outcomes[] = $outcome;
+        }
+        if ($this->maxDefects && count($this->failed()) >= $this->maxDefects) {
+            $this->stop();
+        }
+    }
+
+    private function addFail(Status $status, FailEvent $event): void
+    {
+        $this->record(new Outcome($event->getTest(), $status, $event->getTime(), 0, '', [$event->getFail()]));
+    }
+
+    public function addError(FailEvent $event): void
+    {
+        $this->addFail(Status::Error, $event);
+    }
+
+    public function addFailure(FailEvent $event): void
+    {
+        $this->addFail(Status::Failure, $event);
+    }
+
+    public function addSkipped(FailEvent $event): void
+    {
+        $this->addFail(Status::Skipped, $event);
+    }
+
+    public function addIncomplete(FailEvent $event): void
+    {
+        $this->addFail(Status::Incomplete, $event);
+    }
+
+    public function addUseless(FailEvent $event): void
+    {
+        $this->addFail(Status::Useless, $event);
+    }
+
+    public function remember(string $signature, bool $hasPassed): void
+    {
+        $this->passed[$signature] = ($this->passed[$signature] ?? true) && $hasPassed;
+    }
+
+    /** @param string[] $signatures */
+    public function forget(array $signatures): void
+    {
+        $this->passed = array_diff_key($this->passed, array_flip($signatures));
+    }
+
+    public function hasPassed(string $signature): bool
+    {
+        return $this->passed[$signature] ?? false;
+    }
 
     public function stop(): void
     {
-        $this->stop = true;
+        $this->shouldStop = true;
     }
 
     public function shouldStop(): bool
     {
-        return $this->stop;
+        return $this->shouldStop;
     }
 
-    public function addTest(Test $test): void
+    public function count(?Status $status = null): int
     {
-        ++$this->count;
+        return $status ? $this->counts[$status->value] ?? 0 : $this->tests;
     }
 
-    public function addSuccessful(Test $test): void
+    public function defects(): int
     {
-        ++$this->successful;
-    }
-
-    public function addFailure(FailEvent $e): void
-    {
-        $this->failures[] = $e;
-    }
-
-    public function addError(FailEvent $e): void
-    {
-        $this->errors[] = $e;
-    }
-
-    public function addWarning(FailEvent $e): void
-    {
-        $this->warnings[] = $e;
-    }
-
-    public function addSkipped(FailEvent $e): void
-    {
-        $this->skipped[] = $e;
-    }
-
-    public function addIncomplete(FailEvent $e): void
-    {
-        $this->incomplete[] = $e;
-    }
-
-    public function addUseless(FailEvent $e): void
-    {
-        $this->useless[] = $e;
-    }
-
-    public function addToAssertionCount(int $n): void
-    {
-        $this->assertions += $n;
-    }
-
-    /**
-     * @return FailEvent[]
-     */
-    public function failures(): array
-    {
-        return $this->failures;
-    }
-
-    /**
-     * @return FailEvent[]
-     */
-    public function errors(): array
-    {
-        return $this->errors;
-    }
-
-
-    /**
-     * @return FailEvent[]
-     */
-    public function useless(): array
-    {
-        return $this->useless;
-    }
-
-    /**
-     * @return FailEvent[]
-     */
-
-    public function incomplete(): array
-    {
-        return $this->incomplete;
-    }
-
-    /**
-     * @return FailEvent[]
-     */
-    public function skipped(): array
-    {
-        return $this->skipped;
+        return $this->count(Status::Failure) + $this->count(Status::Error);
     }
 
     public function wasSuccessful(): bool
     {
-        return $this->errorCount() + $this->failureCount() + $this->warningCount() === 0;
+        return $this->defects() === 0;
     }
 
     public function wasSuccessfulIgnoringWarnings(): bool
     {
-        return $this->errorCount() + $this->failureCount() === 0;
-    }
-
-    /**
-     * @deprecated replaced by wasSuccessfulAndNoTestIsUselessOrSkippedOrIncomplete
-     */
-    public function wasSuccessfulAndNoTestIsRiskyOrSkippedOrIncomplete(): bool
-    {
-        return $this->wasSuccessfulAndNoTestIsUselessOrSkippedOrIncomplete();
+        return $this->wasSuccessful();
     }
 
     public function wasSuccessfulAndNoTestIsUselessOrSkippedOrIncomplete(): bool
     {
-        return $this->wasSuccessful()
-            && $this->uselessCount() + $this->skippedCount() + $this->incompleteCount() === 0;
+        return $this->wasSuccessful() && !$this->uselessCount() && !$this->skippedCount() && !$this->incompleteCount();
     }
 
     public function testCount(): int
     {
-        return $this->count;
+        return $this->tests;
     }
 
     public function successfulCount(): int
     {
-        return $this->successful;
+        return $this->count(Status::Success);
     }
 
     public function assertionCount(): int
@@ -183,43 +148,78 @@ class ResultAggregator
         return $this->assertions;
     }
 
-    public function skippedCount(): int
+    public function failureCount(): int
     {
-        return count($this->skipped);
-    }
-
-    public function incompleteCount(): int
-    {
-        return count($this->incomplete);
+        return $this->count(Status::Failure);
     }
 
     public function errorCount(): int
     {
-        return count($this->errors);
+        return $this->count(Status::Error);
     }
 
-    public function failureCount(): int
+    public function skippedCount(): int
     {
-        return count($this->failures);
+        return $this->count(Status::Skipped);
     }
 
-    public function warningCount(): int
+    public function incompleteCount(): int
     {
-        return count($this->warnings);
+        return $this->count(Status::Incomplete);
     }
 
     public function uselessCount(): int
     {
-        return count($this->useless);
+        return $this->count(Status::Useless);
     }
 
-    public function popLastFailure(): ?FailEvent
+    /** @return FailEvent[] */
+    public function failures(): array
     {
-        return array_pop($this->failures);
+        return $this->fails(Status::Failure);
     }
 
-    public function getLastFailure(): ?FailEvent
+    /** @return FailEvent[] */
+    public function errors(): array
     {
-        return end($this->failures) ?: null;
+        return $this->fails(Status::Error);
+    }
+
+    /** @return FailEvent[] */
+    public function skipped(): array
+    {
+        return $this->fails(Status::Skipped);
+    }
+
+    /** @return FailEvent[] */
+    public function incomplete(): array
+    {
+        return $this->fails(Status::Incomplete);
+    }
+
+    /** @return FailEvent[] */
+    public function useless(): array
+    {
+        return $this->fails(Status::Useless);
+    }
+
+    /** @return FailEvent[] */
+    public function fails(Status $status): array
+    {
+        $events = [];
+        foreach ($this->outcomes as $outcome) {
+            foreach ($outcome->fails as $fail) {
+                if ($outcome->statusOf($fail) === $status) {
+                    $events[] = new FailEvent($outcome->test, $fail, $outcome->time);
+                }
+            }
+        }
+        return $events;
+    }
+
+    /** @return Outcome[] */
+    public function failed(): array
+    {
+        return array_values(array_filter($this->outcomes, static fn(Outcome $outcome) => $outcome->status->isDefect()));
     }
 }

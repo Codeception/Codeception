@@ -4,178 +4,86 @@ declare(strict_types=1);
 
 namespace Codeception\Test;
 
+use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
-use Codeception\Test\Loader\Cept as CeptLoader;
-use Codeception\Test\Loader\Cest as CestLoader;
-use Codeception\Test\Loader\Gherkin as GherkinLoader;
 use Codeception\Test\Loader\LoaderInterface;
-use Codeception\Test\Loader\Unit as UnitLoader;
-use Exception;
-use Symfony\Component\Finder\Finder;
 
-use function file_exists;
-use function getcwd;
-use function is_dir;
-use function preg_match;
-use function str_replace;
-
-/**
- * Loads all Codeception supported test formats from a directory.
- *
- * ``` php
- * <?php
- * $testLoader = new \Codeception\TestLoader('tests/Unit');
- * $testLoader->loadTests();
- * $tests = $testLoader->getTests();
- * ```
- * You can load specific file
- *
- * ``` php
- * <?php
- * $testLoader = new \Codeception\TestLoader('tests/Unit');
- * $testLoader->loadTest('UserTest.php');
- * $testLoader->loadTest('PostTest.php');
- * $tests = $testLoader->getTests();
- * ```
- * or a subdirectory
- *
- * ``` php
- * <?php
- * $testLoader = new \Codeception\TestLoader('tests/Unit');
- * $testLoader->loadTest('models'); // all tests from tests/Unit/models
- * $tests = $testLoader->getTests();
- * ```
- *
- */
 class Loader
 {
     /** @var LoaderInterface[] */
-    protected array $formats;
-    protected array $tests = [];
-    protected ?string $path;
-    private readonly ?string $shard;
+    private array $formats;
 
+    private string $path;
+
+    /** @param array{path: string, formats?: list<class-string<LoaderInterface>>} $suiteSettings */
     public function __construct(array $suiteSettings)
     {
-        $this->path = empty($suiteSettings['path']) ? null : rtrim((string) $suiteSettings['path'], "/\\") . '/';
-        $this->shard = $suiteSettings['shard'] ?? null;
-
-        $this->formats = [
-            new CeptLoader(),
-            new CestLoader($suiteSettings),
-            new UnitLoader(),
-            new GherkinLoader($suiteSettings),
-        ];
-
-        foreach ($suiteSettings['formats'] ?? [] as $format) {
-            $this->formats[] = new $format($suiteSettings);
+        $path = (string) ($suiteSettings['path'] ?? '');
+        $this->path = $path === '' ? '' : rtrim($path, '/\\') . DIRECTORY_SEPARATOR;
+        $this->formats = [new Loader\Cept(), new Loader\Cest($suiteSettings), new Loader\Unit(), new Loader\Gherkin($suiteSettings)];
+        foreach ($suiteSettings['formats'] ?? [] as $class) {
+            $this->formats[] = new $class($suiteSettings);
         }
     }
 
+    /** @return \Codeception\TestInterface[] */
     public function getTests(): array
     {
-        if ($this->shard === null) {
-            return $this->tests;
-        }
-
-        if (sscanf(trim($this->shard), '%d/%d', $current, $total) !== 2) {
-            throw new ConfigurationException('Shard must be set as --shard=CURRENT/TOTAL where both parts are numbers, e.g. --shard=1/3');
-        }
-        if ($current < 1) {
-            throw new ConfigurationException("Incorrect shard index. Use 1/{$total} to start the first shard");
-        }
-        if ($total < $current) {
-            throw new ConfigurationException('Total shards are less than current shard');
-        }
-
-        $chunks = $this->splitTestsIntoChunks($total);
-
-        return $chunks[$current - 1] ?? [];
+        return array_merge(...array_map(static fn(LoaderInterface $format) => $format->getTests(), $this->formats));
     }
 
-    private function splitTestsIntoChunks(int $chunks): array
+    public function loadTests(?string $path = null): void
     {
-        if ($this->tests === []) {
-            return [];
-        }
-
-        return array_chunk($this->tests, (int) ceil(count($this->tests) / $chunks), true);
-    }
-
-    protected function relativeName(string $file): string
-    {
-        return str_replace('\\', '/', str_replace($this->path ?? '', '', $file));
-    }
-
-    protected function findPath(string $path): string
-    {
-        if (
-            !file_exists($path)
-            && !str_ends_with($path, '.php')
-            && file_exists($newPath = $path . '.php')
-        ) {
-            return $newPath;
-        }
-
-        return $path;
-    }
-
-    protected function makePath(string $originalPath): string
-    {
-        $candidates = [
-            $this->findPath(($this->path ?? '') . $this->relativeName($originalPath)),
-            $this->findPath(getcwd() . "/{$originalPath}"),
-        ];
-        foreach ($candidates as $candidate) {
-            if (file_exists($candidate)) {
-                return $candidate;
-            }
-        }
-
-        throw new Exception("File or path {$originalPath} not found");
-    }
-
-    public function loadTest(string $path): void
-    {
-        $path = $this->makePath($path);
-        if (is_dir($path)) {
-            $previous   = $this->path;
-            $this->path = rtrim($path, "/\\") . '/';
-            $this->loadTests();
-            $this->path = $previous;
+        if ($path === null || $path === '') {
+            $this->loadDirectory($this->path);
             return;
         }
+        $path = $this->locate($path);
+        is_dir($path) ? $this->loadDirectory($path) : $this->loadFile($path);
+    }
 
+    public function loadTest(string $file): void
+    {
+        $this->loadFile($this->locate($file));
+    }
+
+    private function loadFile(string $file): void
+    {
         foreach ($this->formats as $format) {
-            if (preg_match($format->getPattern(), $path)) {
-                $format->loadTests($path);
-                $this->tests = $format->getTests();
+            if (preg_match($format->getPattern(), $file)) {
+                $format->loadTests($file);
                 return;
             }
         }
-
-        throw new Exception('Test format not supported. Please, check you use the right suffix. Available filetypes: Cept, Cest, Test');
+        throw new ConfigurationException("Test format of `$file` is not supported, its name must end with Cest.php, Test.php, Cept.php or .feature");
     }
 
-    public function loadTests(?string $fileName = null): void
+    private function locate(string $path): string
     {
-        if ($fileName !== null) {
-            $this->loadTest($fileName);
-            return;
-        }
-
-        $files = Finder::create()->files()->sortByName()->in($this->path)->followLinks();
-        foreach ($files as $file) {
-            foreach ($this->formats as $format) {
-                if (preg_match($format->getPattern(), $path = $file->getPathname())) {
-                    $format->loadTests($path);
-                    break;
+        foreach (codecept_is_path_absolute($path) ? [$path] : [$this->path . $path, $path] as $base) {
+            if (is_dir($base)) {
+                return (string) realpath($base);
+            }
+            foreach (['', '.php', 'Cest.php', 'Test.php', 'Cept.php', '.feature'] as $suffix) {
+                if (is_file($base . $suffix)) {
+                    return realpath(dirname($base)) . DIRECTORY_SEPARATOR . basename($base . $suffix); // a link has a name of its own
                 }
             }
         }
+        throw new ConfigurationException("File or path not found: $path");
+    }
 
-        foreach ($this->formats as $format) {
-            $this->tests = [...$this->tests, ...$format->getTests()];
-        }
+    private function loadDirectory(string $directory): void
+    {
+        is_dir($directory) || throw new ConfigurationException("Directory $directory of the suite does not exist");
+        $isTest = fn(string $path) => array_any($this->formats, static fn(LoaderInterface $format) => preg_match($format->getPattern(), $path) === 1);
+        $foreign = [Configuration::projectDir() . 'vendor', Configuration::projectDir() . 'node_modules'];
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+            new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::FOLLOW_SYMLINKS | \FilesystemIterator::CURRENT_AS_PATHNAME),
+            static fn(string $path, string $key, \RecursiveDirectoryIterator $it) => basename($path)[0] !== '.' && ($it->hasChildren() ? !in_array($path, $foreign, true) : is_file($path) && $isTest($path)),
+        ));
+        $files = iterator_to_array($iterator, false);
+        sort($files);
+        array_map($this->loadFile(...), $files);
     }
 }

@@ -5,158 +5,140 @@ declare(strict_types=1);
 namespace Codeception\Lib;
 
 use Codeception\Exception\TestParseException;
+use Codeception\Internal\Attributes;
 use Codeception\Scenario;
 use Codeception\Step\Action;
 use Codeception\Step\Comment;
 use Codeception\Test\Metadata;
-use Exception;
-use ParseError;
-use PhpToken;
 
 class Parser
 {
-    protected string $code;
+    private const array COMMENTS = [
+        'comment' => '', 'expect' => 'I expect ', 'expectTo' => 'I expect to ', 'amGoingTo' => 'I am going to ',
+        'am' => 'As a ', 'lookForwardTo' => 'So that I ',
+    ];
 
     public function __construct(protected Scenario $scenario, protected Metadata $metadata)
     {
     }
 
-    public function prepareToRun(string $code): void
-    {
-        $this->parseFeature($code);
-        $this->parseScenarioOptions($code);
-    }
-
     public function parseFeature(string $code): void
     {
-        $code = $this->stripComments($code);
-        if (preg_match("#\\\$I->(wantTo|wantToTest)\\(\\s*?['\"](.*?)['\"]\\s*?\\);#", $code, $matches)) {
-            $feature = $matches[1] === 'wantToTest' ? "test {$matches[2]}" : $matches[2];
+        if (($feature = self::findFeature($code)) !== null) {
             $this->scenario->setFeature($feature);
         }
     }
 
     public function parseScenarioOptions(string $code): void
     {
-        $this->metadata->setParamsFromAnnotations($this->matchComments($code));
+        $comments = array_filter(self::tokenize($code), static fn(\PhpToken $token) => $token->is([T_COMMENT, T_DOC_COMMENT]));
+        $this->metadata->setParams(Attributes::fromComment(implode("\n", $comments)));
+    }
+
+    private static function findFeature(string $code): ?string
+    {
+        if (!str_contains($code, 'wantTo')) {
+            return null;
+        }
+        $code = implode('', array_map(static fn(\PhpToken $token) => $token->is([T_COMMENT, T_DOC_COMMENT]) ? '' : $token->text, self::tokenize($code)));
+        return preg_match('~\$I->wantTo(Test)?\(\s*([\'"])((?:\\\\.|(?!\2).)*)\2\s*\)~s', $code, $match) ? ($match[1] ? 'test ' : '') . $match[3] : null;
+    }
+
+    /** @return \PhpToken[] */
+    private static function tokenize(string $code): array
+    {
+        return \PhpToken::tokenize(str_contains($code, '<?php') ? $code : "<?php $code");
     }
 
     public function parseSteps(string $code): void
     {
+        $tokens = array_values(array_filter(self::tokenize($code), static fn(\PhpToken $token) => !$token->isIgnorable()));
         $friends = [];
-        $lines = explode("\n", $code);
-        $isFriend = false;
-
-        foreach ($lines as $line) {
-            if (preg_match("#\\\$I->haveFriend\\((.*?)\\);#", $line, $matches)) { // Friends
-                $friends[] = trim($matches[1], '\'"');
+        $depth = 0;
+        foreach ($tokens as $i => $token) {
+            $depth += match ($token->text) {
+                '(' => 1,
+                ')' => -1,
+                default => 0,
+            };
+            if ($token->text === ')' && $friends && end($friends) === $depth) {
+                array_pop($friends);
+                $this->scenario->addStep(new Comment('back to me'));
             }
-            if (preg_match("#\\\$(.*?)->does\\(#", $line, $matches)) { // Friends section start
-                $friend = $matches[1];
-                if (!in_array($friend, $friends)) {
-                    continue;
-                }
-                $isFriend = true;
-                $this->addCommentStep("\n----- {$friend} does -----");
+            if (!$token->is(T_OBJECT_OPERATOR) || ($tokens[$i + 2]->text ?? '') !== '(') {
                 continue;
             }
-            if (preg_match("#\\\$I->(.*)\\((.*?)\\);#", $line, $matches)) { // Actions
-                $this->addStep($matches);
-            }
-            if ($isFriend && str_contains($line, '}')) { // Friends section ends
-                $this->addCommentStep("-------- back to me\n");
-                $isFriend = false;
+            $method = $tokens[$i + 1]->text;
+            if ($method === 'does') {
+                $friends[] = $depth;
+                $this->scenario->addStep(new Comment(ltrim($tokens[$i - 1]->text, '$)') . ' does'));
+            } elseif ($tokens[$i - 1]->text === '$I' && !str_starts_with($method, 'wantTo')) {
+                $arguments = self::arguments(array_slice($tokens, $i + 3));
+                $this->scenario->addStep(isset(self::COMMENTS[$method])
+                    ? new Comment(self::COMMENTS[$method] . implode(', ', $arguments))
+                    : new Action($method, $arguments));
             }
         }
     }
 
-    /** @param string[] $matches */
-    protected function addStep(array $matches): void
+    /**
+     * @param \PhpToken[] $tokens
+     * @return string[]
+     */
+    private static function arguments(array $tokens): array
     {
-        [$m, $action, $params] = $matches;
-        if (!in_array($action, ['wantTo', 'wantToTest'])) {
-            $this->scenario->addStep(new Action($action, explode(',', $params)));
+        $arguments = [];
+        $argument = '';
+        $end = $depth = 0;
+        foreach ($tokens as $token) {
+            $isEnd = $depth === 0 && in_array($token->text, [',', ')'], true);
+            if ($isEnd && $argument !== '') {
+                $arguments[] = preg_match('~^([\'"])((?:\\\\.|(?!\1).)*)\1$~s', $argument, $match) ? ($match[1] === '"' ? stripcslashes($match[2]) : strtr($match[2], ['\\\\' => '\\', "\\'" => "'"])) : $argument;
+                $argument = '';
+            }
+            if ($isEnd && $token->text === ')') {
+                break;
+            }
+            $depth += match ($token->text) {
+                '(', '[', '{' => 1,
+                ')', ']', '}' => -1,
+                default => 0,
+            };
+            if (!$isEnd) {
+                $argument .= ($argument !== '' && $token->pos > $end ? ' ' : '') . $token->text;
+                $end = $token->pos + strlen($token->text);
+            }
         }
-    }
-
-    protected function addCommentStep(string $comment): void
-    {
-        $this->scenario->addStep(new Comment($comment, []));
+        return $arguments;
     }
 
     public static function load(string $file): void
     {
         try {
-            self::includeFile($file);
-        } catch (ParseError $e) {
+            require_once $file;
+        } catch (\ParseError $e) {
             throw new TestParseException($file, $e->getMessage(), $e->getLine());
-        } catch (Exception) {
-            // file is valid otherwise
         }
     }
 
-    /**
-     * @return string[]
-     */
+    /** @return list<string> */
     public static function getClassesFromFile(string $file): array
     {
-        $tokens = PhpToken::tokenize(file_get_contents($file), TOKEN_PARSE);
+        $code = file_get_contents($file);
+        if (!preg_match('~\bclass\b~i', $code)) {
+            return [];
+        }
         $classes = [];
         $namespace = '';
-
+        $tokens = array_values(array_filter(\PhpToken::tokenize($code), static fn(\PhpToken $token) => !$token->isIgnorable()));
         foreach ($tokens as $i => $token) {
             if ($token->is(T_NAMESPACE)) {
-                $name = self::nextSignificantToken($tokens, $i);
-                $namespace = $name?->is([T_STRING, T_NAME_QUALIFIED]) ? $name->text . '\\' : '';
-            }
-            // Only a class declaration has a name right after the keyword, unlike
-            // anonymous classes (`new readonly class (...)`), `Foo::class` and named arguments (`class: ...`)
-            if ($token->is(T_CLASS)) {
-                $name = self::nextSignificantToken($tokens, $i);
-                if ($name?->is(T_STRING)) {
-                    $classes[] = $namespace . $name->text;
-                }
+                $next = $tokens[$i + 1];
+                $namespace = $next->is([T_STRING, T_NAME_QUALIFIED]) ? "$next->text\\" : '';
+            } elseif ($token->is(T_CLASS) && $tokens[$i + 1]->is(T_STRING) && !($tokens[$i - 1] ?? null)?->is([T_DOUBLE_COLON, T_NEW])) {
+                $classes[] = $namespace . $tokens[$i + 1]->text;
             }
         }
-
-        gc_mem_caches();
         return $classes;
-    }
-
-    /**
-     * @param PhpToken[] $tokens
-     */
-    private static function nextSignificantToken(array $tokens, int $index): ?PhpToken
-    {
-        $counter = count($tokens);
-        for ($j = $index + 1; $j < $counter; ++$j) {
-            if (!$tokens[$j]->isIgnorable()) {
-                return $tokens[$j];
-            }
-        }
-        return null;
-    }
-
-    /*
-     * Include in different scope to prevent included file from affecting $file variable
-     */
-    private static function includeFile(string $file): void
-    {
-        include_once $file;
-    }
-
-    protected function stripComments(string $code): string
-    {
-        return preg_replace(['#//.*?$#m', '#/*\*.*?\*/#ms'], '', $code); // inline & block comments
-    }
-
-    protected function matchComments(string $code): string
-    {
-        preg_match_all('#//(.*?)$#m', $code, $lineMatches);
-        preg_match('#/\*(.*?)\*/#ms', $code, $blockMatch);
-        $lineComments = implode("\n", $lineMatches[1] ?? []);
-        $blockComments = $blockMatch[1] ?? '';
-
-        return $lineComments . "\n" . $blockComments . "\n";
     }
 }

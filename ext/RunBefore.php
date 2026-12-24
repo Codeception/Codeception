@@ -7,13 +7,6 @@ namespace Codeception\Extension;
 use Codeception\Events;
 use Codeception\Exception\ExtensionException;
 use Codeception\Extension;
-use Symfony\Component\Process\Process;
-
-use function array_shift;
-use function class_exists;
-use function count;
-use function is_array;
-use function sleep;
 
 /**
  * Extension for execution of some processes before running tests.
@@ -43,115 +36,37 @@ use function sleep;
  */
 class RunBefore extends Extension
 {
-    protected array $config = [];
-
-    /**
-     * @var array<string, string>
-     */
-    protected static array $events = [
-        Events::SUITE_BEFORE => 'runBefore'
-    ];
-
-    private array $processes = [];
-
-    public function _initialize(): void
-    {
-        if (!class_exists(Process::class)) {
-            throw new ExtensionException($this, 'symfony/process package is required');
-        }
-    }
+    protected static array $events = [Events::SUITE_BEFORE => 'runBefore'];
 
     public function runBefore(): void
     {
-        $this->runProcesses();
-        $this->processMonitoring();
-    }
-
-    private function runProcesses(): void
-    {
-        foreach ($this->config as $item) {
-            if (is_array($item)) {
-                $currentCommand = array_shift($item);
-                $followingCommands = $item;
-            } else {
-                $currentCommand = $item;
-                $followingCommands = [];
-            }
-
-            $process = $this->runProcess($currentCommand);
-            $this->addProcessToMonitoring($process, $followingCommands);
+        $processes = [];
+        foreach ($this->config as $commands) {
+            $commands = array_map(trim(...), (array) $commands);
+            $command = PHP_OS_FAMILY === 'Windows' ? implode(' && ', $commands) : '(' . implode("\n) && (", $commands) . "\n)";
+            $this->output->debug("[RunBefore] Starting $command");
+            $log = @tmpfile() ?: $this->createLog();
+            $process = proc_open($command, [['null'], $log, $log], $pipes, $this->getRootDir());
+            $processes[] = [implode(' && ', $commands), $process, $log];
         }
-    }
-
-    private function runProcess(string $command): Process
-    {
-        $this->output->debug('[RunBefore] Starting ' . $command);
-
-        $process = Process::fromShellCommandline($command, $this->getRootDir());
-        $process->start();
-
-        return $process;
-    }
-
-    /**
-     * @param string[] $followingCommands
-     */
-    private function addProcessToMonitoring(Process $process, array $followingCommands): void
-    {
-        $this->processes[] = [
-            'instance' => $process,
-            'following' => $followingCommands
-        ];
-    }
-
-    private function removeProcessFromMonitoring(int $index): void
-    {
-        unset($this->processes[$index]);
-    }
-
-    private function processMonitoring(): void
-    {
-        while ($this->processes !== []) {
-            $this->checkProcesses();
-            sleep(1);
-        }
-    }
-
-    private function checkProcesses(): void
-    {
-        foreach ($this->processes as $index => $process) {
-            /**
-             * @var Process $processInstance
-             */
-            $processInstance = $process['instance'];
-
-            if (!$this->isRunning($processInstance)) {
-                if (!$processInstance->isSuccessful()) {
-                    $this->output->debug('[RunBefore] Failed ' . $processInstance->getCommandLine());
-                    $this->output->writeln('<error>' . $processInstance->getErrorOutput() . '</error>');
-                    exit(1);
-                }
-
-                $this->output->debug('[RunBefore] Completed ' . $processInstance->getCommandLine());
-                $this->runFollowingCommand($process['following']);
-                $this->removeProcessFromMonitoring($index);
+        $failure = null;
+        foreach ($processes as [$command, $process, $log]) {
+            $failure && $process && proc_terminate($process);
+            $exitCode = $process ? proc_close($process) : -1;
+            rewind($log);
+            if ($exitCode !== 0) {
+                $failure ??= new ExtensionException($this, "Process failed with exit code $exitCode: $command\n" . stream_get_contents($log));
             }
         }
+        $failure && throw $failure;
     }
 
-    /**
-     * @param string[] $followingCommands
-     */
-    private function runFollowingCommand(array $followingCommands): void
+    /** @return resource */
+    private function createLog()
     {
-        if ($followingCommands !== []) {
-            $process = $this->runProcess(array_shift($followingCommands));
-            $this->addProcessToMonitoring($process, $followingCommands);
-        }
-    }
-
-    private function isRunning(Process $process): bool
-    {
-        return $process->isRunning();
+        $file = $this->getLogDir() . uniqid('before') . '.log';
+        $log = fopen($file, 'w+');
+        @unlink($file);
+        return $log;
     }
 }

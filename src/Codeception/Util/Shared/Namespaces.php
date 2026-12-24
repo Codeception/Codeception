@@ -4,28 +4,23 @@ declare(strict_types=1);
 
 namespace Codeception\Util\Shared;
 
-use function array_filter;
-use function array_pop;
-use function explode;
-use function implode;
-use function ltrim;
-use function str_replace;
-
 trait Namespaces
 {
-    /**
-     * @return string[]
-     */
+    /** @return string[] */
     protected function breakParts(string $class): array
     {
-        $class = str_replace('/', '\\', ltrim($class, './\\'));
-        return explode('\\', $class);
+        return explode('\\', trim(strtr(preg_replace(['~\.php$~', '~^\.[/\\\\]~'], '', $class), '/', '\\'), '\\'));
     }
 
     protected function getShortClassName(string $class): string
     {
-        $namespaces = $this->breakParts($class);
-        return array_pop($namespaces);
+        $parts = $this->breakParts($class);
+        return end($parts);
+    }
+
+    protected function getNamespaces(string $class): array
+    {
+        return array_values(array_filter(array_slice($this->breakParts($class), 0, -1), strlen(...)));
     }
 
     protected function getNamespaceString(string $class): string
@@ -35,14 +30,7 @@ trait Namespaces
 
     protected function getNamespaceHeader(string $class): string
     {
-        $str = $this->getNamespaceString($class);
-        return $str ? "\nnamespace {$str};\n" : '';
-    }
-
-    protected function getNamespaces(string $class): array
-    {
-        $namespaces = $this->breakParts($class);
-        array_pop($namespaces);
-        return array_filter($namespaces, 'strlen');
+        $namespace = $this->getNamespaceString($class);
+        return $namespace === '' ? '' : "\nnamespace $namespace;\n";
     }
 }

@@ -4,170 +4,108 @@ declare(strict_types=1);
 
 namespace Codeception\Template;
 
-use Codeception\Extension\RunFailed;
+use Codeception\Configuration;
 use Codeception\InitTemplate;
-use Codeception\Module\Asserts;
-use Codeception\Module\PhpBrowser;
 use Symfony\Component\Yaml\Yaml;
 
 class Bootstrap extends InitTemplate
 {
-    protected string $supportDir      = 'tests/Support';
-    protected string $dataDir         = 'tests/Support/Data';
-    protected string $envsDir         = 'tests/_envs';
-    protected string $outputDir       = 'tests/_output';
-    protected string $namespace       = 'Tests';
-    protected string $supportNamespace = 'Support';
+    protected string $supportDir = 'tests/Support';
 
-    public function setup(): void
+    protected string $dataDir = 'tests/Support/Data';
+
+    protected string $envsDir = 'tests/_envs';
+
+    protected string $outputDir = 'tests/_output';
+
+    public function setup()
     {
-        $this->checkInstalled($this->workDir);
-
-        $input = $this->input;
-        if ($input->getOption('namespace')) {
-            $this->namespace = trim((string) $input->getOption('namespace'), '\\');
+        $this->checkInstalled();
+        if ($this->input->hasOption('actor') && $this->input->getOption('actor')) {
+            $this->actorSuffix = $this->input->getOption('actor');
         }
-
-        if ($input->hasOption('actor') && $input->getOption('actor')) {
-            $this->actorSuffix = $input->getOption('actor');
-        }
-
-        $this->say("<fg=white;bg=magenta> Bootstrapping Codeception </fg=white;bg=magenta>\n");
         $this->createGlobalConfig();
-        $this->say("File codeception.yml created       <- global configuration");
-
         $this->createDirs();
-
-        if ($input->hasOption('empty') && $input->getOption('empty')) {
+        if ($this->input->hasOption('empty') && $this->input->getOption('empty')) {
             return;
         }
-
-        if (!class_exists(Asserts::class) || !class_exists(PhpBrowser::class)) {
-            $this->addModulesToComposer(['PhpBrowser', 'Asserts']);
-        }
-
+        $this->addModulesToComposer(['PhpBrowser', 'Asserts']);
         $this->createUnitSuite();
         $this->createFunctionalSuite();
         $this->createAcceptanceSuite();
-
-        $this->say(" --- ");
-        $this->say();
-        $this->saySuccess('Codeception is installed for acceptance, functional, and unit testing');
-        $this->say();
-        $this->say('<bold>Next steps:</bold>');
-        $this->say('1. Edit <bold>tests/Acceptance.suite.yml</bold> to set url of your application. Change PhpBrowser to WebDriver to enable browser testing');
-        $this->say("2. Edit <bold>tests/Functional.suite.yml</bold> to enable a framework module. Remove this file if you don't use a framework");
-        $this->say('3. Create your first acceptance tests using <comment>codecept g:cest Acceptance First</comment>');
-        $this->say('4. Write first test in <bold>tests/Acceptance/FirstCest.php</bold>');
-        $this->say('5. Run tests using: <comment>codecept run</comment>');
-    }
-
-    protected function createDirs(): void
-    {
-        $this->createDirectoryFor('tests');
-        $this->createDirectoryFor($this->outputDir);
-        $this->createEmptyDirectory($this->dataDir);
-        $this->createDirectoryFor($this->supportDir . DIRECTORY_SEPARATOR . '_generated');
-        $this->createDirectoryFor($this->supportDir . DIRECTORY_SEPARATOR . "Helper");
-        $this->gitIgnore($this->outputDir);
-        $this->gitIgnore($this->supportDir . DIRECTORY_SEPARATOR . '/_generated');
-    }
-
-    protected function createFunctionalSuite(string $actor = 'Functional'): void
-    {
-        $config = <<<EOF
-# Codeception Test Suite Configuration
-#
-# Suite for functional tests
-# Emulate web requests and make application process them
-# Include one of framework modules (Symfony, Yii2, Laravel, Phalcon5) to use it
-# Remove this suite if you don't use frameworks
-
-actor: {$actor}{$this->actorSuffix}
-modules:
-    enabled:
-        # add a framework module here
-step_decorators: ~
-
-EOF;
-        $this->createSuite('Functional', $actor, $config);
-        $this->say("tests/Functional/ created          <- functional tests");
-        $this->say("tests/Functional.suite.yml written <- functional test suite configuration");
-    }
-
-    protected function createAcceptanceSuite(string $actor = 'Acceptance'): void
-    {
-        $config = <<<EOF
-# Codeception Acceptance Test Suite Configuration
-#
-# Perform tests in a browser by either emulating one using PhpBrowser, or in a real browser using WebDriver.
-# If you need both WebDriver and PhpBrowser tests, create a separate suite for each.
-
-actor: {$actor}{$this->actorSuffix}
-modules:
-    enabled:
-        - PhpBrowser:
-            url: http://localhost/myapp
-# Add Codeception\Step\Retry trait to AcceptanceTester to enable retries
-step_decorators:
-    - Codeception\Step\ConditionalAssertion
-    - Codeception\Step\TryTo
-    - Codeception\Step\Retry
-
-EOF;
-        $this->createSuite('Acceptance', $actor, $config);
-        $this->say("tests/Acceptance/ created          <- acceptance tests");
-        $this->say("tests/Acceptance.suite.yml written <- acceptance test suite configuration");
-    }
-
-    protected function createUnitSuite(string $actor = 'Unit'): void
-    {
-        $config = <<<EOF
-# Codeception Test Suite Configuration
-#
-# Suite for unit or integration tests.
-
-actor: {$actor}{$this->actorSuffix}
-modules:
-    enabled:
-        - Asserts
-step_decorators: ~
-
-EOF;
-        $this->createSuite('Unit', $actor, $config);
-        $this->say("tests/Unit/ created                <- unit tests");
-        $this->say("tests/Unit.suite.yml written       <- unit test suite configuration");
+        $this->saySuccess('Codeception is set up for acceptance, functional and unit tests');
+        $options = $this->workDir === '.' ? '' : " -c $this->workDir";
+        $this->say("\nCreate the first test:\n\n  codecept generate:cest Acceptance First$options");
     }
 
     public function createGlobalConfig(): void
     {
-        $config = [
+        $this->createFile('codeception.yml', Yaml::dump(array_filter([
+            'namespace' => $this->namespace,
             'support_namespace' => $this->supportNamespace,
-            'paths' => [
-                'tests'   => 'tests',
-                'output'  => $this->outputDir,
-                'data'    => $this->dataDir,
-                'support' => $this->supportDir,
-                'envs'    => $this->envsDir,
-            ],
-            'actor_suffix' => 'Tester',
-            'extensions'   => ['enabled' => [RunFailed::class]],
-        ];
+            'paths' => ['tests' => 'tests', 'output' => $this->outputDir, 'data' => $this->dataDir, 'support' => $this->supportDir, 'envs' => $this->envsDir],
+            'actor_suffix' => $this->actorSuffix,
+            'extensions' => ['enabled' => ['Codeception\Extension\RunFailed']],
+        ]), 4));
+        $this->sayInfo('Created codeception.yml');
+        Configuration::config(getcwd());
+    }
 
-        $yaml = Yaml::dump($config, 4);
-        if ($this->namespace) {
-            $yaml = "namespace: {$this->namespace}\n" . $yaml;
-        }
-        $this->createFile('codeception.yml', $yaml);
+    protected function createDirs(): void
+    {
+        $this->createEmptyDirectory($this->dataDir);
+        $this->gitIgnore($this->outputDir);
+        $this->gitIgnore("$this->supportDir/_generated");
+        $this->createDirectoryFor("$this->supportDir/Helper");
+    }
+
+    protected function createUnitSuite(string $actor = 'Unit'): void
+    {
+        $this->createSuite('Unit', $actor, <<<YAML
+            # Classes on their own, or along with others
+            actor: $actor$this->actorSuffix
+            modules:
+                enabled:
+                    - Asserts
+
+            YAML);
+    }
+
+    protected function createFunctionalSuite(string $actor = 'Functional'): void
+    {
+        $this->createSuite('Functional', $actor, <<<YAML
+            # The application is executed by its framework, without a web server.
+            # Remove this suite if you don't use a framework.
+            actor: $actor$this->actorSuffix
+            modules:
+                enabled:
+                    # add the module of the framework here, such as Symfony, Laravel or Yii2
+
+            YAML);
+    }
+
+    protected function createAcceptanceSuite(string $actor = 'Acceptance'): void
+    {
+        $this->createSuite('Acceptance', $actor, <<<YAML
+            # The application is used the way a visitor does. PHP requests the pages; use WebDriver for a real browser.
+            actor: $actor$this->actorSuffix
+            modules:
+                enabled:
+                    - PhpBrowser:
+                        url: http://localhost/myapp
+            step_decorators:
+                - Codeception\\Step\\ConditionalAssertion
+                - Codeception\\Step\\TryTo
+                - Codeception\\Step\\Retry
+
+            YAML);
     }
 
     protected function createSuite(string $name, string $actor, string $config): void
     {
-        $settings = Yaml::parse($config);
-        $settings['support_namespace'] = $this->supportNamespace;
-        $dir      = 'tests' . DIRECTORY_SEPARATOR . $name;
-        $this->createDirectoryFor($dir, "{$name}.suite.yml");
-        $this->createActor($actor . $this->actorSuffix, $this->supportDir, $settings);
-        $this->createFile('tests' . DIRECTORY_SEPARATOR . "{$name}.suite.yml", $config);
+        $this->createFile("tests/$name.suite.yml", $config);
+        $this->createEmptyDirectory("tests/$name");
+        $this->sayInfo("Created tests/$name.suite.yml");
+        $this->createActor("$actor$this->actorSuffix", $this->supportDir, Configuration::suiteSettings($name, Configuration::config()));
     }
 }

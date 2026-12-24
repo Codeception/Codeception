@@ -4,36 +4,18 @@ declare(strict_types=1);
 
 namespace Codeception\Test\Loader;
 
-use Codeception\Command\Shared\ActorTrait;
+use Codeception\Actor;
+use Codeception\Internal\ActorGenerator;
 use Codeception\Lib\Parser;
-use Codeception\Test\Cest as CestFormat;
+use Codeception\Test\Cest as CestTest;
 use Codeception\Test\DataProvider;
-use ReflectionClass;
-
-use function get_class_methods;
 
 class Cest implements LoaderInterface
 {
-    use ActorTrait;
+    private array $tests = [];
 
-    /**
-     * @var CestFormat[]
-     */
-    protected array $tests = [];
-
-    protected array $settings = [];
-
-    public function __construct(array $settings = [])
+    public function __construct(private readonly array $settings = [])
     {
-        $this->settings = $settings;
-    }
-
-    /**
-     * @return CestFormat[]
-     */
-    public function getTests(): array
-    {
-        return $this->tests;
     }
 
     public function getPattern(): string
@@ -44,44 +26,40 @@ class Cest implements LoaderInterface
     public function loadTests(string $filename): void
     {
         Parser::load($filename);
-        $testClasses = Parser::getClassesFromFile($filename);
-
-        foreach ($testClasses as $testClass) {
-            if (!str_ends_with($testClass, 'Cest')) {
+        foreach (Parser::getClassesFromFile($filename) as $class) {
+            if (!str_ends_with($class, 'Cest') || !class_exists($class) || !($reflection = new \ReflectionClass($class))->isInstantiable()) {
                 continue;
             }
-            if (!(new ReflectionClass($testClass))->isInstantiable()) {
-                continue;
-            }
-            $unit = new $testClass();
-
-            $methods = get_class_methods($testClass);
-            foreach ($methods as $method) {
-                if (str_starts_with($method, '_')) {
+            $instance = $reflection->newInstance();
+            foreach (get_class_methods($class) as $name) {
+                $method = new \ReflectionMethod($class, $name);
+                if ($name[0] === '_' || $method->isStatic()) {
                     continue;
                 }
-
-                $test = new CestFormat($unit, $method, $filename);
-                $I = $this->getActor($test);
-
-                $examples = DataProvider::getDataForMethod(
-                    new \ReflectionMethod($testClass, $method),
-                    new \ReflectionClass($testClass),
-                    $I,
-                );
-
-                if ($examples === null) {
-                    $this->tests[] = new CestFormat($unit, $method, $filename);
-                    continue;
-                }
-
-                foreach ($examples as $i => $example) {
-                    $test = new CestFormat($unit, $method, $filename);
-                    $test->getMetadata()->setCurrent(['example' => $example]);
-                    $test->getMetadata()->setIndex($i);
-                    $this->tests[] = $test;
+                $test = new CestTest($instance, $name, $filename);
+                $test->preload();
+                foreach (DataProvider::getDataForMethod($method, $reflection, $this->actorFor($test)) ?? [null] as $index => $example) {
+                    if ($example === null) {
+                        $this->tests[] = $test;
+                        continue;
+                    }
+                    $variant = clone $test;
+                    $variant->getMetadata()->setIndex($index);
+                    $variant->getMetadata()->setCurrent(['example' => (array) $example]);
+                    $this->tests[] = $variant;
                 }
             }
         }
+    }
+
+    private function actorFor(CestTest $test): ?Actor
+    {
+        $class = $test->getMetadata()->getParam('dataprovider') ? ActorGenerator::actorClass($this->settings) : null;
+        return $class && class_exists($class) ? new $class($test->getScenario()) : null;
+    }
+
+    public function getTests(): array
+    {
+        return $this->tests;
     }
 }

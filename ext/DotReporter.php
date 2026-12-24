@@ -6,10 +6,12 @@ namespace Codeception\Extension;
 
 use Codeception\Event\FailEvent;
 use Codeception\Event\PrintResultEvent;
+use Codeception\Event\SuiteEvent;
 use Codeception\Event\TestEvent;
 use Codeception\Events;
 use Codeception\Extension;
-use Codeception\Subscriber\Console as CodeceptConsole;
+use Codeception\Lib\Interfaces\ConsolePrinter;
+use Codeception\Subscriber\Console;
 
 /**
  * DotReporter provides less verbose output for test execution.
@@ -42,84 +44,81 @@ use Codeception\Subscriber\Console as CodeceptConsole;
  * Failures and Errors are printed by a standard Codeception reporter.
  * Use this extension as an example for building custom reporters.
  */
-class DotReporter extends Extension
+class DotReporter extends Extension implements ConsolePrinter
 {
-    protected ?CodeceptConsole $standardReporter = null;
+    private const int WIDTH = 70;
 
-    protected array $errors = [];
+    public static array $events = [
+        Events::TEST_SUCCESS => 'success',
+        Events::TEST_FAIL => 'fail',
+        Events::TEST_ERROR => 'error',
+        Events::TEST_SKIPPED => 'skipped',
+        Events::TEST_INCOMPLETE => 'incomplete',
+        Events::TEST_USELESS => 'useless',
+        Events::SUITE_BEFORE => 'start',
+        Events::SUITE_AFTER => 'finish',
+        Events::RESULT_PRINT_AFTER => 'printResult',
+    ];
 
-    protected array $failures = [];
+    private int $printed = 0;
 
-    protected int $width = 10;
-
-    protected int $currentPos = 0;
+    private ?Console $standardReporter = null;
 
     public function _initialize(): void
     {
-        $this->_reconfigure(['settings' => ['silent' => true]]); // turn off printing for everything else
-        $this->standardReporter = new CodeceptConsole($this->options);
-        $this->width = $this->standardReporter->detectWidth();
+        $this->standardReporter = new Console($this->options, $this->output);
     }
 
-    /**
-     * We are listening for events
-     *
-     * @var array<string, string>
-     */
-    public static array $events = [
-        Events::SUITE_BEFORE => 'beforeSuite',
-        Events::TEST_SUCCESS => 'success',
-        Events::TEST_FAIL    => 'fail',
-        Events::TEST_ERROR   => 'error',
-        Events::TEST_SKIPPED => 'skipped',
-        Events::TEST_FAIL_PRINT => 'printFailed',
-        Events::RESULT_PRINT_AFTER => 'afterResult',
-    ];
-
-    public function beforeSuite(): void
-    {
-        $this->output->writeln('');
-    }
-
-    public function success(): void
+    public function success(TestEvent $event): void
     {
         $this->printChar('.');
     }
 
     public function fail(FailEvent $event): void
     {
-        $this->printChar('<error>F</error>');
+        $this->printChar('<fail>F</fail>');
     }
 
     public function error(FailEvent $event): void
     {
-        $this->printChar('<error>E</error>');
+        $this->printChar('<fail>E</fail>');
     }
 
-    public function skipped(): void
+    public function skipped(FailEvent $event): void
     {
-        $this->printChar('S');
+        $this->printChar('<pending>S</pending>');
     }
 
-    protected function printChar(string $char): void
+    public function incomplete(FailEvent $event): void
     {
-        if ($this->currentPos >= $this->width) {
-            $this->output->writeln('');
-            $this->currentPos = 0;
-        }
-        $this->write($char);
-        ++$this->currentPos;
+        $this->printChar('<pending>I</pending>');
     }
 
-    public function printFailed(FailEvent $event): void
+    public function useless(FailEvent $event): void
     {
-        $this->standardReporter->printFail($event);
+        $this->printChar('<pending>R</pending>');
     }
 
-    public function afterResult(PrintResultEvent $event): void
+    public function start(SuiteEvent $event): void
     {
-        $this->output->writeln('');
-        $this->output->writeln('');
+        $this->printed = 0;
+        $this->writeln('');
+    }
+
+    public function finish(SuiteEvent $event): void
+    {
+        $this->writeln('');
+    }
+
+    public function printResult(PrintResultEvent $event): void
+    {
         $this->standardReporter->afterResult($event);
+    }
+
+    private function printChar(string $char): void
+    {
+        $this->printed && $this->printed % self::WIDTH === 0 && $this->writeln('');
+        $this->printed++;
+        $this->write($char);
     }
 }

@@ -6,48 +6,58 @@ namespace Codeception\Lib;
 
 use Codeception\Actor;
 use Codeception\Exception\TestRuntimeException;
+use Codeception\Internal\RemoteCoverage;
 use Codeception\Lib\Interfaces\MultiSession;
 
 class Friend
 {
-    protected array $data = [];
+    /** @var array<int, mixed> */
+    private array $sessions = [];
 
-    protected array $multiSessionModules = [];
+    /** @var MultiSession[] */
+    private readonly array $modules;
 
-    public function __construct(protected string $name, protected Actor $actor, array $modules = [])
+    public function __construct(private readonly string $name, private readonly Actor $actor, array $modules = [], bool $isDry = false)
     {
-        $this->multiSessionModules = array_filter($modules, fn($m): bool => $m instanceof MultiSession);
+        $this->modules = array_values(array_filter($modules, static fn($module) => $module instanceof MultiSession));
+        $this->modules || $isDry || throw new TestRuntimeException("No multisession modules used. Can't instantiate friend");
+    }
 
-        if ($this->multiSessionModules === []) {
-            throw new TestRuntimeException("No multisession modules used. Can't instantiate friend");
+    private function open(): void
+    {
+        if ($this->sessions) {
+            $this->load($this->sessions);
+            return;
+        }
+        foreach ($this->modules as $module) {
+            $module->_initializeSession();
+        }
+        RemoteCoverage::followSession();
+    }
+
+    private function backup(): array
+    {
+        return array_map(static fn(MultiSession $module) => $module->_backupSession(), $this->modules);
+    }
+
+    private function load(array $sessions): void
+    {
+        foreach ($this->modules as $i => $module) {
+            $module->_loadSession($sessions[$i]);
         }
     }
 
-    public function does(callable $closure)
+    public function does(callable $closure): mixed
     {
-        $currentUserData = [];
-
-        foreach ($this->multiSessionModules as $module) {
-            $name = $module->_getName();
-            $currentUserData[$name] = $module->_backupSession();
-            if (empty($this->data[$name])) {
-                $module->_initializeSession();
-                $this->data[$name] = $module->_backupSession();
-                continue;
-            }
-            $module->_loadSession($this->data[$name]);
-        }
-
-        $this->actor->comment(strtoupper("{$this->name} does ---"));
+        $this->actor->comment("$this->name does");
+        $originals = $this->backup();
+        $this->open();
+        // a failure leaves the session open, as modules save its page and close it
+        $this->sessions = $this->backup();
         $result = $closure($this->actor);
-        $this->actor->comment(strtoupper("--- {$this->name} finished"));
-
-        foreach ($this->multiSessionModules as $module) {
-            $name = $module->_getName();
-            $this->data[$name] = $module->_backupSession();
-            $module->_loadSession($currentUserData[$name]);
-        }
-
+        $this->sessions = $this->backup();
+        $this->load($originals);
+        $this->actor->comment("$this->name finished");
         return $result;
     }
 
@@ -68,11 +78,11 @@ class Friend
 
     public function leave(): void
     {
-        foreach ($this->multiSessionModules as $module) {
-            $name = $module->_getName();
-            if (isset($this->data[$name])) {
-                $module->_closeSession($this->data[$name]);
+        foreach ($this->modules as $i => $module) {
+            if (isset($this->sessions[$i])) {
+                $module->_closeSession($this->sessions[$i]);
             }
         }
+        $this->sessions = [];
     }
 }

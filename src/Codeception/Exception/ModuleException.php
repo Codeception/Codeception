@@ -4,29 +4,13 @@ declare(strict_types=1);
 
 namespace Codeception\Exception;
 
-use Exception;
-
-use function is_object;
-use function ltrim;
-use function str_replace;
-
-class ModuleException extends Exception
+class ModuleException extends \Exception
 {
     protected string $module;
 
-    /**
-     * ModuleException constructor.
-     *
-     * @param object|string $module
-     */
-    public function __construct($module, string $message)
+    public function __construct(object|string $module, string $message)
     {
-        if (is_object($module)) {
-            $module = $module::class;
-        }
-        $module = ltrim(str_replace('Codeception\Module\\', '', $module), '\\');
-        $this->module = $module;
-        parent::__construct($message);
-        $this->message = "{$module}: {$this->message}";
+        $this->module = ltrim(is_object($module) ? $module::class : $module, '\\');
+        parent::__construct(preg_replace('~^Codeception\\\\Module\\\\~', '', $this->module) . ": $message");
     }
 }

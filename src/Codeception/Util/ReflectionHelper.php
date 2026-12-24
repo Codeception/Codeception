@@ -4,123 +4,96 @@ declare(strict_types=1);
 
 namespace Codeception\Util;
 
-use ReflectionMethod;
-use ReflectionNamedType;
-use ReflectionParameter;
-use ReflectionProperty;
-
-use function array_keys;
-use function array_map;
-use function json_encode;
-use function method_exists;
-use function range;
-use function var_export;
-
 class ReflectionHelper
 {
     public static function readPrivateProperty(object $object, string $property, ?string $class = null): mixed
     {
-        $ref = new ReflectionProperty($class ?? $object, $property);
-        return $ref->getValue($object);
+        return new \ReflectionProperty($class ?? self::declaringClass($object, $property), $property)->getValue($object);
     }
 
     public static function setPrivateProperty(object $object, string $property, mixed $value, ?string $class = null): void
     {
-        $ref = new ReflectionProperty($class ?? $object, $property);
-        $ref->setValue($object, $value);
+        new \ReflectionProperty($class ?? self::declaringClass($object, $property), $property)->setValue($object, $value);
     }
 
-    public static function invokePrivateMethod(?object $object, string $method, array $args = [], ?string $class = null): mixed
+    public static function invokePrivateMethod(?object $object, string $method, array $arguments = [], ?string $class = null): mixed
     {
-        $ref = new ReflectionMethod($class ?? $object, $method);
-        return $ref->invokeArgs($object, $args);
+        return new \ReflectionMethod($class ?? $object::class, $method)->invokeArgs($object, $arguments);
     }
 
-    /**
-     * Returns class name without namespace (does not use reflection actually).
-     */
+    private static function declaringClass(object $object, string $property): string
+    {
+        for ($class = $object::class; $class; $class = get_parent_class($class)) {
+            if (property_exists($class, $property)) {
+                return $class;
+            }
+        }
+        return $object::class;
+    }
+
     public static function getClassShortName(object $object): string
     {
-        $full = $object::class;
-        $pos  = strrpos($full, '\\');
-        return $pos === false ? $full : substr($full, $pos + 1);
+        return new \ReflectionClass($object)->getShortName();
     }
 
-    public static function getClassFromParameter(ReflectionParameter $parameter): ?string
+    public static function getClassFromParameter(\ReflectionParameter $parameter): ?string
     {
         $type = $parameter->getType();
-        if (!$type instanceof ReflectionNamedType || $type->isBuiltin()) {
-            return null;
-        }
-
-        return match ($type->getName()) {
-            'self'   => $parameter->getDeclaringClass()->getName(),
-            'parent' => $parameter->getDeclaringClass()->getParentClass()->getName(),
-            default  => $type->getName(),
-        };
+        return $type instanceof \ReflectionNamedType && !$type->isBuiltin() ? $type->getName() : null;
     }
 
-    /**
-     * Infer default parameter from the reflection object and format it as PHP (code) string
-     */
-    public static function getDefaultValue(ReflectionParameter $parameter): string
+    public static function getDefaultValue(\ReflectionParameter $parameter): string
     {
-        if ($parameter->isDefaultValueAvailable()) {
-            if (method_exists($parameter, 'isDefaultValueConstant') && $parameter->isDefaultValueConstant()) {
-                $name = (string) $parameter->getDefaultValueConstantName();
-
-                if (str_contains($name, '::')) {
-                    [$class, $const] = explode('::', $name, 2);
-
-                    if (in_array($class, ['self', 'static'], true)) {
-                        $name = '\\' . $parameter->getDeclaringClass()->getName() . '::' . $const;
-                    } elseif (!str_starts_with($class, '\\')) {
-                        $name = '\\' . $name;
-                    }
-                }
-
-                return $name;
+        if (!$parameter->isDefaultValueAvailable()) {
+            $type = $parameter->getType();
+            return match ($type instanceof \ReflectionNamedType && !$type->allowsNull() ? $type->getName() : null) {
+                'string' => "''",
+                'array' => '[]',
+                'bool' => 'false',
+                'int', 'float' => '0',
+                default => 'null',
+            };
+        }
+        if ($parameter->isDefaultValueConstant()) {
+            $constant = $parameter->getDefaultValueConstantName();
+            if (!str_contains($constant, '::')) {
+                return '\\' . (defined($constant) ? $constant : substr(strrchr($constant, '\\'), 1));
             }
-
-            return self::phpEncodeValue($parameter->getDefaultValue());
+            [$class, $name] = explode('::', $constant);
+            $reflection = new \ReflectionClassConstant(match ($class) {
+                'self', 'static' => $parameter->getDeclaringClass()->name,
+                'parent' => $parameter->getDeclaringClass()->getParentClass()->name,
+                default => $class,
+            }, $name);
+            return $reflection->isPublic() ? "\\$reflection->class::$name" : self::phpEncodeValue($reflection->getValue());
         }
-
-        $type = $parameter->getType();
-        if (!$type || $type->allowsNull() || !$type instanceof ReflectionNamedType || !$type->isBuiltin()) {
-            return 'null';
-        }
-
-        return match ($type->getName()) {
-            'string' => "''",
-            'array'  => '[]',
-            'bool'   => 'false',
-            'int',
-            'float'  => '0',
-            default  => 'null',
-        };
+        return self::phpEncodeValue($parameter->getDefaultValue());
     }
 
     public static function phpEncodeValue(mixed $value): string
     {
-        return is_array($value) ? self::phpEncodeArray($value) : var_export($value, true);
+        return match (true) {
+            is_array($value) => self::phpEncodeArray($value),
+            is_object($value) && !$value instanceof \UnitEnum => 'null',
+            default => var_export($value, true),
+        };
     }
 
-    /**
-     * Recursively PHP encode an array
-     */
     public static function phpEncodeArray(array $array): string
     {
-        $isSequential = array_keys($array) === range(0, count($array) - 1);
+        return '[' . implode(', ', array_map(
+            static fn($key, $value) => (array_is_list($array) ? '' : var_export($key, true) . ' => ') . self::phpEncodeValue($value),
+            array_keys($array),
+            $array,
+        )) . ']';
+    }
 
-        if ($isSequential) {
-            return '[' . implode(', ', array_map(static fn($v): string => self::phpEncodeValue($v), $array)) . ']';
-        }
-
-        $encoded = array_map(
-            static fn($k): string => self::phpEncodeValue($k) . ' => ' . self::phpEncodeValue($array[$k]),
-            array_keys($array)
-        );
-
-        return '[' . implode(', ', $encoded) . ']';
+    public static function encodeAttributes(\ReflectionFunctionAbstract|\ReflectionParameter $reflection): array
+    {
+        return array_map(static fn(\ReflectionAttribute $attribute) => "#[\\{$attribute->getName()}(" . implode(', ', array_map(
+            static fn($name, $value) => (is_string($name) ? "$name: " : '') . self::phpEncodeValue($value),
+            array_keys($attribute->getArguments()),
+            $attribute->getArguments(),
+        )) . ')]', $reflection->getAttributes());
     }
 }

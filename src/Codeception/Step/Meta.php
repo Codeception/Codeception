@@ -4,49 +4,55 @@ declare(strict_types=1);
 
 namespace Codeception\Step;
 
-use Codeception\Lib\ModuleContainer;
-use Codeception\Step as CodeceptionStep;
+use Codeception\Step;
 
-use function array_pop;
-use function end;
-use function is_string;
-use function str_contains;
-use function str_replace;
-
-class Meta extends CodeceptionStep
+class Meta extends Step
 {
-    public function run(?ModuleContainer $container = null): void
+    public function __construct(string $action, array $arguments = [], private readonly string $subject = '')
+    {
+        parent::__construct($action, $arguments);
+    }
+
+    public function run(?\Codeception\Lib\ModuleContainer $container = null)
     {
     }
 
-    public function setTraceInfo(string $file, int $line): void
+    public function isSentence(): bool
     {
-        $this->file = $file;
-        $this->line = $line;
+        return in_array($this->subject, ['Given', 'When', 'Then', 'And', 'But'], true) || str_contains($this->action, ' ');
     }
 
-    public function setPrefix(string $actor): void
+    public function getHumanizedAction(): string
     {
-        $this->prefix = $actor;
+        return $this->isSentence() ? $this->action : parent::getHumanizedAction();
     }
 
-    public function getArgumentsAsString(int $maxLength = self::DEFAULT_MAX_LENGTH): string
+    public function getPrefix(): string
     {
-        $backup = $this->arguments;
-        $lastArg  = end($this->arguments);
-        $lastArgStr   = '';
-        if (is_string($lastArg) && str_contains($lastArg, "\n")) {
-            $lastArgStr = "\r\n   " . str_replace("\n", "\n   ", $lastArg);
-            array_pop($this->arguments);
-        }
-        $result              = parent::getArgumentsAsString($maxLength) . $lastArgStr;
-        $this->arguments = $backup;
-
-        return $result;
+        return match (true) {
+            $this->isSentence() => $this->subject === '' ? '' : "$this->subject ",
+            $this->subject === '' => 'I ',
+            default => "$this->subject: ",
+        };
     }
 
-    public function setFailed(bool $failed): void
+    public function toString(int $maxLength): string
     {
-        $this->failed = $failed;
+        return $this->isSentence() ? $this->action : parent::toString($maxLength);
+    }
+
+    public function getSentence(): string
+    {
+        return $this->isSentence() ? $this->getPrefix() . $this->action : parent::getSentence();
+    }
+
+    public function getHtml(): string
+    {
+        return $this->isSentence() ? self::escape($this->getSentence()) : parent::getHtml();
+    }
+
+    public function getPhpCode(int $maxLength): string
+    {
+        return $this->isSentence() ? $this->getSentence() : parent::getPhpCode($maxLength);
     }
 }

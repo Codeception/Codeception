@@ -4,16 +4,9 @@ declare(strict_types=1);
 
 namespace Codeception\Extension;
 
-use BadMethodCallException;
 use Codeception\Events;
 use Codeception\Exception\ExtensionException;
 use Codeception\Extension;
-use Symfony\Component\Process\Process;
-
-use function array_reverse;
-use function class_exists;
-use function is_int;
-use function sleep;
 
 /**
  * Extension to start and stop processes per suite.
@@ -58,86 +51,77 @@ use function sleep;
  */
 class RunProcess extends Extension
 {
-    /**
-     * @var array<int|string, mixed>
-     */
+    private const int SECONDS_TO_STOP = 10;
+
+    protected static array $events = [Events::SUITE_BEFORE => 'startProcesses', Events::SUITE_AFTER => 'stopProcesses'];
+
     protected array $config = ['sleep' => 0];
 
-    /**
-     * @var array<string, string>
-     */
-    protected static array $events = [
-        Events::SUITE_BEFORE => 'runProcess',
-        Events::SUITE_AFTER => 'stopProcess'
-    ];
-
-    /**
-     * @var Process[]
-     */
+    /** @var list<array{string, resource}> */
     private array $processes = [];
 
-    public function _initialize(): void
+    public function startProcesses(): void
     {
-        if (!class_exists(Process::class)) {
-            throw new ExtensionException($this, 'symfony/process package is required');
+        $this->stopProcesses();
+        $log = $this->getLogDir() . 'processes.log';
+        foreach (array_filter($this->config, static fn($command, $key) => is_int($key) && $command, ARRAY_FILTER_USE_BOTH) as $command) {
+            $command = trim($command);
+            $isSimple = PHP_OS_FAMILY !== 'Windows' && preg_match('~^(?!exec )[\w./-]+(?: [^&|;<>()`\n]*)?$~', $command);
+            $process = proc_open($isSimple ? "exec $command" : $command, [['pipe', 'r'], ['file', $log, 'a'], ['file', $log, 'a']], $pipes, $this->getRootDir());
+            $process || throw new ExtensionException($this, "Can't start: $command");
+            $this->processes[] = [$command, $process];
+            $this->output->debug("[RunProcess] Starting $command");
+        }
+        usleep((int) ($this->config['sleep'] * 1_000_000));
+        foreach ($this->processes as [$command, $process]) {
+            $status = proc_get_status($process);
+            if (!$status['running'] && $status['exitcode'] !== 0) {
+                $lines = array_slice(file($log, FILE_IGNORE_NEW_LINES) ?: [], -3);
+                $this->output->line("[RunProcess] Process terminated: $command\n  " . implode("\n  ", $lines), 'pending');
+            }
         }
     }
 
-    public function runProcess(): void
+    public function stopProcesses(): void
     {
-        $this->processes = [];
-        foreach ($this->config as $key => $command) {
-            if (!$command) {
-                continue;
+        foreach (array_reverse($this->processes) as [$command, $process]) {
+            if (($status = proc_get_status($process))['running']) {
+                $this->output->debug("[RunProcess] Stopping $command");
+                $this->stop($process, $status['pid']);
             }
-            if (!is_int($key)) {
-                continue; // configuration options
-            }
-            $process = Process::fromShellCommandline($command, $this->getRootDir(), null, null, null);
-            $process->start();
-            $this->processes[] = $process;
-            $this->output->debug('[RunProcess] Starting ' . $command);
+            proc_close($process);
         }
-        sleep($this->config['sleep']);
+        $this->processes = [];
+    }
+
+    /** @param resource $process */
+    private function stop($process, int $pid): void
+    {
+        $signal = static function (int $signal) use ($process, $pid): void {
+            shell_exec(PHP_OS_FAMILY === 'Windows' ? "taskkill /F /T /PID $pid 2>NUL" : "(pkill -$signal -P $pid || kill -$signal $(cat /proc/$pid/task/$pid/children)) 2>/dev/null");
+            proc_terminate($process, $signal);
+        };
+        $signal(15);
+        for ($start = microtime(true); proc_get_status($process)['running']; usleep(10_000)) {
+            if (microtime(true) - $start > self::SECONDS_TO_STOP) {
+                $signal(9);
+                return;
+            }
+        }
     }
 
     public function __destruct()
     {
-        $this->stopProcess();
+        $this->stopProcesses();
     }
 
-    public function stopProcess(): void
+    public function __unserialize(array $data): void
     {
-        foreach (array_reverse($this->processes) as $process) {
-            /** @var Process $process */
-            if (!$process->isRunning()) {
-                continue;
-            }
-            $this->output->debug('[RunProcess] Stopping ' . $process->getCommandLine());
-            $process->stop();
-        }
-        $this->processes = [];
+        throw new \BadMethodCallException('Cannot unserialize ' . self::class);
     }
 
-    /**
-     * Disable the deserialization of the class to prevent attacker executing
-     * code by leveraging the __destruct method.
-     *
-     * @see https://owasp.org/www-community/vulnerabilities/PHP_Object_Injection
-     */
-    public function __sleep()
+    public function __serialize(): array
     {
-        throw new BadMethodCallException('Cannot serialize ' . self::class);
-    }
-
-    /**
-     * Disable the deserialization of the class to prevent attacker executing
-     * code by leveraging the __destruct method.
-     *
-     * @see https://owasp.org/www-community/vulnerabilities/PHP_Object_Injection
-     */
-    public function __wakeup()
-    {
-        throw new BadMethodCallException('Cannot unserialize ' . self::class);
+        throw new \BadMethodCallException('Cannot serialize ' . self::class);
     }
 }

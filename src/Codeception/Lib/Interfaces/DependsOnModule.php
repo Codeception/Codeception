@@ -1,14 +1,16 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Codeception\Lib\Interfaces;
 
 interface DependsOnModule
 {
     /**
-     * Specifies class or module which is required for current one.
+     * Map of required class or interface => message explaining how to configure it.
+     * The matching module is handed over to `_inject()`.
      *
-     * This method should return array with key as class name and value as error message
-     * [className => errorMessage]
+     * @return array<class-string, string>
      */
     public function _depends(): array;
 }

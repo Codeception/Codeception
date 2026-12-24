@@ -6,35 +6,29 @@ namespace Codeception\Lib;
 
 class Notification
 {
-    /**
-     * @var string[]
-     */
-    protected static array $messages = [];
+    /** @var array<string, int> */
+    private static array $messages = [];
 
     public static function warning(string $message, string $location): void
     {
-        self::$messages[] = 'WARNING: ' . self::formatMessage($message, $location);
+        self::add('WARNING', $message, $location);
     }
 
     public static function deprecate(string $message, string $location = ''): void
     {
-        self::$messages[] = 'DEPRECATION: ' . self::formatMessage($message, $location);
+        self::add('DEPRECATION', $message, $location);
     }
 
-    private static function formatMessage(string $message, string $location = ''): string
+    private static function add(string $type, string $message, string $location): void
     {
-        if ($location !== '') {
-            return "<bold>{$message}</bold> <info>{$location}</info>";
-        }
-        return $message;
+        $message = "$type: " . ($location === '' ? $message : "$message $location");
+        self::$messages[$message] = (self::$messages[$message] ?? 0) + 1;
     }
 
-    /**
-     * @return string[]
-     */
+    /** @return string[] */
     public static function all(): array
     {
-        $messages = self::$messages;
+        $messages = array_map(static fn($message, $times) => $times > 1 ? "{$times}x $message" : $message, array_keys(self::$messages), self::$messages);
         self::$messages = [];
         return $messages;
     }

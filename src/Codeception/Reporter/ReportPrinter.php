@@ -11,129 +11,72 @@ use Codeception\Events;
 use Codeception\Lib\Console\Message;
 use Codeception\Lib\Console\Output;
 use Codeception\Lib\Interfaces\ConsolePrinter;
-use Codeception\Subscriber\Shared\StaticEventsTrait;
 use Codeception\Test\Descriptor;
-use Codeception\Test\Test;
+use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
-class ReportPrinter implements ConsolePrinter
+class ReportPrinter implements EventSubscriberInterface, ConsolePrinter
 {
-    use StaticEventsTrait;
+    private readonly Output $output;
 
-    /**
-     * @var array<string, string>
-     */
-    protected static array $events = [
-        Events::TEST_SUCCESS       => 'testSuccess',
-        Events::TEST_FAIL          => 'testFailure',
-        Events::TEST_ERROR         => 'testError',
-        Events::TEST_INCOMPLETE    => 'testIncomplete',
-        Events::TEST_SKIPPED       => 'testSkipped',
-        Events::TEST_WARNING       => 'testWarning',
-        Events::TEST_USELESS       => 'testUseless',
-        Events::RESULT_PRINT_AFTER => 'afterResult',
-    ];
-
-    private Output $output;
-    private int $successfulCount = 0;
-    private int $errorCount = 0;
-    private int $failureCount = 0;
-    private int $warningCount = 0;
-    private int $skippedCount = 0;
-    private int $incompleteCount = 0;
-    private int $uselessCount = 0;
-
-    public function __construct(array $options)
+    /** @param Output|array $output options are given if it's enabled as an extension */
+    public function __construct(protected array $options, Output|array $output = [])
     {
-        $this->output = new Output($options);
+        $this->output = $output instanceof Output ? $output : new Output($output);
     }
 
-    private function message(string $string = ''): Message
+    public static function getSubscribedEvents(): array
     {
-        return $this->output->message($string);
+        return [
+            Events::TEST_SUCCESS => 'testSuccess',
+            Events::TEST_FAIL => 'testFailure',
+            Events::TEST_ERROR => 'testError',
+            Events::TEST_INCOMPLETE => 'testIncomplete',
+            Events::TEST_SKIPPED => 'testSkipped',
+            Events::TEST_USELESS => 'testUseless',
+            Events::RESULT_PRINT_AFTER => 'afterResult',
+        ];
+    }
+
+    private function printTestResult(TestEvent $event, string $result, string $style): void
+    {
+        $this->output->line(new Message(Descriptor::getTestAsString($event->getTest()))->width(75, '.')->getMessage() . $result, $style);
     }
 
     public function testSuccess(TestEvent $event): void
     {
-        $this->printTestResult($event->getTest(), 'Ok');
-        ++$this->successfulCount;
-    }
-
-    public function testError(FailEvent $event): void
-    {
-        $this->printTestResult($event->getTest(), 'ERROR');
-        ++$this->errorCount;
+        $this->printTestResult($event, 'Ok', 'ok');
     }
 
     public function testFailure(FailEvent $event): void
     {
-        $this->printTestResult($event->getTest(), 'FAIL');
-        ++$this->failureCount;
+        $this->printTestResult($event, 'FAIL', 'fail');
     }
 
-    public function testWarning(FailEvent $event): void
+    public function testError(FailEvent $event): void
     {
-        $this->printTestResult($event->getTest(), 'WARNING');
-        ++$this->warningCount;
-    }
-
-    public function testSkipped(FailEvent $event): void
-    {
-        $this->printTestResult($event->getTest(), 'Skipped');
-        ++$this->skippedCount;
+        $this->printTestResult($event, 'ERROR', 'fail');
     }
 
     public function testIncomplete(FailEvent $event): void
     {
-        $this->printTestResult($event->getTest(), 'Incomplete');
-        ++$this->incompleteCount;
+        $this->printTestResult($event, 'Incomplete', 'pending');
+    }
+
+    public function testSkipped(FailEvent $event): void
+    {
+        $this->printTestResult($event, 'Skipped', 'pending');
     }
 
     public function testUseless(FailEvent $event): void
     {
-        $this->printTestResult($event->getTest(), 'Useless');
-        ++$this->uselessCount;
-    }
-
-    private function printTestResult(Test $test, string $status): void
-    {
-        $name = Descriptor::getTestAsString($test);
-        if (strlen($name) > 75) {
-            $name = substr($name, 0, 70);
-        }
-
-        // Escape % to avoid ArgumentCountError in Output->message, but prevent double escaping
-        if (str_contains($name, '%')) {
-            $name = str_replace(['%%', '%'], ['%', '%%'], $name);
-        }
-
-        $this->message($name)
-            ->width(75, '.')
-            ->append($status)
-            ->writeln();
+        $this->printTestResult($event, 'Useless', 'pending');
     }
 
     public function afterResult(PrintResultEvent $event): void
     {
-        $counts = [
-            sprintf("Successful: %s", $this->successfulCount)
-        ];
-
-        $failedCount = $this->errorCount + $this->failureCount + $this->warningCount;
-
-        if ($failedCount > 0) {
-            $counts[] = sprintf("Failed: %s", $failedCount);
-        }
-        if ($this->incompleteCount > 0) {
-            $counts[] = sprintf("Incomplete: %s", $this->incompleteCount);
-        }
-        if ($this->skippedCount > 0) {
-            $counts[] = sprintf("Skipped: %s", $this->skippedCount);
-        }
-        if ($this->uselessCount > 0) {
-            $counts[] = sprintf("Useless: %s", $this->uselessCount);
-        }
-
-        $this->output->writeln("\nCodeception Results");
-        $this->output->writeln(implode('. ', $counts) . '.');
+        $result = $event->getResult();
+        $counts = array_filter(['Successful' => $result->successfulCount(), 'Failed' => $result->defects(), 'Incomplete' => $result->incompleteCount(), 'Skipped' => $result->skippedCount(), 'Useless' => $result->uselessCount()])
+            ?: ['Successful' => 0];
+        $this->output->line("\nCodeception Results\n" . implode('. ', array_map(static fn(string $kind, int $count) => "$kind: $count", array_keys($counts), $counts)) . '.');
     }
 }

@@ -4,76 +4,39 @@ declare(strict_types=1);
 
 namespace Codeception\Lib\Connector\Shared;
 
-/**
- * Converts BrowserKit\Request's request parameters and files into PHP-compatible structure
- *
- * @see https://bugs.php.net/bug.php?id=25589
- * @see https://bugs.php.net/bug.php?id=40000
- *
- * @package Codeception\Lib\Connector
- */
 trait PhpSuperGlobalsConverter
 {
-    /**
-     * Rearrange files array to match PHP $_FILES structure.
-     * Handles nested arrays within files, ensuring compatibility with PHP's $_FILES superglobal.
-     */
     protected function remapFiles(array $requestFiles): array
     {
-        $normalizedFiles = $this->normalizeFilesArray($requestFiles);
-        return $this->normalizeQueryParameters($normalizedFiles);
-    }
-
-    /**
-     * Normalize request parameters by replacing spaces and special characters.
-     * Ensures compatibility with PHP's handling of query parameters.
-     */
-    protected function remapRequestParameters(array $parameters): array
-    {
-        return $this->normalizeQueryParameters($parameters);
-    }
-
-    private function normalizeFilesArray(array $requestFiles): array
-    {
-        $normalizedFiles = [];
-        foreach ($requestFiles as $fieldName => $fileInfo) {
-            if (!is_array($fileInfo)) {
+        $files = [];
+        foreach ($requestFiles as $name => $info) {
+            if (!is_array($info)) {
                 continue;
             }
-
-            // Check if the current file info has nested arrays within its keys
-            $containsNestedArrays = count(array_filter($fileInfo, 'is_array'));
-
-            if ($containsNestedArrays || !isset($fileInfo['tmp_name'])) {
-                $nestedFiles = $this->remapFiles($fileInfo);
-                // Convert from ['a' => ['tmp_name' => '/tmp/test.txt'] ]
-                // to ['tmp_name' => ['a' => '/tmp/test.txt'] ]
-                foreach ($nestedFiles as $nestedFieldName => $nestedFileInfo) {
-                    $nestedFileInfo = array_map(
-                        fn($value): array => [$nestedFieldName => $value],
-                        $nestedFileInfo
-                    );
-
-                    $normalizedFiles[$fieldName] = array_replace_recursive(
-                        $normalizedFiles[$fieldName] ?? [],
-                        $nestedFileInfo
-                    );
-                }
-            } else {
-                $normalizedFiles[$fieldName] = $fileInfo;
+            $name = strtr((string) $name, ' .', '__');
+            if (isset($info['tmp_name']) || isset($info['error']) && !is_array($info['error'])) {
+                $files[$name] = $info;
+                continue;
+            }
+            $files[$name] = [];
+            foreach (['name', 'type', 'tmp_name', 'error', 'size'] as $attribute) {
+                $files[$name][$attribute] = $this->pluckFileAttribute($info, $attribute);
             }
         }
-
-        return $normalizedFiles;
+        return $files;
     }
 
-    /**
-     * Normalize query parameters by replacing spaces and special characters.
-     * Ensures compatibility with PHP's handling of query strings.
-     */
-    private function normalizeQueryParameters(array $parameters): array
+    private function pluckFileAttribute(array $info, string $attribute): mixed
     {
-        parse_str(http_build_query($parameters), $normalizedParameters);
-        return $normalizedParameters;
+        if (isset($info['tmp_name']) && !is_array($info['tmp_name'])) {
+            return $info[$attribute] ?? null;
+        }
+        return array_map(fn($nested) => is_array($nested) ? $this->pluckFileAttribute($nested, $attribute) : null, $info);
+    }
+
+    protected function remapRequestParameters(array $parameters): array
+    {
+        parse_str(http_build_query($parameters), $result);
+        return $result;
     }
 }

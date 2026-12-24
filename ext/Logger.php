@@ -5,21 +5,17 @@ declare(strict_types=1);
 namespace Codeception\Extension;
 
 use Codeception\Event\FailEvent;
+use Codeception\Event\PrintResultEvent;
 use Codeception\Event\StepEvent;
 use Codeception\Event\SuiteEvent;
 use Codeception\Event\TestEvent;
 use Codeception\Events;
 use Codeception\Exception\ConfigurationException;
-use Codeception\Exception\ExtensionException;
 use Codeception\Extension;
 use Codeception\Test\Descriptor;
 use Monolog\Formatter\LineFormatter;
 use Monolog\Handler\RotatingFileHandler;
-
-use function class_exists;
-use function function_exists;
-use function str_replace;
-use function ucfirst;
+use Monolog\Logger as Monolog;
 
 /**
  * Log suites/tests/steps using Monolog library.
@@ -46,75 +42,71 @@ use function ucfirst;
  */
 class Logger extends Extension
 {
-    /**
-     * @var array<string, string>
-     */
     public static array $events = [
-        Events::SUITE_BEFORE    => 'beforeSuite',
-        Events::TEST_BEFORE     => 'beforeTest',
-        Events::TEST_AFTER      => 'afterTest',
-        Events::TEST_END        => 'endTest',
-        Events::STEP_BEFORE     => 'beforeStep',
-        Events::TEST_FAIL       => 'testFail',
-        Events::TEST_ERROR      => 'testError',
+        Events::SUITE_BEFORE => 'beforeSuite',
+        Events::SUITE_AFTER => 'afterSuite',
+        Events::TEST_BEFORE => 'beforeTest',
+        Events::TEST_SUCCESS => 'testSuccess',
+        Events::TEST_FAIL => 'testFail',
+        Events::TEST_ERROR => 'testError',
         Events::TEST_INCOMPLETE => 'testIncomplete',
-        Events::TEST_SKIPPED    => 'testSkipped',
+        Events::TEST_SKIPPED => 'testSkipped',
+        Events::STEP_BEFORE => 'beforeStep',
+        Events::RESULT_PRINT_AFTER => 'finish',
     ];
 
-    protected ?RotatingFileHandler $logHandler = null;
-
-    protected static ?\Monolog\Logger $logger = null;
-
-    protected ?string $path = null;
-
-    /**
-     * @var array<string, int>
-     */
     protected array $config = ['max_files' => 3];
+
+    protected static ?Monolog $logger = null;
+
+    private ?Monolog $core = null;
+
+    private ?RotatingFileHandler $file = null;
+
+    private string $directory = '';
 
     public function _initialize(): void
     {
-        if (!class_exists('\Monolog\Logger')) {
-            throw new ConfigurationException('Logger extension requires Monolog library to be installed');
-        }
-        $this->path = $this->getLogDir();
-
-        // internal log
-        $logHandler = new RotatingFileHandler($this->path . 'codeception.log', $this->config['max_files']);
-
-        $formatter = $logHandler->getFormatter();
-        if ($formatter instanceof LineFormatter) {
-            $formatter->ignoreEmptyContextAndExtra(true);
-        }
-
-        self::$logger = new \Monolog\Logger('Codeception');
-        self::$logger->pushHandler($logHandler);
+        class_exists(Monolog::class) || throw new ConfigurationException('Logger extension requires Monolog library to be installed: composer require --dev monolog/monolog');
+        $this->directory = $this->getLogDir();
+        self::$logger = $this->core = new Monolog('Codeception', [$this->open('codeception')]);
     }
 
-    public static function getLogger(): \Monolog\Logger
+    public static function getLogger(): Monolog
     {
-        return self::$logger;
+        return self::$logger ?? throw new ConfigurationException('Extension Logger is not enabled');
+    }
+
+    private function open(string $name): RotatingFileHandler
+    {
+        $file = new RotatingFileHandler("$this->directory$name.log", $this->config['max_files']);
+        $file->setFormatter(new LineFormatter(ignoreEmptyContextAndExtra: true));
+        return $file;
     }
 
     public function beforeSuite(SuiteEvent $event): void
     {
-        $suiteLogFile = str_replace('\\', '_', $event->getSuite()->getName()) . '.log';
-        $this->logHandler = new RotatingFileHandler($this->path . $suiteLogFile, $this->config['max_files']);
+        $name = $event->getSuite()->getName();
+        $this->core->info("Suite $name started");
+        $this->file = $this->open(strtr($name, '\\/', '__'));
+    }
+
+    public function afterSuite(SuiteEvent $event): void
+    {
+        self::$logger = $this->core;
+        $this->core->info("Suite {$event->getSuite()->getName()} finished");
+        $this->file?->close();
+        $this->file = null;
     }
 
     public function beforeTest(TestEvent $event): void
     {
-        self::$logger = new \Monolog\Logger(Descriptor::getTestFullName($event->getTest()));
-        self::$logger->pushHandler($this->logHandler);
+        self::$logger = new Monolog(Descriptor::getTestFullName($event->getTest()), [$this->file]);
         self::$logger->info('------------------------------------');
         self::$logger->info('STARTED: ' . ucfirst(Descriptor::getTestAsString($event->getTest())));
     }
 
-    public function afterTest(TestEvent $event): void
-    {
-    }
-
-    public function endTest(TestEvent $event): void
+    public function testSuccess(TestEvent $event): void
     {
         self::$logger->info('PASSED');
     }
@@ -133,16 +125,22 @@ class Logger extends Extension
 
     public function testSkipped(FailEvent $event): void
     {
-        self::$logger->info('# Skipped #');
+        self::$logger->info("# Skipped # {$event->getFail()->getMessage()}");
     }
 
     public function testIncomplete(FailEvent $event): void
     {
-        self::$logger->info('# Incomplete #');
+        self::$logger->info("# Incomplete # {$event->getFail()->getMessage()}");
     }
 
     public function beforeStep(StepEvent $event): void
     {
-        self::$logger->info((string) $event->getStep());
+        self::$logger->info($event->getStep()->getSentence());
+    }
+
+    public function finish(PrintResultEvent $event): void
+    {
+        $result = $event->getResult();
+        $this->core->info("Finished: {$result->count()} tests, {$result->defects()} failed");
     }
 }

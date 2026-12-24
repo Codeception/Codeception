@@ -4,25 +4,21 @@ declare(strict_types=1);
 
 namespace Codeception\Event;
 
-use Codeception\Test\Test;
-use Symfony\Contracts\EventDispatcher\Event;
+use Codeception\TestInterface;
 
-class TestEvent extends Event
+class TestEvent extends \Symfony\Contracts\EventDispatcher\Event
 {
-    /**
-     * @param float|null $time Time taken
-     */
-    public function __construct(protected Test $test, protected ?float $time = 0)
+    public function __construct(private readonly TestInterface $test, private readonly float $time = 0.0)
     {
+    }
+
+    public function getTest(): TestInterface
+    {
+        return $this->test;
     }
 
     public function getTime(): float
     {
         return $this->time;
-    }
-
-    public function getTest(): Test
-    {
-        return $this->test;
     }
 }

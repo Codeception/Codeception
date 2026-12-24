@@ -4,17 +4,12 @@ declare(strict_types=1);
 
 namespace Codeception\Exception;
 
-use Throwable;
-
-class ThrowableWrapper extends Error
+class ThrowableWrapper extends \Exception
 {
-    public function __construct(Throwable $throwable)
+    public function __construct(\Throwable $throwable)
     {
-        parent::__construct(
-            $throwable::class . ': ' . $throwable->getMessage(),
-            $throwable->getCode(),
-            $throwable->getFile(),
-            $throwable->getLine()
-        );
+        parent::__construct($throwable::class . ": {$throwable->getMessage()}", (int) $throwable->getCode(), $throwable);
+        $this->file = $throwable->getFile();
+        $this->line = $throwable->getLine();
     }
 }

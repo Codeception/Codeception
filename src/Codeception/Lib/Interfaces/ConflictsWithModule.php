@@ -1,11 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Codeception\Lib\Interfaces;
 
 interface ConflictsWithModule
 {
-    /**
-     * Returns class name or interface of module which can conflict with current.
-     */
+    /** Class or interface name of the module that can't be enabled alongside this one. */
     public function _conflicts(): string;
 }
