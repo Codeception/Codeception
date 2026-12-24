@@ -1,0 +1,5 @@
+#!/usr/bin/env php
+<?php
+
+// the suites expect the executable in the root of the project
+require __DIR__ . "/vendor/bin/codecept";

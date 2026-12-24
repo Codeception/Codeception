@@ -1,0 +1,3 @@
+actor: CacheTester
+modules:
+    enabled: [Asserts, Memcache, Apc]

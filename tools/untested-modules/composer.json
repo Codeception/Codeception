@@ -1,0 +1,11 @@
+{
+    "name": "codeception/codeception-untested-modules",
+    "description": "Tests for modules of the ecosystem that have none of their own",
+    "type": "project",
+    "require": {
+        "codeception/module-asserts": "^3.0",
+        "codeception/module-doctrine": "^3.0",
+        "doctrine/orm": "^3.5",
+        "symfony/cache": "^7.4 || ^8.0"
+    }
+}

@@ -1,0 +1,14 @@
+namespace: Tests
+support_namespace: Support
+paths:
+    tests: tests
+    output: tests/_output
+    data: tests/data
+    support: tests/Support
+    envs: tests/envs
+settings:
+    colors: true
+    memory_limit: 1024M
+coverage:
+    enabled: true
+    include: [src/*, tests/*]
