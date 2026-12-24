@@ -69,7 +69,18 @@ final class MaybeTest extends UnitTestCase
         $context = new \ArrayObject();
         ActionSequence::build()->append('a')->append('b')->run($context);
         self::assertSame(['a', 'b'], $context->getArrayCopy());
-        $this->expectExceptionMessage("at seek 9");
+        $this->expectExceptionMessage('at seek 9');
         ActionSequence::build()->seek(9)->run(new \ArrayIterator([]));
+    }
+
+    public function testSequencesMayBeExtended(): void
+    {
+        $sequence = new class ('OK') extends ActionSequence {
+            public function __construct(string $button)
+            {
+                $this->click($button);
+            }
+        };
+        self::assertSame(["click: 'OK'", ''], [(string) $sequence, (string) $sequence::build()]);
     }
 }

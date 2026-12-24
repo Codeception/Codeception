@@ -161,7 +161,7 @@ class Recorder extends Extension
         if ($this->config['delete_orphaned']) {
             $orphaned = array_filter(
                 Files::matching($this->getLogDir(), 'record_*'),
-                fn(string $path) => is_dir($path) && preg_match('~^record_([\da-f]{13})_~', basename($path), $match) && !in_array($match[1], self::$seeds, true),
+                static fn(string $path) => is_dir($path) && preg_match('~^record_([\da-f]{13})_~', basename($path), $match) && !in_array($match[1], self::$seeds, true),
             );
             array_map(FileSystem::deleteDir(...), $orphaned);
         }
@@ -183,7 +183,7 @@ class Recorder extends Extension
     public function afterStep(StepEvent $event): void
     {
         $step = $event->getStep();
-        if ($step instanceof Comment || $step instanceof Meta || !$step->hasFailed() && ($this->isIgnored($step) || $this->isIgnored($step->getMetaStep()))) {
+        if ($step instanceof Comment || $step instanceof Meta || (!$step->hasFailed() && ($this->isIgnored($step) || $this->isIgnored($step->getMetaStep())))) {
             return;
         }
         $this->record($step->getSentence(), $step->hasFailed(), $event);
@@ -200,7 +200,7 @@ class Recorder extends Extension
             return;
         }
         $path = $this->getLogDir() . $this->directory;
-        is_dir($path) || mkdir($path, 0777, true);
+        is_dir($path) || mkdir($path, 0o777, true);
         $file = sprintf('%03d.png', count($this->slides));
         try {
             $this->camera->_saveScreenshot("$path/$file");
@@ -235,7 +235,7 @@ class Recorder extends Extension
             return;
         }
         $path = $this->getLogDir() . $directory;
-        if ($this->color === null || $this->config['delete_successful'] && !$this->hasFailed) {
+        if ($this->color === null || ($this->config['delete_successful'] && !$this->hasFailed)) {
             FileSystem::deleteDir($path);
             return;
         }
@@ -261,10 +261,10 @@ class Recorder extends Extension
         if ($recordings = self::$recordings[$this->getLogDir()] ?? []) {
             $list = '';
             foreach ($recordings as $suite => $files) {
-                $list .= "<h2>" . htmlspecialchars($suite) . "</h2>\n";
+                $list .= '<h2>' . htmlspecialchars($suite) . "</h2>\n";
                 foreach ($files as $file => $tests) {
                     $links = array_map(fn(array $test) => "<li><a style=\"color:{$this->color($test[1])}\" href=\"$test[2]/index.html\">$test[0]</a></li>\n", $tests);
-                    $list .= "<h3>" . htmlspecialchars($file) . "</h3>\n<ul>\n" . implode('', $links) . "</ul>\n";
+                    $list .= '<h3>' . htmlspecialchars($file) . "</h3>\n<ul>\n" . implode('', $links) . "</ul>\n";
                 }
             }
             $file = $this->getLogDir() . 'records.html';
@@ -277,7 +277,7 @@ class Recorder extends Extension
 
     private static function getTestName(TestEvent $event): string
     {
-        $safe = static fn(string $name) => preg_replace('~[^\w-]~', '_', $name);
+        $safe = static fn(string $name) => preg_replace('~[^\w-]~', '_', $name) ?? $name;
         $metadata = $event->getTest()->getMetadata();
         $name = basename($metadata->getFilename()) . '_' . $safe($metadata->getName());
         $index = (string) $metadata->getIndex();

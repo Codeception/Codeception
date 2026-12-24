@@ -26,7 +26,7 @@ class ConditionalAssertion extends Assertion implements GeneratedStep
 
     private static function conditional(string $action): string
     {
-        return preg_replace(['~^see(?![a-z])~', '~^dontSee(?![a-z])~'], ['canSee', 'cantSee'], $action);
+        return preg_replace(['~^see(?![a-z])~', '~^dontSee(?![a-z])~'], ['canSee', 'cantSee'], $action) ?? $action;
     }
 
     public static function getTemplate(Template $template): ?Template

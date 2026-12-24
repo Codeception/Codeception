@@ -47,6 +47,6 @@ class Template
         return preg_replace_callback("~$start\s*([\w.]+)\s*$end~", function (array $match): string {
             $value = $this->find($match[1], $match[0]);
             return $value === null || is_scalar($value) || $value instanceof \Stringable ? (string) $value : $match[0];
-        }, $this->template);
+        }, $this->template) ?? $this->template;
     }
 }

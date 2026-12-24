@@ -7,6 +7,8 @@ namespace Codeception\Command;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Internal\ActorGenerator;
 use Codeception\Internal\Generator;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * Generates Cest (scenario-driven object-oriented test) file:
@@ -21,13 +23,14 @@ class GenerateCest extends Generator
 {
     protected const array ARGUMENTS = ['suite' => self::REQUIRED, 'class' => self::REQUIRED];
 
-    protected function generate(string $suite, string $class): void
+    protected function generate(InputInterface $input, OutputInterface $output): void
     {
+        $suite = $input->getArgument('suite');
         $config = $this->getSuiteConfig($suite);
         $actor = ActorGenerator::actorClass($config) ?? throw new ConfigurationException("Suite $suite has no actor, which tests of this format need");
-        [$file, $namespace, $class] = $this->target($config['path'], self::testNamespace($config), $class, 'Cest');
+        [$file, $namespace, $class] = $this->target($config['path'], self::testNamespace($config), $input->getArgument('class'), 'Cest');
         $parameter = $this->getShortClassName($actor) . ' $I';
-        $this->write($file, <<<PHP
+        $this->write($output, $file, <<<PHP
             <?php
 
             declare(strict_types=1);

@@ -58,7 +58,7 @@ final class RunCest
     public function runsSuitesWithoutEnvironmentsAnyway(CliTester $I): void
     {
         $I->amInAnEmptyProject();
-        $I->writeProjectFile('codeception.yml', "suites: {Plain: {path: .}, Browsers: {path: ., env: {chrome: ~, firefox: ~}}}");
+        $I->writeProjectFile('codeception.yml', 'suites: {Plain: {path: .}, Browsers: {path: ., env: {chrome: ~, firefox: ~}}}');
         $I->writeProjectFile('tests/ATest.php', '<?php class ATest extends PHPUnit\Framework\TestCase { function testA() { $this->assertTrue(true); } }');
         $I->runCodecept('run', '--env', 'chrome', '--env', 'chrome', '--env', 'unknown');
         $I->seeSuccess();

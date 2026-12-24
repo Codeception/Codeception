@@ -179,7 +179,7 @@ final class HooksCest
             protected function _after() { echo "protected"; } protected function _failed() { echo "protected"; } }');
         $I->runCodecept('run');
         $I->seeInOutput('bac-test-bac');
-        $I->seeInOutput("b-fail-E");
+        $I->seeInOutput('b-fail-E');
         $I->dontSeeInOutput('protected');
     }
 

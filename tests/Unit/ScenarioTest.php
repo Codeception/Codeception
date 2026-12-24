@@ -88,7 +88,7 @@ final class ScenarioTest extends UnitTestCase
         $modules = self::container();
         $modules->create('\\' . LoggingModule::class);
         $scenario = $this->scenario($modules);
-        $scenario->getMetadata()->getService('dispatcher')->addSubscriber(new ModuleHooks($modules));
+        $scenario->getMetadata()->getDispatcher()->addSubscriber(new ModuleHooks($modules));
         self::assertNull($scenario->runStep(new ConditionalAssertion('seeNothing')));
         self::assertCount(1, $scenario->getMetadata()->getSoftFailures());
         self::assertTrue($scenario->getSteps()[0]->hasFailed());

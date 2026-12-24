@@ -109,7 +109,7 @@ final class ConfigurationCest
         $I->dontSeeInOutput('[vip failed]');
     }
 
-    #[Examples('settings: {report_useless_tests: true}', "report_useless_tests => true")]
+    #[Examples('settings: {report_useless_tests: true}', 'report_useless_tests => true')]
     #[Examples('modules: config: Db: {user: root, pass: x}', "      user => root\n      pass => x")]
     #[Examples('modules: config: Db: dsn: "mysql: a"', 'dsn => mysql: a')]
     #[Examples('extensions: config: Some: [{a: 1}, {b: 2}]', "        a => 1\n")]

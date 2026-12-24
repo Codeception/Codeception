@@ -13,7 +13,7 @@ trait FileSystemTrait
     protected function createDirectoryFor(string $basePath, string $className = ''): string
     {
         $path = implode(DIRECTORY_SEPARATOR, [rtrim($basePath, '/\\'), ...$this->getNamespaces($className)]);
-        is_dir($path) || @mkdir($path, 0777, true);
+        is_dir($path) || @mkdir($path, 0o777, true);
         return $path . DIRECTORY_SEPARATOR;
     }
 
@@ -24,8 +24,7 @@ trait FileSystemTrait
 
     protected function removeSuffix(string $classname, string $suffix): string
     {
-        $classname = preg_replace('~\.php$~', '', $classname);
-        return $suffix !== '' && str_ends_with($classname, $suffix) ? substr($classname, 0, -strlen($suffix)) : $classname;
+        return preg_replace('~(?:' . preg_quote($suffix, '~') . ')?(?:\.php)?$~', '', $classname) ?? $classname;
     }
 
     protected function createFile(string $filename, string $contents, bool $force = false, int $flags = 0): bool

@@ -34,7 +34,7 @@ final class DiTest extends UnitTestCase
     {
         $di = new Di($parent = new Di());
         $parent->set($engine = new Engine());
-        $di->set($replacement = new class () extends Unused {
+        $di->set($replacement = new class extends Unused {
         }, Unused::class);
         self::assertSame([$engine, $replacement], [$di->instantiate(Car::class)->engine, $di->get(Unused::class)]);
         self::assertNull($parent->get(Car::class));

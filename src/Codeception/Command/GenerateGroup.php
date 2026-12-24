@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Codeception\Command;
 
 use Codeception\Internal\Generator;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * Creates empty GroupObject - extension which handles all group events.
@@ -15,11 +17,12 @@ class GenerateGroup extends Generator
 {
     protected const array ARGUMENTS = ['group' => self::REQUIRED];
 
-    protected function generate(string $name): void
+    protected function generate(InputInterface $input, OutputInterface $output): void
     {
+        $name = $input->getArgument('group');
         [$file, $namespace, $class] = $this->supportTarget('Group', ucfirst($name));
         $group = mb_strtolower($this->getShortClassName($name));
-        $this->write($file, <<<PHP
+        $this->write($output, $file, <<<PHP
             <?php
 
             declare(strict_types=1);

@@ -50,6 +50,7 @@ final class TestOrder
      */
     private static function connected(array $tests): array
     {
+        $tests = array_values($tests);
         $dependencies = array_map(self::dependenciesOf(...), $tests);
         $needed = array_flip(array_merge(...$dependencies));
         $leader = array_keys($tests);

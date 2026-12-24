@@ -17,6 +17,7 @@ use Codeception\Test\TestCaseWrapper;
 use Codeception\TestInterface;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Runner\DeprecationCollector\Collector;
 use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
@@ -46,15 +47,17 @@ final readonly class TestRunner
             $isStarted = true;
             $this->fire(Events::TEST_BEFORE, new TestEvent($test));
             self::failIfBlocked($test);
+            $test instanceof Test || throw new InvalidTestException($test::class . " can't be executed, as it doesn't extend " . Test::class);
             Assert::resetCount();
-            DeprecationCollector::collector()->testPrepared();
+            $collector = DeprecationCollector::collector();
+            $collector instanceof Collector && $collector->testPrepared();
             $start = hrtime(true);
             try {
                 $coverage?->start($test);
                 $test->test();
             } finally {
                 $time = (hrtime(true) - $start) / 1e9;
-                $assertions = $test instanceof Test ? $test->getNumAssertions() : Assert::getCount();
+                $assertions = $test->getNumAssertions();
             }
         } catch (\Throwable $thrown) {
             // PHPUnit counts a call of `fail()`, which doesn't assert anything
@@ -63,7 +66,7 @@ final readonly class TestRunner
             }
         }
         $fails = array_values(array_filter([...$test->getMetadata()->getSoftFailures(), $thrown]));
-        if ($problem = $coverage?->stop($test, !$fails, $time)) {
+        if ($problem = $coverage?->stop(!$fails, $time)) {
             $fails[] = $problem;
         }
         $status = $this->status($test, $fails, $assertions);

@@ -19,19 +19,23 @@ class DataProvider
     public static function getDataForMethod(\ReflectionMethod $method, ?\ReflectionClass $class = null, ?Actor $I = null): ?array
     {
         $class ??= $method->getDeclaringClass();
-        $params = Attributes::ofMethod($method->class, $method->name);
+        $params = Attributes::ofMethod($method->getDeclaringClass(), $method->name);
         $data = isset($params['example'])
             ? array_map(static fn(mixed $example) => is_string($example) ? Annotation::arrayValue($example) : $example, $params['example'])
             : null;
         foreach ($params['dataprovider'] ?? [] as $annotation) {
-            $isClosure = $annotation instanceof \Closure;
-            $title = 'DataProvider' . ($isClosure ? 'Closure' : " '$annotation'") . " for {$class->name}::{$method->name}";
-            [$providerClass, $name] = $isClosure ? [null, null] : self::parseDataProviderAnnotation($annotation, $class->name, $method->name);
-            $provider = !$isClosure && class_exists($providerClass) ? new \ReflectionClass($providerClass) : null;
-            $isClosure || $provider?->hasMethod($name) || throw new InvalidTestException("$title is invalid or not callable");
+            $title = 'DataProvider' . ($annotation instanceof \Closure ? 'Closure' : " '$annotation'") . " for {$class->name}::{$method->name}";
+            if ($annotation instanceof \Closure) {
+                $provider = $annotation;
+            } else {
+                [$providerClass, $name] = self::parseDataProviderAnnotation($annotation, $class->name, $method->name);
+                $reflection = class_exists($providerClass) ? new \ReflectionClass($providerClass) : null;
+                $reflection?->hasMethod($name) || throw new InvalidTestException("$title is invalid or not callable");
+                $provider = static fn() => self::call($reflection, $reflection->getMethod($name), $I);
+            }
             $data ??= [];
             try {
-                $sets = $isClosure ? $annotation() : self::call($provider->getMethod($name), $providerClass, $I);
+                $sets = $provider();
                 is_iterable($sets) || throw new InvalidTestException("$title must return iterable data, got " . get_debug_type($sets));
                 foreach ($sets as $key => $value) {
                     is_string($key) && !array_key_exists($key, $data) ? $data[$key] = $value : $data[] = $value;
@@ -46,14 +50,13 @@ class DataProvider
         return $data;
     }
 
-    private static function call(\ReflectionMethod $provider, string $class, ?Actor $I): mixed
+    private static function call(\ReflectionClass $class, \ReflectionMethod $provider, ?Actor $I): mixed
     {
-        $reflection = new \ReflectionClass($class);
         $object = match (true) {
             $provider->isStatic() => null,
-            $reflection->isSubclassOf(\PHPUnit\Framework\TestCase::class) => $reflection->newInstance($provider->name),
-            (bool) $reflection->getConstructor()?->getNumberOfRequiredParameters() => $reflection->newInstanceWithoutConstructor(),
-            default => $reflection->newInstance(),
+            $class->isSubclassOf(\PHPUnit\Framework\TestCase::class) => $class->newInstance($provider->name),
+            (bool) $class->getConstructor()?->getNumberOfRequiredParameters() => $class->newInstanceWithoutConstructor(),
+            default => $class->newInstance(),
         };
         $di = new Di();
         $defaults = [];

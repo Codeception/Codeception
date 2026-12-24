@@ -22,7 +22,7 @@ abstract class UnitTestCase extends TestCase
     protected function write(string $name, string $content = ''): string
     {
         $file = "{$this->directory()}/$name";
-        is_dir(dirname($file)) || mkdir(dirname($file), 0777, true);
+        is_dir(dirname($file)) || mkdir(dirname($file), 0o777, true);
         file_put_contents($file, $content);
         return $file;
     }

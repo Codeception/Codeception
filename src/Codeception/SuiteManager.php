@@ -14,8 +14,8 @@ use Codeception\Internal\ModuleHooks;
 use Codeception\Internal\Options;
 use Codeception\Internal\Outcome;
 use Codeception\Internal\RemoteCoverage;
-use Codeception\Internal\TestOrder;
 use Codeception\Internal\Terminated;
+use Codeception\Internal\TestOrder;
 use Codeception\Internal\TestRunner;
 use Codeception\Lib\Di;
 use Codeception\Lib\GroupManager;
@@ -117,7 +117,7 @@ class SuiteManager
         mt_srand($this->options->seed);
         $loader->loadTests($path);
         mt_srand();
-        $groups = new GroupManager($this->settings['groups'] + Configuration::config()['groups']);
+        $groups = new GroupManager(array_replace(Configuration::config()['groups'], $this->settings['groups']));
         $environment = $this->settings['current_environment'];
         $current = [
             'actor' => $this->actor,
@@ -167,7 +167,7 @@ class SuiteManager
     private function matchesEnvironment(TestInterface $test, ?string $current): bool
     {
         $required = array_map(
-            static fn(string $environments) => implode(',', array_filter(array_map(trim(...), explode(',', $environments)), strlen(...))),
+            static fn(string $environments) => implode(',', array_filter(array_map(trim(...), explode(',', $environments)), static fn(string $environment) => $environment !== '')),
             $test->getMetadata()->getEnv(),
         );
         if (in_array('', $required, true)) {
@@ -178,7 +178,7 @@ class SuiteManager
                 Notification::warning("Environment $unknown was not configured but used in test", Test\Descriptor::getTestFullName($test));
             }
         }
-        return !$required || $current !== null && array_any($required, static fn(string $environments) => !array_diff(explode(',', $environments), explode(',', $current)));
+        return !$required || ($current !== null && array_any($required, static fn(string $environments) => !array_diff(explode(',', $environments), explode(',', $current))));
     }
 
     /** @param (callable(Outcome): void)|null $report */

@@ -73,7 +73,8 @@ class GenerateScenarios extends Command
 
     private static function nameOf(TestInterface $test): string
     {
-        $name = preg_replace(['~(?:Cept|Cest)(?=:|$)~', '~(?<=[a-z\d])(?=[A-Z])~'], ['', '_'], preg_replace('~^.*\\\\(?=\w+(?:$|:))~', '', Descriptor::getTestSignature($test)));
-        return trim(preg_replace('~[^\w.-]+~u', '.', $name), '.');
+        $signature = Descriptor::getTestSignature($test);
+        $name = preg_replace(['~^.*\\\\(?=\w+(?:$|:))~', '~(?:Cept|Cest)(?=:|$)~', '~(?<=[a-z\d])(?=[A-Z])~'], ['', '', '_'], $signature) ?? $signature;
+        return trim(preg_replace('~[^\w.-]+~u', '.', $name) ?? $name, '.');
     }
 }

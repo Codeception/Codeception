@@ -59,13 +59,13 @@ final readonly class Filter
         $signature = Descriptor::getTestSignature($test);
         // titles of scenarios contain their example
         $full = $signature . ($index === null || $test instanceof Gherkin ? '' : ' with data set ' . (is_int($index) ? "#$index" : "\"$index\""));
-        if (preg_match($this->isMethod ? preg_replace('~(?<![\[\\\\])\^~', ':', $this->pattern) : $this->pattern, $full)) {
+        if (preg_match($this->isMethod ? preg_replace('~(?<![\[\\\\])\^~', ':', $this->pattern) ?? $this->pattern : $this->pattern, $full)) {
             return true;
         }
         if (preg_match('~\(\?<?!|\[\^~', $this->pattern)) { // a pattern that excludes something would match the name without the data set
             return false;
         }
         // names of classes contain backslashes, which mean something else in a pattern
-        return preg_match($this->pattern, $signature) || str_contains($this->method, '\\') && stripos($signature, $this->method) !== false;
+        return preg_match($this->pattern, $signature) || (str_contains($this->method, '\\') && stripos($signature, $this->method) !== false);
     }
 }

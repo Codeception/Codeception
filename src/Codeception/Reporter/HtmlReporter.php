@@ -73,7 +73,7 @@ class HtmlReporter implements EventSubscriberInterface
 
         HTML;
 
-    private readonly int $start;
+    private readonly int|float $start;
 
     /** @var string[] */
     private array $rows = [];
@@ -163,7 +163,7 @@ class HtmlReporter implements EventSubscriberInterface
             $details .= match ($type) {
                 'html' => "<div>See <a href='$file' target='_blank'>HTML snapshot</a> of a failed page</div>\n",
                 'png' => "<div><img src=\"$file\" alt=\"Failed page\" width=\"100%\"></div>\n",
-                default => "<div><a href=\"$file\">" . htmlspecialchars($type) . "</a></div>\n",
+                default => "<div><a href=\"$file\">" . htmlspecialchars((string) $type) . "</a></div>\n",
             };
         }
         [$class, $name] = explode(': ', Descriptor::getTestAsString($test), 2) + [1 => ''];

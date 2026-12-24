@@ -14,7 +14,7 @@ trait PhpSuperGlobalsConverter
                 continue;
             }
             $name = strtr((string) $name, ' .', '__');
-            if (isset($info['tmp_name']) || isset($info['error']) && !is_array($info['error'])) {
+            if (isset($info['tmp_name']) || (isset($info['error']) && !is_array($info['error']))) {
                 $files[$name] = $info;
                 continue;
             }

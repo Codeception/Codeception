@@ -97,7 +97,7 @@ final class ReportsCest
             $I->assertStringContainsString($text, $failure);
         }
         $I->assertCount(2, $case('failsTwice')->failure);
-        $I->assertStringContainsString("RuntimeException: Out of ? <paper>", (string) $case('breaks')->error);
+        $I->assertStringContainsString('RuntimeException: Out of ? <paper>', (string) $case('breaks')->error);
         $I->assertSame('RuntimeException', (string) $case('breaks')->error['type']);
         $I->assertCount(1, $case('skipped')->skipped);
         $I->assertSame('Useless Test', (string) $case('useless')->error);

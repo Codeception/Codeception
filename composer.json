@@ -36,6 +36,7 @@
         "codeception/c3": "^2.9",
         "codeception/module-asserts": "^3.3",
         "codeception/module-phpbrowser": "^4.1",
+        "doctrine/orm": "^3.3",
         "monolog/monolog": "^3.14",
         "symfony/dotenv": "^5.4.39 || ^6.4.7 || ^7.4 || ^8.0"
     },
@@ -83,7 +84,10 @@
             "phpunit --no-configuration --bootstrap vendor/autoload.php tests/Unit",
             "@php codecept run Cli"
         ],
-        "cs": "phpcs",
+        "cs": [
+            "phpcs",
+            "php-cs-fixer check"
+        ],
         "stan": "phpstan analyse"
     },
     "scripts-descriptions": {

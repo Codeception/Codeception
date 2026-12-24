@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Codeception\Command;
 
+use Codeception\Application;
 use Codeception\Internal\Command;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Input\InputInterface;
@@ -28,6 +29,6 @@ class CompletionFallback extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        return $this->getApplication()->find('completion')->run(new ArrayInput(['shell' => $input->getOption('shell-type')]), $output);
+        return new Application()->find('completion')->run(new ArrayInput(['shell' => $input->getOption('shell-type')]), $output);
     }
 }

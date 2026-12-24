@@ -25,6 +25,12 @@ final class Files
         return codecept_is_path_absolute($pattern) ? self::matching('', $pattern) : self::matching(codecept_root_dir(), $pattern);
     }
 
+    public static function read(string $file): string
+    {
+        $content = @file_get_contents($file);
+        return $content === false ? throw new ConfigurationException("File $file isn't readable, please check its permissions") : $content;
+    }
+
     public static function normalize(string $path): string
     {
         $segments = [];

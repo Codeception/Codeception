@@ -65,7 +65,7 @@ class RunBefore extends Extension
     private function createLog()
     {
         $file = $this->getLogDir() . uniqid('before') . '.log';
-        $log = fopen($file, 'w+');
+        $log = @fopen($file, 'w+') ?: throw new ExtensionException($this, "Can't create $file");
         @unlink($file);
         return $log;
     }

@@ -16,9 +16,9 @@ class SuiteEvent extends \Symfony\Contracts\EventDispatcher\Event
     ) {
     }
 
-    public function getSuite(): ?Suite
+    public function getSuite(): Suite
     {
-        return $this->suite;
+        return $this->suite ?? throw new \LogicException('This event is not about a suite');
     }
 
     public function getSettings(): array

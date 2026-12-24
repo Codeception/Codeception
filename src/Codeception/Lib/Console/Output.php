@@ -32,7 +32,7 @@ class Output extends ConsoleOutput
         ];
     }
 
-    /** @param array{verbosity?: int, colors?: ?bool} $options */
+    /** @param array{verbosity?: int, colors?: ?bool, ansi?: bool} $options */
     public function __construct(array $options = [])
     {
         parent::__construct($options['verbosity'] ?? self::VERBOSITY_NORMAL, $options['colors'] ?? null, new OutputFormatter(false, self::styles()));

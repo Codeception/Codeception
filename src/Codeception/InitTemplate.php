@@ -8,6 +8,7 @@ use Codeception\Command\Shared\FileSystemTrait;
 use Codeception\Command\Shared\StyleTrait;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Internal\ActorGenerator;
+use Codeception\Internal\Files;
 use Codeception\Lib\ModuleContainer;
 use Symfony\Component\Console\Helper\QuestionHelper;
 use Symfony\Component\Console\Input\InputInterface;
@@ -227,14 +228,14 @@ abstract class InitTemplate
             $this->say($hint);
             return null;
         }
-        $composer = json_decode(file_get_contents('composer.json'), true);
+        $composer = json_decode(Files::read('composer.json'), true);
         $this->updateComposerClassMap($composer['config']['vendor-dir'] ?? 'vendor');
         return count($packages);
     }
 
     private function updateComposerClassMap(string $vendorDir = 'vendor'): void
     {
-        $loader = \Composer\Autoload\ClassLoader::getRegisteredLoaders()[realpath($vendorDir)] ?? null;
+        $loader = \Composer\Autoload\ClassLoader::getRegisteredLoaders()[realpath($vendorDir) ?: $vendorDir] ?? null;
         if ($loader) {
             $loader->addClassMap(require "$vendorDir/composer/autoload_classmap.php");
             foreach (require "$vendorDir/composer/autoload_psr4.php" as $prefix => $directories) {

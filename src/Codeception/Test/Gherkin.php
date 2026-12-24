@@ -55,7 +55,7 @@ class Gherkin extends ScenarioTest
     public function test(): void
     {
         $this->createActor();
-        $di = $this->getMetadata()->getService('di');
+        $di = $this->getMetadata()->getDi();
         array_map($this->getScenario()->runStep(...), $this->describeFeature());
         foreach ($this->stepNodes() as $step) {
             $this->getScenario()->runStep(self::describe($step));
@@ -90,7 +90,11 @@ class Gherkin extends ScenarioTest
 
     private static function argumentsAsText(StepNode $step): string
     {
-        return implode('', array_map(static fn(ArgumentInterface $argument) => "\n   " . str_replace("\n", "\n   ", $argument instanceof PyStringNode ? "\"\"\"\n$argument\n\"\"\"" : (string) $argument), $step->getArguments()));
+        return implode('', array_map(static fn(ArgumentInterface $argument) => "\n   " . str_replace("\n", "\n   ", match (true) {
+            $argument instanceof PyStringNode => "\"\"\"\n$argument\n\"\"\"",
+            $argument instanceof \Stringable => (string) $argument,
+            default => $argument->getNodeType(),
+        }), $step->getArguments()));
     }
 
     /** @return StepNode[] */
@@ -123,7 +127,7 @@ class Gherkin extends ScenarioTest
             if (preg_match($regex, $text, $arguments)) {
                 $arguments = array_slice(array_filter($arguments, is_int(...), ARRAY_FILTER_USE_KEY), 1);
                 $strings && array_splice($arguments, -count($strings), count($strings), $strings);
-                $matches[$regex] = [$class, $method, array_values($arguments)];
+                $matches[$regex] = [$class, $method, $arguments];
             }
         }
         return $this->matches[$id] = $matches;
@@ -137,11 +141,6 @@ class Gherkin extends ScenarioTest
     public function getScenarioTitle(): string
     {
         return $this->getMetadata()->getName();
-    }
-
-    public function getSourceCode(): string
-    {
-        return file_get_contents($this->getFileName());
     }
 
     public function getSignature(): string

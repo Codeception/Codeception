@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Codeception\Test;
 
+use Codeception\Internal\Files;
 use Codeception\Lib\Parser;
 use Codeception\Scenario;
 use Codeception\Test\Interfaces\ScenarioDriven;
@@ -20,7 +21,7 @@ abstract class ScenarioTest extends Test implements ScenarioDriven
     public function createActor(?string $class = null): ?object
     {
         $class ??= $this->getMetadata()->getCurrent('actor');
-        $di = $this->getMetadata()->getService('di');
+        $di = $this->getMetadata()->getDi();
         $di->set($this->getScenario());
         return $class ? $di->instantiate($class) : null;
     }
@@ -48,5 +49,8 @@ abstract class ScenarioTest extends Test implements ScenarioDriven
         new Parser($scenario, clone $this->getMetadata())->parseSteps($this->getSourceCode());
     }
 
-    abstract public function getSourceCode(): string;
+    public function getSourceCode(): string
+    {
+        return Files::read($this->getFileName());
+    }
 }

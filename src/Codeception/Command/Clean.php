@@ -31,7 +31,7 @@ class Clean extends Command
             array_push($directories, Configuration::outputDir(), Configuration::supportDir() . '_generated');
         }
         foreach (array_filter($directories, is_dir(...)) as $directory) {
-            $output->writeln("<info>Cleaning up " . OutputFormatter::escape($directory) . "</info>");
+            $output->writeln('<info>Cleaning up ' . OutputFormatter::escape($directory) . '</info>');
             FileSystem::doEmptyDir($directory);
         }
         $output->writeln('Done');

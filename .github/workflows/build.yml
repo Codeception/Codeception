@@ -31,7 +31,7 @@ jobs:
         with:
           php-version: '8.4'
           ini-values: ${{ env.PHP_INI_VALUES }}
-          tools: composer:v2, phpcs, phpstan
+          tools: composer:v2, phpcs, php-cs-fixer, phpstan
 
       - name: Validate composer.json
         run: composer validate --strict
@@ -40,7 +40,7 @@ jobs:
         run: composer install --no-interaction --no-progress --ansi
 
       - name: Check code style
-        run: phpcs
+        run: phpcs && php-cs-fixer check --diff
 
       - name: Analyse
         run: phpstan analyse -a vendor/autoload.php

@@ -21,6 +21,7 @@ final class ReflectionHelperTest extends UnitTestCase
         self::assertSame('new!', ReflectionHelper::invokePrivateMethod($object, 'shout', ['!'], Guarded::class));
 
         self::assertSame('old!', ReflectionHelper::invokePrivateMethod(new Guarded(), 'shout', ['!']));
+        self::assertSame(1, ReflectionHelper::readPrivateProperty((object) ['dynamic' => 1], 'dynamic'));
     }
 
     #[TestWith(['missing', null])]
@@ -35,6 +36,12 @@ final class ReflectionHelperTest extends UnitTestCase
     {
         $this->expectException(\ReflectionException::class);
         ReflectionHelper::invokePrivateMethod(new Guarded(), 'shout', ['!'], '');
+    }
+
+    public function testMethodsNeedAnObjectOrAClass(): void
+    {
+        $this->expectExceptionMessage("shout() can't be called without an object or a class");
+        ReflectionHelper::invokePrivateMethod(null, 'shout');
     }
 
     public function testNamesClasses(): void
@@ -65,7 +72,12 @@ final class ReflectionHelperTest extends UnitTestCase
         yield 'text that looks like code' => [static fn(string $a = 'it\'s $x {$y} http://a/b ü') => 1, null, '\'it\\\'s $x {$y} http://a/b ü\''];
         yield 'constant of the class' => [new Child()->withOwnConstant(...), null, '\\' . Guarded::class . '::LEVEL'];
         yield 'constant of another class' => [static fn(string $a = Codecept::VERSION) => 1, null, '\\' . Codecept::class . '::VERSION'];
+        yield 'inherited constant' => [new Child()->withInheritedConstant(...), null, '\\' . Guarded::class . '::LEVEL'];
+        yield 'private constant' => [new Child()->withPrivateConstant(...), null, "'hidden'"];
+        yield 'name of the class that uses a trait' => [new Child()->withClassName(...), null, var_export(Child::class, true)];
         yield 'global constant' => [static fn(int $a = PHP_INT_MAX) => 1, null, '\PHP_INT_MAX'];
+        yield 'global constant that is missing' => [static fn(int $a = \MISSING) => 1, null, '\MISSING'];
+        yield 'constant that is missing' => [static fn(int $a = MISSING) => 1, null, '\MISSING'];
         yield 'enumeration' => [static fn(Level $a = Level::High) => 1, Level::class, '\\' . Level::class . '::High'];
     }
 
@@ -99,6 +111,13 @@ enum Level
     case High;
 }
 
+trait Named
+{
+    public function withClassName(string $class = __CLASS__): void
+    {
+    }
+}
+
 class Guarded
 {
     public const int LEVEL = 3;
@@ -117,6 +136,18 @@ class Guarded
 
 class Child extends Guarded
 {
+    use Named;
+
+    private const string SECRET = 'hidden';
+
+    public function withInheritedConstant(int $level = parent::LEVEL): void
+    {
+    }
+
+    public function withPrivateConstant(string $secret = self::SECRET): void
+    {
+    }
+
     public function compare(self $other): void
     {
     }

@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Codeception\Test;
 
 use Codeception\Exception\InjectionException;
+use Codeception\Lib\Di;
+use Codeception\Lib\ModuleContainer;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 class Metadata
 {
@@ -136,9 +139,34 @@ class Metadata
         $this->current = $current + $this->current;
     }
 
-    public function getService(string $name, bool $required = true): ?object
+    public function hasService(string $name): bool
     {
-        return $this->services[$name] ?? ($required ? throw new InjectionException("Service $name is not defined and can't be accessed from a test") : null);
+        return isset($this->services[$name]);
+    }
+
+    public function getService(string $name): object
+    {
+        return $this->service($name);
+    }
+
+    public function getDi(): Di
+    {
+        return $this->service('di');
+    }
+
+    public function getDispatcher(): EventDispatcherInterface
+    {
+        return $this->service('dispatcher');
+    }
+
+    public function getModuleContainer(): ModuleContainer
+    {
+        return $this->service('modules');
+    }
+
+    private function service(string $name): mixed
+    {
+        return $this->services[$name] ?? throw new InjectionException("Service $name is not defined and can't be accessed from a test");
     }
 
     public function setServices(array $services): void

@@ -71,7 +71,7 @@ class RunProcess extends Extension
         foreach (array_filter($this->config, static fn(mixed $command, int|string $key) => is_int($key) && $command, ARRAY_FILTER_USE_BOTH) as $command) {
             $command = trim($command);
             $isSimple = PHP_OS_FAMILY !== 'Windows' && preg_match('~^(?!exec )[\w./-]+(?: [^&|;<>()`\n]*)?$~', $command);
-            $printed = tmpfile();
+            $printed = tmpfile() ?: throw new ExtensionException($this, "Can't create a temporary file");
             $process = proc_open($isSimple ? "exec $command" : $command, [['pipe', 'r'], $printed, $printed], $pipes, $this->getRootDir());
             $process || throw new ExtensionException($this, "Can't start: $command");
             $this->processes[] = [$command, $process, $printed];
@@ -82,7 +82,7 @@ class RunProcess extends Extension
             $status = proc_get_status($process);
             if (!$status['running'] && $status['exitcode'] !== 0) {
                 rewind($printed);
-                $lines = array_slice(explode("\n", trim(stream_get_contents($printed))), -3);
+                $lines = array_slice(explode("\n", trim(stream_get_contents($printed) ?: '')), -3);
                 $this->output->line("[RunProcess] Process terminated: $command\n  " . implode("\n  ", $lines), 'pending');
             }
         }

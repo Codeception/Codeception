@@ -58,7 +58,7 @@ final class StepTest extends UnitTestCase
         yield 'slashes and unicode' => [['http://a.b/ü', 'A\B'], '"http://a.b/ü","A\B"'];
         yield 'binary' => [["\xff"], "\"\u{fffd}\""];
         yield 'object' => [[new \ArrayObject()], '"ArrayObject"'];
-        yield 'object without a name' => [[new class () implements \Countable {
+        yield 'object without a name' => [[new class implements \Countable {
             public function count(): int
             {
                 return 0;

@@ -203,7 +203,7 @@ final class CoverageCest
 
     public function writesReportsWhereItIsTold(CliTester $I): void
     {
-        $I->amInAProject("suites: {Unit: {coverage: {enabled: true, include: [src/*]}}}");
+        $I->amInAProject('suites: {Unit: {coverage: {enabled: true, include: [src/*]}}}');
         $I->writeProjectFile('src/one.php', "<?php\nfunction one()\n{\n    return 1;\n}\n");
         $I->writeTest('ATest', 'function testA() { require_once codecept_root_dir("src/one.php"); $this->assertSame(1, one()); }');
         $I->runCodecept('run', '--coverage-xml=own.xml', '--coverage-html=site', '--coverage-cobertura', '--coverage-crap4j');

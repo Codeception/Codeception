@@ -14,4 +14,5 @@ $_SERVER['argv'] = array_values(array_diff($_SERVER['argv'], ['--no-redirect']))
 
 require_once $GLOBALS['_composer_autoload_path'] ?? __DIR__ . '/autoload.php';
 
-(new Codeception\Application())->run(); // the parentheses let earlier versions of PHP tell what is wrong
+$application = new Codeception\Application();
+$application->run();

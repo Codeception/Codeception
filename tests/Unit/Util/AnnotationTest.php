@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Unit\Util;
 
 use Codeception\Util\Annotation;
+use Codeception\Util\Shared\Namespaces;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\UnitTestCase;
 
 final class AnnotationTest extends UnitTestCase
@@ -40,6 +42,20 @@ final class AnnotationTest extends UnitTestCase
         self::assertSame('int', $method->fetch('return'));
         self::assertSame(['$a', '$b'], $method->fetchAll('param'));
         self::assertNull(Annotation::forMethod(Annotated::class, 'plain')->fetch('return'));
+    }
+
+    #[TestWith([\Countable::class])]
+    #[TestWith([Namespaces::class])]
+    #[TestWith([\RoundingMode::class])]
+    public function testReadsAnythingLikeAClass(string $class): void
+    {
+        self::assertNull(Annotation::forClass($class)->fetch('author'));
+    }
+
+    public function testRejectsUnknownClasses(): void
+    {
+        $this->expectExceptionObject(new \ReflectionException('Class "Missing" does not exist'));
+        Annotation::forClass('Missing');
     }
 
     #[DataProvider('values')]

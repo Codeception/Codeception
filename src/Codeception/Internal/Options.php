@@ -84,7 +84,7 @@ final readonly class Options
         return new self(
             target: (string) $input->getArgument('suite'),
             test: (string) $input->getArgument('test'),
-            environments: preg_replace('~\s*,\s*~', ',', $input->getOption('env')),
+            environments: array_map(static fn(string $names) => preg_replace('~\s*,\s*~', ',', $names) ?? $names, $input->getOption('env')),
             groups: $names('group'),
             skipGroups: $names('skip-group'),
             skipSuites: $names('skip'),

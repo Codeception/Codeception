@@ -12,7 +12,6 @@ use Codeception\Lib\Interfaces\Remote;
 use Codeception\Lib\Notification;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Test;
-use Codeception\TestInterface;
 use SebastianBergmann\CodeCoverage\CodeCoverage;
 use SebastianBergmann\CodeCoverage\Exception as CodeCoverageException;
 use SebastianBergmann\CodeCoverage\Report;
@@ -28,11 +27,11 @@ final class Coverage
 
     private ?CodeCoverage $current = null;
 
-    private bool $isStarted = false;
+    private ?Test $measured = null;
 
     private bool $showsUncovered;
 
-    /** @param string[] $reports */
+    /** @param array<string, string|null> $reports */
     private function __construct(public readonly array $reports, private readonly array $settings)
     {
         $this->showsUncovered = (bool) ($settings['show_uncovered'] ?? false);
@@ -41,7 +40,7 @@ final class Coverage
     /** @param array<string, string|null> $reports */
     public static function create(array $reports, Output $output): ?self
     {
-        $reports = preg_grep('~^coverage~', array_keys($reports));
+        $reports = array_filter($reports, static fn(string $type) => str_starts_with($type, 'coverage'), ARRAY_FILTER_USE_KEY);
         $settings = Configuration::config()['coverage'];
         if ($reports && !($settings['enabled'] ?? true)) {
             $output->writeln('<pending>CodeCoverage is disabled in the configuration</pending>');
@@ -73,20 +72,20 @@ final class Coverage
         PhpCodeCoverageFactory::clear();
     }
 
-    public function start(TestInterface $test): void
+    public function start(Test $test): void
     {
-        if ($this->current && $test instanceof Test) {
+        if ($this->current) {
             $test->codeCoverageStart();
-            $this->isStarted = true;
+            $this->measured = $test;
         }
     }
 
-    public function stop(TestInterface $test, bool $hasPassed, float $time): ?CodeCoverageException
+    public function stop(bool $hasPassed, float $time): ?CodeCoverageException
     {
-        if (!$this->isStarted) {
+        if (!$test = $this->measured) {
             return null;
         }
-        $this->isStarted = false;
+        $this->measured = null;
         try {
             $test->codeCoverageEnd($hasPassed ? Test::STATUS_OK : Test::STATUS_FAIL, $time);
             return null;
@@ -121,7 +120,7 @@ final class Coverage
         }
     }
 
-    public function report(string $type, string $path, Output $output): void
+    public function report(string $directory, Output $output): void
     {
         try {
             $coverage = $this->total();
@@ -132,17 +131,26 @@ final class Coverage
         $facade = class_exists(Report\Facade::class) ? Report\Facade::fromObject($coverage) : null;
         $generator = ', <a href="https://codeception.com">Codeception</a> and <a href="https://phpunit.de/">PHPUnit</a>';
         $version = \PHPUnit\Runner\Version::id();
-        match ($type) {
-            'coverage' => class_exists(Serializer::class) ? new Serializer()->serialize($path, $coverage) : new Report\PHP()->process($coverage, $path),
-            'coverage-text' => @file_put_contents($path, $this->text(false)) !== false || throw new ConfigurationException("Can't write the report to $path"),
-            'coverage-html' => $facade ? $facade->renderHtml($path, $generator, thresholds: $this->thresholds()) : new Report\Html\Facade($generator, null, $this->thresholds())->process($coverage, $path),
-            'coverage-xml' => $facade ? $facade->renderClover($path) : new Report\Clover()->process($coverage, $path),
-            'coverage-cobertura' => $facade ? $facade->renderCobertura($path) : new Report\Cobertura()->process($coverage, $path),
-            'coverage-crap4j' => $facade ? $facade->renderCrap4j($path) : new Report\Crap4j()->process($coverage, $path),
-            'coverage-phpunit' => $facade ? $facade->renderXml($path, phpUnitVersion: $version) : new Report\Xml\Facade($version)->process($coverage, $path),
-        };
-        $name = ['coverage' => 'Serialized', 'coverage-html' => 'HTML', 'coverage-xml' => 'XML', 'coverage-phpunit' => 'PHPUnit'][$type] ?? ucfirst(substr($type, strlen('coverage-')));
-        $output->line("$name report generated in " . basename($path));
+        foreach (array_filter($this->reports) as $type => $file) {
+            $path = codecept_is_path_absolute($file) ? $file : $directory . $file;
+            match ($type) {
+                'coverage-text' => @file_put_contents($path, $this->text(false)) !== false || throw new ConfigurationException("Can't write the report to $path"),
+                'coverage-html' => $facade ? $facade->renderHtml($path, $generator, null, $this->thresholds()) : self::process(Report\Html\Facade::class, $coverage, $path, $generator, null, $this->thresholds()),
+                'coverage-xml' => $facade ? $facade->renderClover($path) : self::process(Report\Clover::class, $coverage, $path),
+                'coverage-cobertura' => $facade ? $facade->renderCobertura($path) : self::process(Report\Cobertura::class, $coverage, $path),
+                'coverage-crap4j' => $facade ? $facade->renderCrap4j($path) : self::process(Report\Crap4j::class, $coverage, $path),
+                'coverage-phpunit' => $facade ? $facade->renderXml($path, true, null, null, $version) : self::process(Report\Xml\Facade::class, $coverage, $path, $version),
+                default => class_exists(Report\PHP::class) ? new Report\PHP()->process($coverage, $path) : new Serializer()->serialize($path, $coverage),
+            };
+            $name = ['coverage' => 'Serialized', 'coverage-html' => 'HTML', 'coverage-xml' => 'XML', 'coverage-phpunit' => 'PHPUnit'][$type] ?? ucfirst(substr($type, strlen('coverage-')));
+            $output->line("$name report generated in " . basename($path));
+        }
+    }
+
+    /** Before php-code-coverage 14, each report is a class of its own that takes the coverage itself. */
+    private static function process(string $report, CodeCoverage $coverage, string|bool $target, mixed ...$arguments): mixed
+    {
+        return new \ReflectionMethod($report, 'process')->invoke(new $report(...$arguments), $coverage, $target);
     }
 
     private function thresholds(): Report\Thresholds
@@ -152,9 +160,9 @@ final class Coverage
 
     private function text(bool $colors): string
     {
-        $arguments = [$this->thresholds(), $this->showsUncovered, (bool) ($this->settings['show_only_summary'] ?? false)];
+        $options = [$this->thresholds(), $this->showsUncovered, (bool) ($this->settings['show_only_summary'] ?? false)];
         return class_exists(Report\Facade::class)
-            ? Report\Facade::fromObject($this->total())->renderText(null, ...$arguments, showColors: $colors)
-            : new Report\Text(...$arguments)->process($this->total(), $colors);
+            ? Report\Facade::fromObject($this->total())->renderText(null, ...[...$options, $colors])
+            : self::process(Report\Text::class, $this->total(), $colors, ...$options);
     }
 }

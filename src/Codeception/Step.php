@@ -126,8 +126,8 @@ abstract class Step implements \Stringable
 
     protected function humanize(string $name): string
     {
-        $words = mb_strtolower(preg_replace('~(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|_~u', ' ', $name));
-        return preg_replace('~^dont\b~', "don't", $words);
+        $words = mb_strtolower(preg_replace('~(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|_~u', ' ', $name) ?? $name);
+        return preg_replace('~^dont\b~', "don't", $words) ?? $words;
     }
 
     public function getArgumentsAsString(int $maxLength = self::DEFAULT_MAX_LENGTH): string
@@ -188,7 +188,7 @@ abstract class Step implements \Stringable
 
     private static function withApostrophe(string $text): string
     {
-        return preg_replace('~^cant\b~', "can't", $text);
+        return preg_replace('~^cant\b~', "can't", $text) ?? $text;
     }
 
     private static function export(mixed $argument): string
@@ -206,7 +206,7 @@ abstract class Step implements \Stringable
             $value instanceof FormattedOutput => $value->getOutput(),
             $value instanceof \UnitEnum => $value::class . "::$value->name",
             $value instanceof \Stringable => (string) $value,
-            $value instanceof \Facebook\WebDriver\WebDriverBy && class_exists(\Codeception\Util\Locator::class) => \Codeception\Util\Locator::humanReadableString($value),
+            class_exists(\Facebook\WebDriver\WebDriverBy::class, false) && $value instanceof \Facebook\WebDriver\WebDriverBy && class_exists(\Codeception\Util\Locator::class) => \Codeception\Util\Locator::humanReadableString($value),
             $value instanceof Constraint => $value->toString(),
             $value instanceof \PHPUnit\Framework\MockObject\Stub => get_parent_class($value) ?: array_find(class_implements($value), static fn(string $name) => !str_starts_with($name, 'PHPUnit\\')) ?? 'Stub',
             default => get_debug_type($value),

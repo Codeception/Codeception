@@ -29,7 +29,7 @@ class Unit implements LoaderInterface
             if (!class_exists($class) || !($reflection = new \ReflectionClass($class))->isInstantiable()) {
                 continue;
             }
-            if (!$reflection->isSubclassOf(TestCase::class)) {
+            if (!is_subclass_of($class, TestCase::class)) {
                 if (str_ends_with($class, 'Test') && preg_grep('~^test~', get_class_methods($class))) {
                     throw new InvalidTestException("$class has to extend " . \Codeception\Test\Unit::class . ' or ' . TestCase::class);
                 }
@@ -39,7 +39,7 @@ class Unit implements LoaderInterface
                 if (!self::isTest($method)) {
                     continue;
                 }
-                $params = Attributes::ofMethod($class, $method->name);
+                $params = Attributes::ofMethod($reflection, $method->name);
                 $sets = isset($params['example']) || isset($params['dataprovider']) ? self::dataFor($method, $reflection) : null;
                 if ($sets === [] && array_any($method->getAttributes(), static fn(\ReflectionAttribute $attribute) => $attribute->getArguments()['skipWhenEmpty'] ?? false)) {
                     $params['skip'] = ['The data provider returned nothing'];
@@ -59,7 +59,7 @@ class Unit implements LoaderInterface
     private static function dataFor(\ReflectionMethod $method, \ReflectionClass $class): ?array
     {
         try {
-            PhpUnit::skipUnlessRequirementsAreMet($class->name, $method->name);
+            PhpUnit::skipUnlessRequirementsAreMet($class, $method);
         } catch (SkippedWithMessageException) {
             return null; // the test skips itself, but its data may not be available
         }

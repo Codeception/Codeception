@@ -13,6 +13,7 @@ use PHPUnit\Framework\Assert;
 use PHPUnit\Metadata\Api\CodeCoverage;
 use SebastianBergmann\CodeCoverage\Test\Target\TargetCollection;
 use SebastianBergmann\CodeCoverage\Test\TestStatus;
+use SebastianBergmann\CodeCoverage\Test\TestStatus\TestStatus as LegacyTestStatus;
 
 abstract class Test implements TestInterface, Descriptive, Reported
 {
@@ -57,20 +58,21 @@ abstract class Test implements TestInterface, Descriptive, Reported
     public function codeCoverageStart(): void
     {
         if ($this->getLinesToBeCovered() !== false) {
-            PhpCodeCoverageFactory::build()->start(Descriptor::getTestSignatureUnique($this));
+            PhpCodeCoverageFactory::build()->start(Descriptor::getTestSignatureUnique($this) ?: static::class);
         }
     }
 
     public function codeCoverageEnd(string $status, float $time): void
     {
-        if ($this->getLinesToBeCovered() !== false) {
+        $covered = $this->getLinesToBeCovered();
+        if ($covered !== false) {
             $name = $status === self::STATUS_OK ? 'success' : 'failure';
             PhpCodeCoverageFactory::build()->stop(
                 true,
                 // an enumeration since php-code-coverage 14
-                enum_exists(TestStatus::class) ? TestStatus::from($name) : \SebastianBergmann\CodeCoverage\Test\TestStatus\TestStatus::$name(),
-                TargetCollection::fromArray($this->getLinesToBeCovered()),
-                TargetCollection::fromArray($this->getLinesToBeUsed()),
+                class_exists(LegacyTestStatus::class) ? LegacyTestStatus::$name() : TestStatus::from($name),
+                TargetCollection::fromArray(array_values($covered)),
+                TargetCollection::fromArray(array_values($this->getLinesToBeUsed())),
                 $time,
             );
         }
@@ -82,13 +84,13 @@ abstract class Test implements TestInterface, Descriptive, Reported
             return false;
         }
         [$class, $method] = $this->getImplementation();
-        return $class === null ? [] : new CodeCoverage()->coversTargets($class, $method)->asArray();
+        return $class && $method ? new CodeCoverage()->coversTargets($class, $method)->asArray() : [];
     }
 
     public function getLinesToBeUsed(): array
     {
         [$class, $method] = $this->getImplementation();
-        return $class === null ? [] : new CodeCoverage()->usesTargets($class, $method)->asArray();
+        return $class && $method ? new CodeCoverage()->usesTargets($class, $method)->asArray() : [];
     }
 
     /** @return array{class-string|null, string} */
@@ -112,7 +114,7 @@ abstract class Test implements TestInterface, Descriptive, Reported
         $metadata = $this->getMetadata();
         return [
             'name' => $metadata->getName(),
-            'class' => strtok($this->getSignature(), ':'),
+            'class' => explode(':', $this->getSignature())[0],
             'file' => $this->getFileName(),
             'feature' => $metadata->getFeature() . Descriptor::exampleSuffix($metadata),
         ];

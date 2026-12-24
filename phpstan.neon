@@ -1,23 +1,40 @@
 parameters:
-    level: 1
+    level: 5
 
     paths:
+        - app.php
+        - autoload.php
         - ext
         - src
+        - tests/Support/Double
+        - tools/coverage.php
+        - tools/ecosystem.manifest.php
+        - tools/ecosystem.php
 
-    ignoreErrors:
-        # packages that aren't required, and versions of the libraries of PHPUnit other than the installed one
-        - '#Doctrine\\ORM\\EntityManagerInterface#'
-        - '#[cC]lass Dotenv\\#'
-        - '#Symfony\\Component\\ErrorHandler\\ErrorHandler#'
-        - '#unknown class Symfony\\Bridge\\PhpUnit\\DeprecationErrorHandler#'
-        - '#Facebook\\WebDriver\\WebDriverBy not found#'
-        - '#Codeception\\Module\\WebDriver not found#'
-        - '#DeepCopy\\DeepCopy not found#'
-        - '#SebastianBergmann\\CodeCoverage\\(Report\\PHP|Test\\TestStatus\\TestStatus|Test\\TestStatus)#'
-        # each generator has parameters of its own
-        - '#undefined method Codeception\\Internal\\Generator::generate\(\)#'
-        # subclasses keep the constructor
-        -
-            identifier: new.static
-            path: src/Codeception/Util/ActionSequence.php
+    # The checks of levels 7 and 8. Those of 6, 9 and 10 can only be satisfied with annotations
+    # for the values of arrays and of everything else whose type isn't declared.
+    checkNullables: true
+    checkUnionTypes: true
+    reportMaybes: true
+
+    # checks that belong to no level
+    checkBenevolentUnionTypes: true
+    checkDynamicProperties: true
+    checkFunctionNameCase: true
+    checkInternalClassCaseSensitivity: true
+    checkStrictPrintfPlaceholderTypes: true
+    checkTooWideParameterOutInProtectedAndPublicMethods: true
+    checkTooWideReturnTypesInProtectedAndPublicMethods: true
+    checkTooWideThrowTypesInProtectedAndPublicMethods: true
+    checkUninitializedProperties: true
+    inferPrivatePropertyTypeFromConstructor: true
+    reportAlwaysTrueInLastCondition: true
+    reportAnyTypeWideningInVarTag: true
+    reportMaybesInMethodSignatures: true
+    reportMaybesInPropertyPhpDocTypes: true
+    reportNonIntStringArrayKey: true
+    reportPossiblyNonexistentConstantArrayOffset: true
+    reportStaticMethodSignatures: true
+    reportWrongPhpDocTypeInVarTag: true
+    additionalConstructors:
+        - Codeception\Extension::_initialize

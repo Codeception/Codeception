@@ -20,11 +20,10 @@ final class DryModules extends ModuleContainer
         parent::__construct(new Di());
     }
 
-    public function moduleForAction(string $action): object
+    public function moduleForAction(string $action): ?Module
     {
         $module = $this->modules->moduleForAction($action);
-        $method = $module::$aliases[$action] ?? $action;
-        return $this->returning(self::valueOf(new \ReflectionMethod($module, $method)->getReturnType(), $module));
+        return $module instanceof Module ? $this->returning(self::valueOf(new \ReflectionMethod($module, $module::$aliases[$action] ?? $action)->getReturnType(), $module)) : null;
     }
 
     private function returning(mixed $result): Module
@@ -61,17 +60,13 @@ final class DryModules extends ModuleContainer
                 return $value;
             }
         }
-        $class = match ($names[0]) {
-            'self', 'static' => $module::class,
-            'parent' => get_parent_class($module),
-            default => $names[0],
-        };
+        $class = in_array($names[0], ['self', 'static', 'parent'], true) ? $module::class : $names[0];
         if (!class_exists($class) && !interface_exists($class)) {
             return null;
         }
         $reflection = new \ReflectionClass($class);
         return match (true) {
-            !$reflection->isInternal() || $reflection->isInterface() && !in_array($class, self::RESERVED, true) => $reflection->isFinal() ? null : Stub::makeEmpty($class),
+            !$reflection->isInternal() || ($reflection->isInterface() && !in_array($class, self::RESERVED, true)) => $reflection->isFinal() ? null : Stub::makeEmpty($class),
             $reflection->isInstantiable() && !$reflection->isFinal() => $reflection->newInstanceWithoutConstructor(),
             default => null,
         };

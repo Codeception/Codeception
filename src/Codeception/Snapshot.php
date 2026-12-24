@@ -48,7 +48,7 @@ abstract class Snapshot
                 Debug::debug('Snapshot data updated');
                 return;
             }
-            throw $this->showDiff ? $failure : new AssertionFailedError($failure->getMessage(), previous: $failure);
+            throw $this->showDiff ? $failure : new AssertionFailedError($failure->getMessage(), 0, $failure);
         }
     }
 
@@ -65,7 +65,7 @@ abstract class Snapshot
     protected function save(): void
     {
         $file = $this->getFileName();
-        is_dir(dirname($file)) || mkdir(dirname($file), 0777, true);
+        is_dir(dirname($file)) || mkdir(dirname($file), 0o777, true);
         file_put_contents($file, $this->saveAsJson ? json_encode($this->dataSet, JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : $this->dataSet);
     }
 

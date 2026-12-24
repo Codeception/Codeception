@@ -83,11 +83,11 @@ class Configuration
 
     public static function config(?string $file = null, array $overrides = []): array
     {
-        if (self::$config !== null && ($file === null && !$overrides || self::$lock)) {
+        if (self::$config !== null && (($file === null && !$overrides) || self::$lock)) {
             return self::$config;
         }
         $given = $file;
-        $file ??= self::$config === null ? getcwd() : self::$file;
+        $file ??= self::$config === null ? (getcwd() ?: '.') : self::$file;
         if (is_dir($file)) {
             $file = rtrim($file, '/\\') . DIRECTORY_SEPARATOR . 'codeception.yml';
         }
@@ -97,7 +97,7 @@ class Configuration
                 ? "Configuration file could not be found: $file\nRun `codecept bootstrap` to initialize a project"
                 : "Your configuration file `$given` could not be found.");
         }
-        self::$directory = rtrim(realpath(dirname($file)), '/\\') . DIRECTORY_SEPARATOR;
+        self::$directory = rtrim(realpath(dirname($file)) ?: dirname($file), '/\\') . DIRECTORY_SEPARATOR;
         self::$file = self::$directory . basename($file);
         self::$overrides = $overrides;
 
@@ -147,7 +147,7 @@ class Configuration
 
     private static function registerAutoloading(): void
     {
-        $namespace = self::$config['namespace'];
+        $namespace = self::config()['namespace'];
         Autoload::addNamespace(self::supportNamespace(), self::supportDir());
         Autoload::addNamespace($namespace, self::supportDir());
         Autoload::addNamespace('Codeception\Module', self::supportDir());
@@ -162,15 +162,15 @@ class Configuration
         if (!is_file($file)) {
             return [];
         }
-        $config = self::getConfFromContents(file_get_contents($file), $file);
+        $config = self::getConfFromContents(Files::read($file), $file);
         if (isset($config['extends'])) {
             $parent = codecept_is_path_absolute($config['extends']) ? $config['extends'] : dirname($file) . '/' . $config['extends'];
             if (self::$params === null && str_contains($config['extends'], '%')) { // the params aren't known yet
                 return $config;
             }
             is_file($parent) || throw new ConfigurationException("Configuration file $config[extends] does not exist, which $file extends");
-            $parent = realpath($parent);
-            $children[] = realpath($file);
+            $parent = realpath($parent) ?: $parent;
+            $children[] = realpath($file) ?: $file;
             in_array($parent, $children, true) && throw new ConfigurationException("Configuration file $parent extends itself");
             $config = Merge::deep(self::parse($parent, $children), $config);
         }
@@ -189,7 +189,7 @@ class Configuration
 
     public static function append(array $config = []): array
     {
-        self::$config = Merge::deep(self::config(), $config);
+        self::$config = Merge::all(self::config(), $config);
         self::$appended[self::$file] = Merge::deep(self::$appended[self::$file] ?? [], $config);
         return self::$config;
     }
@@ -220,7 +220,7 @@ class Configuration
     public static function suites(): array
     {
         $files = array_map(
-            static fn(string $file) => strstr(basename($file), '.suite', true),
+            static fn(string $file) => explode('.suite', basename($file))[0],
             self::$hasTests ? Files::matching(self::testsDir(), '*.suite.yml', '*.suite.dist.yml') : [],
         );
         sort($files);
@@ -280,7 +280,7 @@ class Configuration
     {
         $environments = [];
         foreach (Files::matching(self::envsDir(), '*.yml', '*/*.yml') as $file) {
-            $environments[preg_replace('~(?:\.dist)?\.yml$~', '', basename($file))][str_ends_with($file, '.dist.yml') ? 0 : 1] = self::parse($file);
+            $environments[basename(basename($file, '.yml'), '.dist')][str_ends_with($file, '.dist.yml') ? 0 : 1] = self::parse($file);
         }
         return array_map(static fn(array $files) => Merge::deep($files[0] ?? [], $files[1] ?? []), $environments);
     }
@@ -296,7 +296,7 @@ class Configuration
                 continue;
             }
             $projects = array_merge(...array_map(
-                static fn(string $match) => is_dir($match) ? self::findProjects($match) : [preg_replace('~[/\\\\]codeception(\.dist)?\.yml$~', '', $match)],
+                static fn(string $match) => is_dir($match) ? self::findProjects($match) : [preg_replace('~[/\\\\]codeception(\.dist)?\.yml$~', '', $match) ?? $match],
                 Files::matchingInProject($pattern),
             ));
             $found = [...$found, ...$projects ?: throw new ConfigurationException("Configuration file(s) could not be found in \"$pattern\"")];
@@ -354,7 +354,7 @@ class Configuration
     {
         self::config()['paths']['output'] || throw new ConfigurationException('Path for output is empty, set `paths: output:`');
         $directory = self::path('output');
-        if (!is_dir($directory) && !@mkdir($directory, 0777, true) && !is_dir($directory)) {
+        if (!is_dir($directory) && !@mkdir($directory, 0o777, true) && !is_dir($directory)) {
             throw new ConfigurationException("Output directory `$directory` can't be created, please check its permissions");
         }
         is_writable($directory) || throw new ConfigurationException("Output directory `$directory` isn't writable, please check its permissions");

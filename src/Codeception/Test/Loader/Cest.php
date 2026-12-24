@@ -55,7 +55,7 @@ class Cest implements LoaderInterface
     private function actorFor(CestTest $test): ?Actor
     {
         $class = $test->getMetadata()->getParam('dataprovider') ? ActorGenerator::actorClass($this->settings) : null;
-        return $class && class_exists($class) ? new $class($test->getScenario()) : null;
+        return $class && is_subclass_of($class, Actor::class) ? new $class($test->getScenario()) : null;
     }
 
     public function getTests(): array

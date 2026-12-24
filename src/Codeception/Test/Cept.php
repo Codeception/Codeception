@@ -30,11 +30,6 @@ class Cept extends ScenarioTest
         })();
     }
 
-    public function getSourceCode(): string
-    {
-        return file_get_contents($this->getFileName());
-    }
-
     public function getSignature(): string
     {
         return $this->getMetadata()->getName() . 'Cept';

@@ -12,11 +12,11 @@ use Codeception\Exception\ModuleException;
 use Codeception\Exception\ModuleRequireException;
 use Codeception\Exception\TestParseException;
 use Codeception\Exception\ThrowableWrapper;
-use Codeception\Lib\Connector\Shared\PhpSuperGlobalsConverter;
 use Codeception\Lib\Interfaces\RequiresPackage;
 use Codeception\Module;
 use Codeception\Module\Asserts;
 use PHPUnit\Framework\AssertionFailedError;
+use Tests\Support\Double\Connector;
 use Tests\Support\UnitTestCase;
 
 final class ModuleTest extends UnitTestCase
@@ -79,7 +79,7 @@ final class ModuleTest extends UnitTestCase
         self::assertStringStartsWith("Db module is not configured!\n \nurl", new ModuleConfigException('Codeception\Module\Db', 'url')->getMessage());
         self::assertStringStartsWith(self::class . ' module is not', new ModuleConfigException($this, 'url')->getMessage());
         self::assertSame("Asserts module is not configured!\n \nurl", new ModuleConfigException(new Asserts(self::container()), 'url')->getMessage());
-        self::assertStringStartsWith("[Db] module requirements not met", new ModuleRequireException('Db', 'x')->getMessage());
+        self::assertStringStartsWith('[Db] module requirements not met', new ModuleRequireException('Db', 'x')->getMessage());
         self::assertStringStartsWith('A module conflicts with ' . self::class, new ModuleConflictException('A', $this)->getMessage());
         self::assertSame("Logger\n\nx", new ExtensionException('Logger', 'x')->getMessage());
         self::assertSame("Couldn't parse test 'A.php' on line 5\nx", new TestParseException('A.php', 'x', 5)->getMessage());
@@ -99,12 +99,7 @@ final class ModuleTest extends UnitTestCase
 
     public function testRequestsLookLikePhpsOwn(): void
     {
-        $converter = new class () {
-            use PhpSuperGlobalsConverter {
-                remapFiles as public;
-                remapRequestParameters as public;
-            }
-        };
+        $converter = new Connector();
         $file = static fn(string $name) => ['name' => $name, 'type' => 't', 'tmp_name' => "/$name", 'error' => 0, 'size' => 1];
         self::assertSame(['my_file' => $file('a')], $converter->remapFiles(['my file' => $file('a'), 'text' => 'x']));
         self::assertSame(['docs' => [

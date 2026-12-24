@@ -33,14 +33,14 @@ final class GithubReleaseStrategy
 
     private static function satisfies(string $version, string $constraint): bool
     {
-        return array_any(preg_split('~\s*\|\|?\s*~', $constraint), static fn(string $range) => array_all(
-            preg_split('~[\s,]+~', preg_replace('~([<>=^])\s+~', '$1', trim($range))),
-            static fn(string $bound) => match (true) {
+        return array_any(explode('|', str_replace('||', '|', $constraint)), static function (string $range) use ($version): bool {
+            preg_match_all('~(?:[<>=!^]+\s*)?[^\s,]+~', $range, $bounds);
+            return $bounds[0] && array_all($bounds[0], static fn(string $bound) => match (true) {
                 $bound === '*' => true,
-                (bool) preg_match('~^\^(\d+)(.*)$~', $bound, $match) => version_compare($version, $match[1] . $match[2], '>=') && version_compare($version, (string) ($match[1] + 1), '<'),
-                (bool) preg_match('~^([<>]=?|!=|=)?([\d.]+)$~', $bound, $match) => version_compare($version, $match[2], $match[1] ?: '='),
+                (bool) preg_match('~^\^\s*(\d+)(.*)$~', $bound, $match) => version_compare($version, $match[1] . $match[2], '>=') && version_compare($version, (string) ($match[1] + 1), '<'),
+                (bool) preg_match('~^([<>]=?|!=|=)?\s*([\d.]+)$~', $bound, $match) => version_compare($version, $match[2], $match[1] ?: '='),
                 default => false,
-            },
-        ));
+            });
+        });
     }
 }

@@ -104,7 +104,7 @@ class ModuleContainer
             }
         }
         $module = $this->modules[$short];
-        if ($module::class !== $class && $module instanceof Module && self::shortName($module::class) === $short) {
+        if ($module::class !== $class && self::shortName($module::class) === $short) {
             throw new ConfigurationException("Module $class can't be enabled together with " . $module::class . ', as both have the same name');
         }
         if ($active && !isset($this->active[$short])) {
@@ -222,7 +222,7 @@ class ModuleContainer
         return $this->find($name) ?? throw new ModuleException(self::class, "Module $name couldn't be connected" . $this->suggest($name));
     }
 
-    private function find(string $name): ?object
+    private function find(string $name): ?Module
     {
         $short = self::shortName($name);
         $isUnknown = $name === "\\$short" && ($this->names[$short] ?? $name) === $short;
@@ -231,9 +231,9 @@ class ModuleContainer
 
     private function suggest(string $name): string
     {
-        $distances = array_map(static fn(string $known) => levenshtein($name, $known), $names = array_keys($this->modules));
-        $closest = $distances ? min($distances) : PHP_INT_MAX;
-        return $closest <= 5 ? " (did you mean '{$names[array_search($closest, $distances, true)]}'?)" : ', is it enabled in the suite config?';
+        $similar = array_filter(array_keys($this->modules), static fn(string $known) => levenshtein($name, $known) <= 5);
+        usort($similar, static fn(string $a, string $b) => levenshtein($name, $a) <=> levenshtein($name, $b));
+        return $similar ? " (did you mean '$similar[0]'?)" : ', is it enabled in the suite config?';
     }
 
     /** @return array<string, Module> */
@@ -242,7 +242,7 @@ class ModuleContainer
         return $this->modules;
     }
 
-    public function mock(string $name, object $module): void
+    public function mock(string $name, Module $module): void
     {
         $this->modules[self::shortName($name)] = $module;
     }

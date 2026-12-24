@@ -59,7 +59,8 @@ final class JUnitReport
     {
         $document = new \DOMDocument('1.0', 'UTF-8');
         $document->formatOutput = true;
-        $root = $document->appendChild($document->createElement('testsuites'));
+        $root = new \DOMElement('testsuites');
+        $document->appendChild($root);
         foreach ($this->suites as $name => $classes) {
             $suite = $this->addSuite($root, ['name' => $name], array_merge(...array_values($classes)));
             foreach ($classes as $cases) {
@@ -73,9 +74,10 @@ final class JUnitReport
         $this->output->line('- ' . ($this->byClass ? 'PHPUNIT' : 'JUNIT') . " XML report generated in file://$file");
     }
 
-    private function addSuite(\DOMNode $parent, array $attributes, array $cases): \DOMElement
+    private function addSuite(\DOMElement $parent, array $attributes, array $cases): \DOMElement
     {
-        $suite = $parent->appendChild($parent->ownerDocument->createElement('testsuite'));
+        $suite = new \DOMElement('testsuite');
+        $parent->appendChild($suite);
         $counts = array_count_values(array_map(static fn(array $case) => $case['status']->value, $cases));
         $count = static fn(Status $status) => $counts[$status->value] ?? 0;
         self::setAttributes($suite, $attributes + [
@@ -92,7 +94,8 @@ final class JUnitReport
 
     private static function addCase(\DOMElement $suite, array $case): void
     {
-        $element = $suite->appendChild($suite->ownerDocument->createElement('testcase'));
+        $element = new \DOMElement('testcase');
+        $suite->appendChild($element);
         self::setAttributes($element, $case['attributes']);
         foreach ($case['fails'] as [$name, $type, $text]) {
             $fail = self::addText($element, $name, $text);
@@ -103,20 +106,22 @@ final class JUnitReport
 
     private static function addText(\DOMElement $parent, string $name, string $text): \DOMElement
     {
-        $element = $parent->appendChild($parent->ownerDocument->createElement($name));
+        $element = new \DOMElement($name);
+        $parent->appendChild($element);
         $element->textContent = self::printable($text);
         return $element;
     }
 
     private static function printable(string $text): string
     {
-        return preg_replace('~[^\x09\x0A\x0D\x20-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]~u', '?', mb_scrub($text, 'UTF-8'));
+        $text = mb_scrub($text, 'UTF-8');
+        return preg_replace('~[^\x09\x0A\x0D\x20-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]~u', '?', $text) ?? $text;
     }
 
     private static function setAttributes(\DOMElement $element, array $attributes): void
     {
         foreach ($attributes as $name => $value) {
-            $value === null || $element->setAttribute($name, self::printable((string) $value));
+            $value === null || $element->setAttribute((string) $name, self::printable((string) $value));
         }
     }
 }

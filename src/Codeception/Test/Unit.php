@@ -53,7 +53,8 @@ class Unit extends TestCase implements TestInterface
     protected function _setUp()
     {
         $metadata = $this->getMetadata();
-        if ($di = $metadata->getService('di', false)) {
+        if ($metadata->hasService('di')) {
+            $di = $metadata->getDi();
             $actor = $metadata->getCurrent('actor');
             if ($actor) {
                 $I = new $actor($this->getScenario());
@@ -83,7 +84,7 @@ class Unit extends TestCase implements TestInterface
 
     public function getModule(string $module): Module
     {
-        return $this->getMetadata()->getService('modules')->getModule($module);
+        return $this->getMetadata()->getModuleContainer()->getModule($module);
     }
 
     public function pause(array $vars = []): void

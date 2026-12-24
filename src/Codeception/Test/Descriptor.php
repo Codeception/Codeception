@@ -78,7 +78,7 @@ final class Descriptor
 
     public static function getTestCaseNameAsString(string $name): string
     {
-        return mb_ucfirst(Cest::humanize(preg_replace('~^test_?(?=[\p{Lu}_])~u', '', $name)));
+        return mb_ucfirst(Cest::humanize(preg_replace('~^test_?(?=[\p{Lu}_])~u', '', $name) ?? $name));
     }
 
     public static function exampleSuffix(Metadata $metadata): string

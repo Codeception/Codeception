@@ -49,7 +49,7 @@ class Bootstrap extends InitTemplate
             'extensions' => ['enabled' => [RunFailed::class]],
         ]), 4));
         $this->sayInfo('Created codeception.yml');
-        Configuration::config(getcwd());
+        Configuration::config('codeception.yml');
     }
 
     protected function createDirs(): void
