@@ -50,10 +50,11 @@ final class SelfUpdateTest extends UnitTestCase
     {
         $archive = $this->write('codecept.phar', 'old archive');
         chmod($archive, 0755);
+        $permissions = fileperms($archive);
         self::assertStringContainsString('has been updated to version 6.99.0', $this->update($archive));
         self::assertStringEqualsFile($archive, 'new archive');
         clearstatcache();
-        self::assertSame(0755, fileperms($archive) & 0777);
+        self::assertSame($permissions, fileperms($archive));
         self::assertFileDoesNotExist("$archive.new");
     }
 

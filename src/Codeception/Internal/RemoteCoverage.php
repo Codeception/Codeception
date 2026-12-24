@@ -155,9 +155,10 @@ final class RemoteCoverage extends Module
         $serialized = is_file($file) ? file_get_contents($file) : '';
         $workDir = $this->settings['coverage']['work_dir'] ?? null;
         if ($workDir) {
-            $this->debug('Replacing all instances of ' . rtrim($workDir, '/') . '/ with ' . Configuration::projectDir());
+            $workDir = rtrim($workDir, '/\\');
+            $this->debug("Replacing all instances of $workDir/ with " . Configuration::projectDir());
             $serialized = preg_replace_callback(
-                '~s:\d+:"' . preg_quote(rtrim($workDir, '/') . '/', '~') . '([^"]*)"~',
+                '~s:\d+:"' . preg_quote($workDir, '~') . '[/\\\\]([^"]*)"~',
                 static fn(array $match) => 's:' . strlen(Configuration::projectDir() . $match[1]) . ':"' . Configuration::projectDir() . $match[1] . '"',
                 $serialized,
             );

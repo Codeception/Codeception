@@ -70,7 +70,7 @@ final class GroupManagerTest extends UnitTestCase
         $manager = new GroupManager(['p*' => "$directory/part_*", 'failed' => "$directory/part_1", 'later' => "$directory/missing"]);
         self::assertSame(['own', 'p1', 'failed'], $manager->groupsForTest(self::cest()));
         self::assertSame(['p1', 'p2', 'failed'], array_keys($manager->toArray()));
-        self::assertSame([codecept_root_dir('tests/Unit/Util')], $manager->toArray()['p2']);
+        self::assertSame([self::slashes(codecept_root_dir('tests/Unit/Util'))], $manager->toArray()['p2']);
     }
 
     public function testKeepsWhatFollowsThePlaceholder(): void

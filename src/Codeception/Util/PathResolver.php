@@ -15,7 +15,7 @@ class PathResolver
             if (strcasecmp($drive, $projectDrive) !== 0) {
                 return $path;
             }
-            $path = $rest;
+            [$path, $projDir] = str_replace('/', '\\', [$rest, $projDir]);
         }
         if (str_starts_with($path, $dirSep) !== str_starts_with($projDir, $dirSep)) {
             return $path;

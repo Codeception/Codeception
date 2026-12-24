@@ -78,10 +78,10 @@ final class IncludeCest
         $I->writeProjectFile('codeception.yml', "include: [packages/shop]\npaths: {output: out}\nextensions: {enabled: [Codeception\\Extension\\RunFailed]}");
         $I->runCodecept('run');
         $I->seeFailure();
-        $I->assertSame('packages/shop/tests/Api/OrderTest.php:testfails', $I->grabProjectFile('out/failed'));
+        $I->assertSame('packages/shop/tests/Api/OrderTest.php:testfails', strtr($I->grabProjectFile('out/failed'), '\\', '/'));
         $I->writeProjectFile('out/failed', '');
         $I->runCodecept('run', 'packages/shop/tests');
-        $I->assertSame('packages/shop/tests/Api/OrderTest.php:testfails', $I->grabProjectFile('out/failed'));
+        $I->assertSame('packages/shop/tests/Api/OrderTest.php:testfails', strtr($I->grabProjectFile('out/failed'), '\\', '/'));
         $I->runCodecept('run', '-g', 'failed');
         $I->seeInOutput('Tests: 1, Assertions: 1, Failures: 1.');
         $I->seeInOutput('OrderTest');
@@ -219,6 +219,6 @@ final class IncludeCest
         $I->writeProjectFile('part/readme.md', '');
         $I->runCodecept('run');
         $I->seeFailure();
-        $I->assertMatchesRegularExpression('~Your configuration file `\S+/part` could not be found~', $I->grabOutput());
+        $I->seeInOutput('/part` could not be found');
     }
 }

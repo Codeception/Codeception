@@ -86,6 +86,7 @@ jobs:
           tools: composer:v2
 
       - name: Install dependencies
+        shell: bash # composer.bat, which other shells call on Windows, loses the ^ of the constraint
         run: composer update --with "phpunit/phpunit:^${{ matrix.phpunit }}" ${{ matrix.flags }} --no-interaction --no-progress --ansi
 
       - name: A failing test fails the run

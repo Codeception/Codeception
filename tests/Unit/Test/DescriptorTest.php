@@ -48,9 +48,9 @@ final class DescriptorTest extends UnitTestCase
     public function testNamesTests(SelfDescribing $test, string $signature, string $full, string $text): void
     {
         self::assertSame($signature, Descriptor::getTestSignature($test));
-        self::assertSame($full, Descriptor::getTestFullName($test));
+        self::assertSame($full, self::slashes(Descriptor::getTestFullName($test)));
         self::assertSame($text, Descriptor::getTestAsString($test));
-        self::assertSame('tests/Unit/Test/DescriptorTest.php', Descriptor::getTestFileName($test));
+        self::assertSame('tests/Unit/Test/DescriptorTest.php', self::slashes(Descriptor::getTestFileName($test)));
     }
 
     public function testNamesOtherThings(): void
@@ -61,7 +61,7 @@ final class DescriptorTest extends UnitTestCase
                 return 'something';
             }
         };
-        self::assertSame(['something', 'something', 'tests/Unit/Test/DescriptorTest.php'], [Descriptor::getTestSignature($test), Descriptor::getTestSignatureUnique($test), Descriptor::getTestFullName($test)]);
+        self::assertSame(['something', 'something', 'tests/Unit/Test/DescriptorTest.php'], [Descriptor::getTestSignature($test), Descriptor::getTestSignatureUnique($test), self::slashes(Descriptor::getTestFullName($test))]);
     }
 
     public function testUniqueSignaturesDiffer(): void

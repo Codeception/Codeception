@@ -42,6 +42,12 @@ abstract class UnitTestCase extends TestCase
         $this->directory = null;
     }
 
+    /** Paths contain backslashes on Windows. */
+    protected static function slashes(string|array $paths): string|array
+    {
+        return str_replace(DIRECTORY_SEPARATOR, '/', $paths);
+    }
+
     protected static function container(array $modules = []): ModuleContainer
     {
         return new ModuleContainer(new Di(), ['modules' => $modules]);

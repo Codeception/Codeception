@@ -85,11 +85,18 @@ final class Codecept extends Module
         $this->phpOptions = ['-d', "auto_prepend_file=$this->project/prepend.php"];
     }
 
-    public function haveProgram(string $name, string $script): void
+    public function haveProgram(string $name, string $code): void
     {
-        $this->writeProjectFile("bin/$name", "#!/bin/sh\n$script\n");
+        $this->writeProjectFile("bin/$name.php", "<?php $code");
+        $this->writeProjectFile("bin/$name.bat", '@"' . PHP_BINARY . "\" \"%~dp0$name.php\" %*");
+        $this->writeProjectFile("bin/$name", "#!/bin/sh\nexec '" . PHP_BINARY . "' '$this->project/bin/$name.php' \"$@\"\n");
         chmod("$this->project/bin/$name", 0755);
-        $this->environment['PATH'] = "$this->project/bin:" . getenv('PATH');
+        $this->haveVariable('PATH', "$this->project/bin" . PATH_SEPARATOR . getenv('PATH'));
+    }
+
+    public function haveVariable(string $name, string $value): void
+    {
+        $this->environment[$name] = $value;
     }
 
     public function willType(string ...$lines): void
@@ -120,13 +127,14 @@ final class Codecept extends Module
             [['pipe', 'r'], ['pipe', 'w'], ['redirect', 1]],
             $pipes,
             $this->project,
-            ['SHELL_VERBOSITY' => '0'] + $this->environment + getenv(),
+            // Windows doesn't tell PATH and Path apart
+            ['SHELL_VERBOSITY' => '0'] + $this->environment + (PHP_OS_FAMILY === 'Windows' ? array_change_key_case(getenv(), CASE_UPPER) : getenv()),
         );
         fwrite($pipes[0], $this->input);
         fclose($pipes[0]);
         $this->input = '';
         $meanwhile && $meanwhile($process);
-        $this->output = stream_get_contents($pipes[1]);
+        $this->output = str_replace(PHP_EOL, "\n", stream_get_contents($pipes[1]));
         $this->exitCode = proc_close($process);
         $this->debug($this->output);
     }
@@ -162,12 +170,18 @@ final class Codecept extends Module
 
     public function seeInOutput(string $text): void
     {
-        $this->assertStringContainsString($text, $this->output);
+        $this->assertStringContainsString(self::slashes($text), self::slashes($this->output));
     }
 
     public function dontSeeInOutput(string $text): void
     {
-        $this->assertStringNotContainsString($text, $this->output);
+        $this->assertStringNotContainsString(self::slashes($text), self::slashes($this->output));
+    }
+
+    /** Paths contain backslashes on Windows. */
+    private static function slashes(string $text): string
+    {
+        return strtr($text, DIRECTORY_SEPARATOR, '/');
     }
 
     /** @return string[] */
@@ -200,6 +214,9 @@ final class Codecept extends Module
 
     public function linkProjectFile(string $target, string $link): void
     {
-        symlink("$this->project/$target", "$this->project/$link");
+        [$target, $link] = str_replace('/', DIRECTORY_SEPARATOR, ["$this->project/$target", "$this->project/$link"]);
+        $isMissing = !file_exists($target) && touch($target); // Windows only links to what exists
+        symlink($target, $link);
+        $isMissing && unlink($target);
     }
 }

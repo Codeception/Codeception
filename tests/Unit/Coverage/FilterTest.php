@@ -59,7 +59,7 @@ final class FilterTest extends UnitTestCase
     #[DataProvider('patterns')]
     public function testSelectsFiles(array $coverage, array $expected): void
     {
-        self::assertSame($expected, $this->select($coverage));
+        self::assertSame($expected, self::slashes($this->select($coverage)));
     }
 
     #[TestWith(['include'])]

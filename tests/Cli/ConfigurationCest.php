@@ -124,8 +124,9 @@ final class ConfigurationCest
     public function overridesNoVariablesOfTheEnvironment(CliTester $I): void
     {
         $I->amInAProject("params: [.env]\nsuites: {Unit: {}}");
-        $I->writeProjectFile('.env', "HOME=file\nOTHER=file");
-        $I->writeTest('ATest', 'function testA() { $this->assertNotSame("file", $_SERVER["HOME"]); $this->assertSame("file", $_SERVER["OTHER"]); }');
+        $I->writeProjectFile('.env', "OWN=file\nOTHER=file");
+        $I->writeTest('ATest', 'function testA() { $this->assertSame("variable", $_SERVER["OWN"]); $this->assertSame("file", $_SERVER["OTHER"]); }');
+        $I->haveVariable('OWN', 'variable');
         $I->runCodecept('run');
         $I->seeInOutput('OK (1 test, 2 assertions)');
     }
@@ -333,6 +334,6 @@ final class ConfigurationCest
         $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
         $I->runCodecept('run');
         $I->seeFailure();
-        $I->assertMatchesRegularExpression("~Bootstrap file \S+/tests/Unit/missing.php can't be loaded~", $I->grabOutput());
+        $I->seeInOutput("/tests/Unit/missing.php can't be loaded");
     }
 }
