@@ -6,6 +6,7 @@ namespace Codeception\Lib;
 
 use Codeception\Exception\TestParseException;
 use Codeception\Internal\Attributes;
+use Codeception\Internal\Terminated;
 use Codeception\Scenario;
 use Codeception\Step\Action;
 use Codeception\Step\Comment;
@@ -116,8 +117,10 @@ class Parser
     {
         try {
             require_once $file;
-        } catch (\ParseError $e) {
-            throw new TestParseException($file, $e->getMessage(), $e->getLine());
+        } catch (Terminated $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            throw new TestParseException($e->getFile(), $e->getMessage(), $e->getLine());
         }
     }
 

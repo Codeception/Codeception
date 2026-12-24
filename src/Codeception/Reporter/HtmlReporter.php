@@ -73,6 +73,8 @@ class HtmlReporter implements EventSubscriberInterface
 
         HTML;
 
+    private readonly int $start;
+
     /** @var string[] */
     private array $rows = [];
 
@@ -86,6 +88,7 @@ class HtmlReporter implements EventSubscriberInterface
     /** @param array{html: string} $options */
     public function __construct(private readonly array $options, private readonly Output $output)
     {
+        $this->start = hrtime(true);
     }
 
     public static function getSubscribedEvents(): array
@@ -103,7 +106,7 @@ class HtmlReporter implements EventSubscriberInterface
 
     public function beforeSuite(SuiteEvent $event): void
     {
-        $this->rows[] = '<tr><td><h3>' . self::escape(ucfirst($event->getSuite()->getName())) . " Tests</h3></td></tr>\n";
+        $this->rows[] = '<tr><td><h3>' . htmlspecialchars(ucfirst($event->getSuite()->getName())) . " Tests</h3></td></tr>\n";
     }
 
     public function testSuccess(TestEvent $event): void
@@ -151,25 +154,25 @@ class HtmlReporter implements EventSubscriberInterface
             $this->fails[spl_object_id($fail)] = $fail;
         }
         $kind = self::KINDS[$status->value][0];
-        $details = $this->renderSteps($test instanceof ScenarioDriven ? $test->getScenario()->getSteps() : []);
+        $details = self::renderSteps($test instanceof ScenarioDriven ? $test->getScenario()->getSteps() : []);
         foreach ($this->fails as $fail) {
-            $details .= '<pre>' . self::escape(trim(ConsoleReport::describe($fail))) . "</pre>\n";
+            $details .= '<pre>' . htmlspecialchars(trim(ConsoleReport::describe($fail))) . "</pre>\n";
         }
         foreach ($test->getMetadata()->getReports() as $type => $path) {
-            $file = self::escape(PathResolver::getRelativeDir($path, dirname($this->options['html'])));
+            $file = htmlspecialchars(PathResolver::getRelativeDir($path, dirname($this->options['html'])));
             $details .= match ($type) {
                 'html' => "<div>See <a href='$file' target='_blank'>HTML snapshot</a> of a failed page</div>\n",
                 'png' => "<div><img src=\"$file\" alt=\"Failed page\" width=\"100%\"></div>\n",
-                default => "<div><a href=\"$file\">" . self::escape($type) . "</a></div>\n",
+                default => "<div><a href=\"$file\">" . htmlspecialchars($type) . "</a></div>\n",
             };
         }
         [$class, $name] = explode(': ', Descriptor::getTestAsString($test), 2) + [1 => ''];
-        $title = self::escape($class) . ' <strong>&raquo;</strong> ' . self::escape($name) . sprintf(' <small>%.2Fs</small>', $event->getTime());
+        $title = htmlspecialchars($class) . ' <strong>&raquo;</strong> ' . htmlspecialchars($name) . sprintf(' <small>%.2Fs</small>', $event->getTime());
         $hidden = $status->isDefect() ? '' : ' hidden';
         $this->rows[] = <<<HTML
             <tr class="scenarioRow scenario$kind">
             <td>
-            <p class="scenario$kind" onclick="showHide('$this->count', this)">$title</p>
+            <p class="scenario$kind" onclick="showHide('$this->count')">$title</p>
             </td>
             </tr>
             <tr class="scenarioRow scenario$kind">
@@ -183,22 +186,22 @@ class HtmlReporter implements EventSubscriberInterface
     }
 
     /** @param Step[] $steps */
-    private function renderSteps(array $steps): string
+    private static function renderSteps(array $steps): string
     {
         $html = '';
         $meta = null;
         foreach ($steps as $step) {
             $parent = $step instanceof Meta ? $step : $step->getMetaStep();
             if ($parent !== $meta) {
-                $html .= ($meta ? "</div>\n" : '') . ($parent ? $this->renderStep($parent) . "<div class=\"substeps \">\n" : '');
+                $html .= ($meta ? "</div>\n" : '') . ($parent ? self::renderStep($parent) . "<div class=\"substeps \">\n" : '');
                 $meta = $parent;
             }
-            $html .= $step instanceof Meta ? '' : $this->renderStep($step);
+            $html .= $step instanceof Meta ? '' : self::renderStep($step);
         }
         return $html . ($meta ? "</div>\n" : '');
     }
 
-    private function renderStep(Step $step): string
+    private static function renderStep(Step $step): string
     {
         return '<div class="stepName ' . ($step->hasFailed() ? 'failedStep' : '') . "\">{$step->getHtml()}</div>\n";
     }
@@ -207,19 +210,15 @@ class HtmlReporter implements EventSubscriberInterface
     {
         $result = $event->getResult();
         $toolbar = $summary = '';
-        foreach (self::KINDS as $status => [$class, $title, $label]) {
-            $count = $result->count(Status::from($status));
-            $toolbar .= "<li><a href=\"#\" title=\"$title\" data-kind=\"scenario$class\">" . Status::from($status)->symbol() . " $count</a></li>";
+        foreach (Status::cases() as $status) {
+            [$class, $title, $label] = self::KINDS[$status->value];
+            $count = $result->count($status);
+            $toolbar .= "<li><a href=\"#\" title=\"$title\" data-kind=\"scenario$class\">" . $status->symbol() . " $count</a></li>";
             $summary .= "<tr><td class=\"scenario$class\">$label</td><td class=\"scenario{$class}Value\"><strong>$count</strong></td></tr>\n";
         }
         [$color, $outcome] = $result->wasSuccessful() ? ['green', 'OK'] : ['red', 'FAILED'];
-        $page = sprintf(self::PAGE, $color, $outcome, $result->time, $toolbar, implode('', $this->rows), $summary);
+        $page = sprintf(self::PAGE, $color, $outcome, (hrtime(true) - $this->start) / 1e9, $toolbar, implode('', $this->rows), $summary);
         @file_put_contents($this->options['html'], $page) === false && throw new ConfigurationException("Can't write the report to {$this->options['html']}");
         $this->output->writeln("- <bold>HTML</bold> report generated in file://{$this->options['html']}");
-    }
-
-    private static function escape(string $text): string
-    {
-        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE);
     }
 }

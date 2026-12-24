@@ -14,21 +14,28 @@ class Output extends ConsoleOutput
 {
     public bool $ascii = false;
 
-    /** @param array{verbosity?: int, colors?: ?bool} $options */
-    public function __construct(array $options = [])
+    /** @return array<string, OutputFormatterStyle> */
+    public static function styles(): array
     {
-        parent::__construct($options['verbosity'] ?? self::VERBOSITY_NORMAL, $options['colors'] ?? null, new OutputFormatter(false, [
+        return [
             'bold' => new OutputFormatterStyle(null, null, ['bold']),
             'focus' => new OutputFormatterStyle('magenta', null, ['bold']),
             'ok' => new OutputFormatterStyle('green'),
             'fail' => new OutputFormatterStyle('red'),
             'pending' => new OutputFormatterStyle('yellow'),
+            'notice' => new OutputFormatterStyle('yellow'),
             'debug' => new OutputFormatterStyle('cyan'),
             'dim' => new OutputFormatterStyle('gray'),
             'success' => new OutputFormatterStyle('black', 'green'),
             'warning' => new OutputFormatterStyle('black', 'yellow'),
             'error' => new OutputFormatterStyle('white', 'red'),
-        ]));
+        ];
+    }
+
+    /** @param array{verbosity?: int, colors?: ?bool} $options */
+    public function __construct(array $options = [])
+    {
+        parent::__construct($options['verbosity'] ?? self::VERBOSITY_NORMAL, $options['colors'] ?? null, new OutputFormatter(false, self::styles()));
         $this->ascii = !($options['ansi'] ?? true);
     }
 

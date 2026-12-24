@@ -28,7 +28,6 @@ class CompletionFallback extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $shell = $input->getOption('shell-type') ?? basename((string) getenv('SHELL'));
-        return $this->getApplication()->find('completion')->run(new ArrayInput(['shell' => $shell ?: 'bash']), $output);
+        return $this->getApplication()->find('completion')->run(new ArrayInput(['shell' => $input->getOption('shell-type')]), $output);
     }
 }

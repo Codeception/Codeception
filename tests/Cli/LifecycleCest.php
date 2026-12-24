@@ -7,6 +7,7 @@ namespace Tests\Cli;
 use Codeception\Attribute\Examples;
 use Codeception\Example;
 use Tests\Support\CliTester;
+use Tests\Support\Helper\Codecept;
 
 final class LifecycleCest
 {
@@ -25,7 +26,9 @@ final class LifecycleCest
                     path: Unit
                     actor: UnitTester
                     modules: {enabled: [\First, \Second]}
+                    bootstrap: boot.php
             YAML);
+        $I->writeProjectFile('tests/Unit/boot.php', '<?php ' . sprintf(self::LOG, 'bootstrap of the suite'));
         $hooks = '';
         foreach (['_beforeSuite' => 'array $s = []', '_afterSuite' => '', '_before' => 'Codeception\TestInterface $t', '_after' => 'Codeception\TestInterface $t', '_failed' => 'Codeception\TestInterface $t, Exception $e', '_beforeStep' => 'Codeception\Step $s', '_afterStep' => 'Codeception\Step $s'] as $hook => $parameters) {
             $hooks .= "public function $hook($parameters) { " . sprintf(self::LOG, '{$this->_getName()}: ' . $hook . ($hook === '_failed' ? ' {$e->getMessage()}' : '')) . ' } ';
@@ -67,7 +70,7 @@ final class LifecycleCest
         $I->seeSuccess();
         $I->assertSame([
             'module.init',
-            'First: _initialize', 'Second: _initialize', 'suite.init',
+            'First: _initialize', 'Second: _initialize', 'bootstrap of the suite', 'suite.init',
             'First: _beforeSuite', 'Second: _beforeSuite', 'suite.before',
             'test.start',
             'vip: before', 'First: _before', 'Second: _before', 'test.before',
@@ -125,7 +128,7 @@ final class LifecycleCest
 
     public function doesNotSetUpWhatIsSkipped(CliTester $I): void
     {
-        $this->writeCest($I, 'Later', 'public function _failed() { throw new Exception("not a failure"); } #[Codeception\Attribute\Skip("Later")] public function attribute() {} public function code(UnitTester $I, Codeception\Scenario $scenario) { $scenario->skip("Now"); }');
+        $this->writeCest($I, 'Later', 'public function _failed() { throw new Exception("not a failure"); } #[Codeception\Attribute\Skip("Later"), Group("vip")] public function attribute() {} public function code(UnitTester $I, Codeception\Scenario $scenario) { $scenario->skip("Now"); }');
         $I->runCodecept('run');
         $I->seeSuccess();
         $I->seeInOutput('Skipped: 2');
@@ -158,9 +161,10 @@ final class LifecycleCest
 
     public function ignoresHooksDeclaredForAClass(CliTester $I): void
     {
-        $I->writeProjectFile('tests/Unit/LoopCest.php', '<?php #[Codeception\Attribute\Before("login")] class LoopCest { protected function login() {} public function test() {} }');
+        $I->writeProjectFile('tests/Unit/LoopCest.php', '<?php #[Codeception\Attribute\Before("login")] class LoopCest { protected function login() { echo "[login]"; } public function test() {} }');
         $I->runCodecept('run');
         $I->seeInOutput('OK (1 test, 0 assertions)');
+        $I->dontSeeInOutput('[login]');
     }
 
     public function dependsOnTestsOfAnyFormatAndSuite(CliTester $I): void
@@ -197,7 +201,7 @@ final class LifecycleCest
         $this->writeCest($I, 'Data', 'protected function wrong() { return 5; } #[DataProvider("wrong")] public function test() {}');
         $I->runCodecept('run');
         $I->seeFailure();
-        $I->seeInOutput("DataProvider 'wrong' for DataCest::test must return iterable data, got integer");
+        $I->seeInOutput("DataProvider 'wrong' for DataCest::test must return iterable data, got int\n");
     }
 
     public function explainsThatAnActorIsMissing(CliTester $I): void
@@ -243,5 +247,23 @@ final class LifecycleCest
         $I->seeSuccess();
         $I->assertSame(1, preg_match('~\[project\].*\[unit\].*\[suites\]~s', $I->grabOutput()), $I->grabOutput());
         $I->assertSame(1, substr_count($I->grabOutput(), '[suites]'));
+    }
+
+    public function preparesModulesForUnitTests(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [\\Shop]}}}");
+        $I->writeProjectFile('classes.php', '<?php class Shop extends Codeception\Module { protected array $config = ["open" => "no"]; function _before(Codeception\TestInterface $t) { echo "[open: {$this->config["open"]}]"; } }');
+        $I->writeProjectFile('tests/Unit/ATest.php', '<?php class ATest extends Codeception\Test\Unit { protected function open(Shop $shop, UnitTester $I, Codeception\Scenario $scenario) { $shop->_reconfigure(["open" => "yes"]); } #[Codeception\Attribute\Prepare("open")] function testA() ' . Codecept::PASS . ' function testB() ' . Codecept::PASS . ' }');
+        $I->runCodecept('run');
+        $I->assertMatchesRegularExpression('~\[open: yes\].*\[open: no\]~s', $I->grabOutput());
+    }
+
+    public function showsWhatModulesAddToAFailure(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [Asserts, \\Shop]}}}");
+        $I->writeProjectFile('classes.php', '<?php class Shop extends Codeception\Module { function _failed(Codeception\TestInterface $t, Exception $e) { $t->getScenario()->comment("closed"); } }');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function a(UnitTester $I) { $I->assertTrue(false); } }');
+        $I->runCodecept('run');
+        $I->seeInOutput("Scenario Steps:\n\n 2. // closed\n 1. \$I->assertTrue(false)");
     }
 }

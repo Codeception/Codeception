@@ -26,6 +26,8 @@ abstract class Command extends \Symfony\Component\Console\Command\Command
     protected const int VALUE = InputOption::VALUE_REQUIRED;
     protected const int VALUES = InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY;
 
+    protected const array OVERRIDE = ['override' => ['o', self::VALUES, 'Override config values']];
+
     private const array DESCRIPTIONS = [
         'suite' => 'Name of a suite',
         'test' => 'File of the suite, or directory',
@@ -60,7 +62,7 @@ abstract class Command extends \Symfony\Component\Console\Command\Command
         }
         $text = trim(preg_replace(['~^/\*\*|\*/$~', '~^\h*\* ?~m'], '', (string) new \ReflectionClass(static::class)->getDocComment()));
         $this->setDescription(static::DESCRIPTION ?? rtrim((string) strtok($text, "\n"), ':'));
-        $this->setHelp(preg_replace('~```(?:yaml)?\n?|`~', '', $text));
+        $this->setHelp(preg_replace(['~\nFull reference:.*~s', '~```(?:yaml)?\n?|`~'], '', $text));
     }
 
     public function complete(CompletionInput $input, CompletionSuggestions $suggestions): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codeception\Internal;
 
 use Codeception\Events;
+use Codeception\Exception\UselessTestException;
 
 enum Status: string
 {
@@ -18,7 +19,7 @@ enum Status: string
     public static function of(\Throwable $fail): self
     {
         return match (true) {
-            $fail instanceof UselessTest => self::Useless,
+            $fail instanceof UselessTestException => self::Useless,
             $fail instanceof \PHPUnit\Framework\IncompleteTest => self::Incomplete,
             $fail instanceof \PHPUnit\Framework\SkippedTest => self::Skipped,
             $fail instanceof \PHPUnit\Framework\AssertionFailedError => self::Failure,

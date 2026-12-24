@@ -12,6 +12,7 @@ use Codeception\Extension;
 use Codeception\Lib\Interfaces\ConsolePrinter;
 use Codeception\Subscriber\Console;
 use Codeception\Test\Descriptor;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 
 /**
  * This extension demonstrates how you can implement console output of your own.
@@ -77,8 +78,8 @@ class SimpleReporter extends Extension implements ConsolePrinter
         $this->standardReporter->afterResult($event);
     }
 
-    private function nameOf(TestEvent $event): string
+    private static function nameOf(TestEvent $event): string
     {
-        return Descriptor::getTestSignature($event->getTest()) . sprintf(' (%.2Fs)', $event->getTime());
+        return OutputFormatter::escape(Descriptor::getTestSignature($event->getTest())) . sprintf(' (%.2Fs)', $event->getTime());
     }
 }

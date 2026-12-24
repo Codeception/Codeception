@@ -10,6 +10,8 @@ use Codeception\Internal\Attributes;
 use Codeception\Internal\Terminated;
 use Codeception\Lib\Di;
 use Codeception\Lib\Notification;
+use Codeception\Util\Annotation;
+use Codeception\Util\ReflectionHelper;
 
 class DataProvider
 {
@@ -18,7 +20,9 @@ class DataProvider
     {
         $class ??= $method->getDeclaringClass();
         $params = Attributes::ofMethod($method->class, $method->name);
-        $data = $params['example'] ?? null;
+        $data = isset($params['example'])
+            ? array_map(static fn(mixed $example) => is_string($example) ? Annotation::arrayValue($example) : $example, $params['example'])
+            : null;
         foreach ($params['dataprovider'] ?? [] as $annotation) {
             $isClosure = $annotation instanceof \Closure;
             $title = 'DataProvider' . ($isClosure ? 'Closure' : " '$annotation'") . " for {$class->name}::{$method->name}";
@@ -28,7 +32,7 @@ class DataProvider
             $data ??= [];
             try {
                 $sets = $isClosure ? $annotation() : self::call($provider->getMethod($name), $providerClass, $I);
-                is_iterable($sets) || throw new InvalidTestException("$title must return iterable data, got " . gettype($sets));
+                is_iterable($sets) || throw new InvalidTestException("$title must return iterable data, got " . get_debug_type($sets));
                 foreach ($sets as $key => $value) {
                     is_string($key) && !array_key_exists($key, $data) ? $data[$key] = $value : $data[] = $value;
                 }
@@ -38,7 +42,7 @@ class DataProvider
                 throw new InvalidTestException("$title has failed: {$e->getMessage()}", previous: $e);
             }
         }
-        $data === [] && Notification::warning('Data providers returned nothing', "$class->name::$method->name");
+        $data === [] && Notification::warning('Data providers returned nothing for', "$class->name::$method->name");
         return $data;
     }
 
@@ -54,8 +58,11 @@ class DataProvider
         $di = new Di();
         $defaults = [];
         foreach ($provider->getParameters() as $i => $parameter) {
-            $type = $parameter->getType();
-            if (!$type && !$parameter->isDefaultValueAvailable() || $type instanceof \ReflectionNamedType && $I instanceof ($type->getName())) {
+            $type = ReflectionHelper::getClassFromParameter($parameter);
+            $isActor = $type === null
+                ? $i === 0 && in_array((string) $parameter->getType(), ['', 'mixed'], true) && ($I || !$parameter->isOptional())
+                : $I instanceof $type;
+            if ($isActor) {
                 $defaults[$i] = $I;
             }
         }

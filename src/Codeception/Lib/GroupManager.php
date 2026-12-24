@@ -19,8 +19,8 @@ class GroupManager
     /** @var array<string, list<string>> */
     private array $patterns = [];
 
-    /** @var array<string, array<string, list<string>>> patterns that may match the tests of a file */
-    private array $byFile = [];
+    /** @var array<string, array<string, list<string>>> names of tests by path and group, an empty one stands for all */
+    private array $byPath = [];
 
     /** @param array<string, string|list<string>> $configuredGroups */
     public function __construct(array $configuredGroups)
@@ -49,7 +49,7 @@ class GroupManager
     /** @return string[] included projects may name files relative to the project that is run */
     private static function directories(string $path): array
     {
-        return codecept_is_path_absolute($path) ? [''] : array_unique([codecept_root_dir(), Projects::$root, getcwd() . DIRECTORY_SEPARATOR]);
+        return codecept_is_path_absolute($path) ? [''] : array_unique([codecept_root_dir(), Projects::$root]);
     }
 
     /** @return string[] */
@@ -74,7 +74,9 @@ class GroupManager
         foreach (self::candidates($path) as $candidate) {
             [$file, $test] = self::split($candidate);
             if ($real = realpath($candidate) ?: realpath($file)) {
-                $this->patterns[$group][] = strtr($real, '\\', '/') . (file_exists($candidate) ? '' : $test);
+                $test = file_exists($candidate) ? '' : $test;
+                $this->patterns[$group][] = strtr($real, '\\', '/') . $test;
+                $this->byPath[strtr($real, '\\', '/')][$group][] = $test;
                 return;
             }
         }
@@ -107,20 +109,16 @@ class GroupManager
         }
         $given = codecept_absolute_path(Descriptor::getTestFileName($test));
         $file = strtr(realpath($given) ?: $given, '\\', '/');
-        $name = $file . strtr(substr(codecept_absolute_path(Descriptor::getTestFullName($test)), strlen($given)), '\\', '/');
+        $name = strtr(substr(codecept_absolute_path(Descriptor::getTestFullName($test)), strlen($given)), '\\', '/');
         $metadata = $test instanceof TestInterface ? $test->getMetadata() : null;
-        $base = $metadata?->getIndex() === null ? $name : "$file:" . strtr($metadata->getName(), '\\', '/');
-        $matches = static fn(string $pattern) => $pattern === $file
-            || str_starts_with($file, rtrim($pattern, '/') . '/')
-            // methods and scenarios are matched by the beginning of their names, but data sets by the whole: #1 isn't #10
-            || str_starts_with($pattern, "$file:") && str_starts_with($base, $pattern)
-            || trim($pattern) === trim($name)
-            || $test instanceof Gherkin && mb_strtolower($pattern) === mb_strtolower($base);
-        $this->byFile[$file] ??= array_filter(array_map(static fn(array $patterns) => array_filter(
-            $patterns,
-            static fn(string $pattern) => str_starts_with($file, rtrim($pattern, '/')) || stripos($pattern, "$file:") === 0,
-        ), $this->patterns));
-        $matching = array_filter($this->byFile[$file], static fn(array $patterns) => array_any($patterns, $matches));
+        $base = $metadata?->getIndex() === null ? $name : ':' . strtr($metadata->getName(), '\\', '/');
+        // methods and scenarios are matched by the beginning of their names, but data sets by the whole: #1 isn't #10
+        $matches = static fn(string $pattern) => str_starts_with($base, $pattern) || trim($pattern) === trim($name)
+            || $test instanceof Gherkin && in_array(mb_strtolower($pattern), [mb_strtolower($base), ':' . mb_strtolower($metadata->getFeature())], true);
+        $matching = array_filter($this->byPath[$file] ?? [], static fn(array $patterns) => array_any($patterns, $matches));
+        for ($path = $file; $path !== dirname($path); $path = dirname($path)) {
+            $matching += array_filter($this->byPath[dirname($path)] ?? [], static fn(array $patterns) => in_array('', $patterns, true));
+        }
         return array_values(array_unique([...$groups, ...array_map(strval(...), array_keys($matching))]));
     }
 }

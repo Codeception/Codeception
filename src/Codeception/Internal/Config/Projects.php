@@ -12,11 +12,12 @@ final class Projects
     public static string $root = '';
 
     /** @return iterable<string|null, array> */
-    public static function load(?string $file = null, array $overrides = [], array $shared = []): iterable
+    public static function load(array $shared = []): iterable
     {
         self::$root = Configuration::projectDir();
         $root = rtrim(self::$root, DIRECTORY_SEPARATOR);
-        $file = $file === null ? $root : Configuration::file();
+        [$file, $overrides] = [Configuration::file(), Configuration::overrides()];
+        $shared += array_diff_key($overrides, array_flip(['include', 'paths', 'namespace', 'bootstrap', 'suites']));
         $queue = Configuration::includes();
         $seen = [realpath($root) ?: $root];
         yield null => Configuration::config();
@@ -27,7 +28,7 @@ final class Projects
                     continue;
                 }
                 $seen[] = $real;
-                $config = Configuration::config($path, $shared + $overrides);
+                $config = Configuration::config($path, $shared);
                 array_unshift($queue, ...array_diff(Configuration::includes(), $queue));
                 yield $path => $config;
             }

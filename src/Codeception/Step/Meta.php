@@ -48,7 +48,7 @@ class Meta extends Step
 
     public function getHtml(): string
     {
-        return $this->isSentence() ? self::escape($this->getSentence()) : parent::getHtml();
+        return $this->isSentence() ? htmlspecialchars($this->getSentence()) : parent::getHtml();
     }
 
     public function getPhpCode(int $maxLength): string

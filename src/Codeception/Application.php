@@ -10,6 +10,7 @@ use Codeception\Lib\Console\Output;
 use Composer\InstalledVersions;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\CommandLoader\FactoryCommandLoader;
+use Symfony\Component\Console\Exception\ExceptionInterface;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputDefinition;
@@ -47,17 +48,19 @@ class Application extends \Symfony\Component\Console\Application
         '_completion' => Commands\CompletionFallback::class,
     ];
 
-    /** The one that Codeception was started in, as bootstrap files may change it. */
+    /** The working directory at the start, which bootstrap files may change. */
     public static string $directory = '';
 
     public function __construct()
     {
         parent::__construct('Codeception', Codecept::VERSION);
         method_exists($this, 'setCatchErrors') && $this->setCatchErrors();
-        $this->setCommandLoader(new FactoryCommandLoader(array_map(
-            static fn(string $name) => static fn() => new (self::COMMANDS[$name])($name),
-            array_combine(array_keys(self::COMMANDS), array_keys(self::COMMANDS)),
-        )));
+        $factories = [];
+        foreach (self::COMMANDS as $name => $class) {
+            $factories[$name] = static fn() => new $class($name);
+        }
+        $factories['selfupdate'] = $factories['self-update'];
+        $this->setCommandLoader(new FactoryCommandLoader($factories));
     }
 
     public function registerCustomCommands(?string $config = null): void
@@ -67,8 +70,7 @@ class Application extends \Symfony\Component\Console\Application
         foreach ($classes as $class) {
             class_exists($class) || throw new ConfigurationException("Extension: Command class $class not found");
             is_subclass_of($class, CustomCommandInterface::class) || throw new ConfigurationException("Extension: Command $class must implement the interface " . CustomCommandInterface::class);
-            $command = new $class($class::getCommandName());
-            method_exists($this, 'addCommand') ? $this->addCommand($command) : $this->add($command);
+            $this->addCommands([new $class($class::getCommandName())]);
         }
     }
 
@@ -76,8 +78,9 @@ class Application extends \Symfony\Component\Console\Application
     {
         self::$directory = (string) getcwd();
         if (($_SERVER['argv'][1] ?? '') === '_complete') {
-            $items = [...$this->getDefinition()->getArguments(), ...$this->getDefinition()->getOptions()];
-            $this->setDefinition(new InputDefinition(array_filter($items, static fn($item) => $item->getName() !== 'config')));
+            // the shortcut of `config` belongs to another option of this command
+            $options = ['config' => new InputOption('config', null, InputOption::VALUE_OPTIONAL)] + $this->getDefinition()->getOptions();
+            $this->setDefinition(new InputDefinition([...$this->getDefinition()->getArguments(), ...array_values($options)]));
         }
         $output ??= new Output();
         try {
@@ -95,13 +98,13 @@ class Application extends \Symfony\Component\Console\Application
     {
         if ($input->hasParameterOption(['--version', '-V'], true)) {
             $output->writeln($this->getLongVersion() . "\n\nInstalled modules:");
-            foreach (preg_grep('~^codeception/(?:module|lib)-~', InstalledVersions::getInstalledPackages()) as $package) {
+            foreach (preg_grep('~^codeception/module-~', InstalledVersions::getInstalledPackages()) as $package) {
                 $output->writeln(sprintf('  %-34s %s', $package, InstalledVersions::getPrettyVersion($package)));
             }
             return Command::SUCCESS;
         }
         if (!in_array($this->getCommandName($input), ['bootstrap', 'init'], true)) {
-            $config = $this->getCommandName($input) === '_complete' ? null : $input->getParameterOption(['--config', '-c'], null, true);
+            $config = $this->getCommandName($input) === '_complete' ? null : $input->getParameterOption(['--config', '-c'], null, true) ?? $input->getOption('config');
             $isLoaded = false;
             register_shutdown_function(static function () use (&$isLoaded, $output): void {
                 if (!$isLoaded) {
@@ -126,7 +129,7 @@ class Application extends \Symfony\Component\Console\Application
     {
         try {
             $input->bind($this->getDefinition());
-        } catch (\Symfony\Component\Console\Exception\ExceptionInterface) {
+        } catch (ExceptionInterface) {
         }
         return parent::getCommandName($input);
     }
@@ -138,8 +141,8 @@ class Application extends \Symfony\Component\Console\Application
             new InputArgument('command', InputArgument::REQUIRED, 'The command to execute'),
             new InputOption('config', 'c', InputOption::VALUE_OPTIONAL, 'Use custom path for config'),
             new InputOption('help', 'h', $flag, 'Display help for the given command'),
-            new InputOption('silent', '', $flag, 'Do not output any message'),
-            new InputOption('quiet', 'q', $flag, 'Do not output any message'),
+            new InputOption('silent', '', $flag, 'Only output suites and results (run), skip questions (generate:stepobject), output nothing (other commands)'),
+            new InputOption('quiet', 'q', $flag, 'Only display errors'),
             new InputOption('verbose', 'v|vv|vvv', $flag, 'Increase the verbosity of messages: v for normal output, vv for steps and debug, vvv for debug'),
             new InputOption('version', 'V', $flag, 'Display this application version'),
             new InputOption('colors', '', $flag, 'Use colors in output'),
@@ -160,14 +163,19 @@ class Application extends \Symfony\Component\Console\Application
             $output->ascii = $has('--no-ansi');
         }
         if ($has('--silent')) {
-            $output->setVerbosity(in_array($this->getCommandName($input), ['run', 'generate:stepobject', 'g:stepobject'], true) ? Output::VERBOSITY_NORMAL : Output::VERBOSITY_QUIET);
+            $isOwn = in_array($this->getCommandName($input), ['run', 'generate:stepobject', 'g:stepobject'], true);
+            $output->setVerbosity($isOwn ? Output::VERBOSITY_NORMAL : Output::VERBOSITY_QUIET);
+            if ($isOwn) { // commands that tests start would be silent as well
+                $_ENV['SHELL_VERBOSITY'] = $_SERVER['SHELL_VERBOSITY'] = 0;
+                putenv('SHELL_VERBOSITY=0');
+            }
         }
     }
 
     protected function doRenderThrowable(\Throwable $e, OutputInterface $output): void
     {
         do {
-            $title = $output->isVerbose() || !$e instanceof ConfigurationException ? '[' . $e::class . '] ' : '';
+            $title = $output->isVerbose() || !$e instanceof ConfigurationException && !$e instanceof ExceptionInterface ? '[' . $e::class . '] ' : '';
             $output->writeln("\n<error>$title" . OutputFormatter::escape($e->getMessage()) . '</error>', Output::VERBOSITY_QUIET);
             if ($output->isVerbose()) {
                 $output->writeln("\nException trace:");
@@ -180,6 +188,6 @@ class Application extends \Symfony\Component\Console\Application
 
     public function renderThrowable(\Throwable $e, OutputInterface $output): void
     {
-        $this->doRenderThrowable($e, $output);
+        $e instanceof ExceptionInterface ? parent::renderThrowable($e, $output) : $this->doRenderThrowable($e, $output);
     }
 }

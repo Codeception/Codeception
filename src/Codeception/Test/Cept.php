@@ -24,7 +24,6 @@ class Cept extends ScenarioTest
 
     public function test(): void
     {
-        $this->createActor();
         $scenario = $this->getScenario();
         (function () use ($scenario): void {
             require $this->getFileName();
@@ -49,6 +48,6 @@ class Cept extends ScenarioTest
     public function toString(): string
     {
         $feature = $this->getMetadata()->getFeature();
-        return $this->getSignature() . ($feature === '' ? '' : ': ' . ucfirst($feature));
+        return $this->getSignature() . ($feature === '' ? '' : ': ' . mb_ucfirst($feature));
     }
 }

@@ -34,7 +34,7 @@ class ConfigValidate extends Command
 {
     protected const array ARGUMENTS = ['suite' => self::OPTIONAL];
 
-    protected const array OPTIONS = ['override' => ['o', self::VALUES, 'Override config values']];
+    protected const array OPTIONS = self::OVERRIDE;
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {

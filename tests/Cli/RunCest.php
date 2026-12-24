@@ -27,6 +27,7 @@ final class RunCest
     #[Examples(['Unit', '--filter', 'adds'], 'OK (3 tests, 3 assertions)')]
     #[Examples(['Unit', '--filter', '/CalculatorTest:(adds|subtracts)$/'], 'OK (3 tests, 3 assertions)')]
     #[Examples(['Unit', '--grep', '~:passes$~'], 'OK (1 test, 1 assertion)')]
+    #[Examples(['Unit', '--grep', 'calculatorTEST:Adds'], 'OK (3 tests, 3 assertions)')]
     #[Examples(['Unit', '-g', 'fast'], 'OK (1 test, 1 assertion)')]
     #[Examples(['Unit', '-g', 'listed'], 'OK (3 tests, 3 assertions)')]
     #[Examples(['Unit', '-g', 'broken', '-x', 'broken'], 'No tests executed')]
@@ -68,7 +69,7 @@ final class RunCest
 
     public function drawsRandomDataFromTheSeed(CliTester $I): void
     {
-        $I->writeProjectFile('tests/Unit/RandomTest.php', '<?php class RandomTest extends PHPUnit\Framework\TestCase { #[PHPUnit\Framework\Attributes\DataProvider("numbers")] function testNumber($n) { echo "<$n>"; $this->assertIsInt($n); } static function numbers() { return ["n" . mt_rand() => [1]]; } }');
+        $I->writeProjectFile('tests/Unit/RandomTest.php', '<?php class RandomTest extends PHPUnit\Framework\TestCase { #[PHPUnit\Framework\Attributes\DataProvider("numbers")] function testNumber($n) { $this->assertIsInt($n); } static function numbers() { return ["n" . mt_rand() => [1]]; } }');
         $names = [];
         foreach (['5', '5', '6'] as $seed) {
             $I->runCodecept('run', 'Unit', 'RandomTest', '--seed', $seed);
@@ -98,17 +99,20 @@ final class RunCest
     {
         $I->writeProjectFile('tests/Unit/ExitCest.php', '<?php class ExitCest { public function exits() { exit(0); } }');
         $I->runCodecept('run', 'Unit', 'ExitCest');
-        $I->seeFailure();
+        $I->seeExitCode(125);
+        $I->seeInOutput('COMMAND DID NOT FINISH PROPERLY');
+        $I->runCodecept('run', 'Unit', 'ExitCest', '-q');
         $I->seeInOutput('COMMAND DID NOT FINISH PROPERLY');
     }
 
     public function writesReports(CliTester $I): void
     {
-        $I->runCodecept('run', 'Unit', '--xml', '--html');
-        $xml = simplexml_load_string($I->grabProjectFile('tests/_output/report.xml'));
+        $I->runCodecept('run', 'Unit', '--xml', 'own.xml', '--html=own.html', '--phpunit-xml=');
+        $I->grabProjectFile('tests/_output/phpunit-report.xml');
+        $xml = simplexml_load_string($I->grabProjectFile('tests/_output/own.xml'));
         $I->assertSame(['10', '1', '1'], array_map(strval(...), [$xml->testsuite['tests'], $xml->testsuite['errors'], $xml->testsuite['failures']]));
         $I->assertCount(10, $xml->xpath('//testcase'));
-        $I->assertStringContainsString('I assert same <span', $I->grabProjectFile('tests/_output/report.html'));
+        $I->assertStringContainsString('I assert same <span', $I->grabProjectFile('tests/_output/own.html'));
     }
 
     public function explainsMistakes(CliTester $I): void
@@ -116,9 +120,6 @@ final class RunCest
         $I->runCodecept('run', 'Unknown');
         $I->seeFailure();
         $I->seeInOutput("Suite 'Unknown' could not be found");
-        $I->runCodecept('run', 'Unit', 'CalculatorTest:adds', '--filter', 'x');
-        $I->seeFailure();
-        $I->seeInOutput("--filter can't be used together with the name of a test");
         $I->runCodecept('run', '-o', 'nonsense', '-o', 'settings: shuffle: true');
         $I->seeFailure();
         $I->seeInOutput('--override should have config passed as "key: value"');
@@ -135,8 +136,9 @@ final class RunCest
             [['tests/Unit/deep/InnerCest.php:a'], 1],
             [['Unit', 'deep'], 2],
             [['Unit', 'deep/InnerCest:b'], 1],
-            [['tests/', '--skip', 'Web', '--skip', 'Features', '--skip', 'Steps', '--filter', 'Inner'], 2],
+            [['tests/', '--skip', 'Web', '--skip', 'Features,Steps', '--filter', 'Inner'], 2],
             [[':b$', '--skip', 'Web'], 1],
+            [['Unit,Steps', ':b$'], 1],
         ];
         foreach ($commands as [$arguments, $count]) {
             $I->runCodecept('run', ...$arguments);
@@ -153,7 +155,6 @@ final class RunCest
             'is not supported' => ['Unit', 'notes.txt'],
             'File or path not found' => ['Unit', 'MissingCest.php'],
             'missing.php can\'t be loaded' => ['Unit', '--bootstrap', 'missing.php'],
-            'Wildcard options can not be combined' => ['*::Unit,shop::Unit'],
             'Class `Nobody` is not defined' => ['Unit', '--ext', 'Nobody'],
             "can't be used together" => ['Unit', 'CalculatorTest:adds', '--filter', 'x'],
         ];
@@ -162,6 +163,9 @@ final class RunCest
             $I->seeFailure();
             $I->seeInOutput($message);
         }
+        $I->runCodecept('run', '*::Unit,shop::Unit');
+        $I->seeExitCode(2);
+        $I->seeInOutput('Wildcard options can not be combined');
         $I->amInAnEmptyProject();
         $I->runCodecept('run');
         $I->seeFailure();
@@ -170,7 +174,7 @@ final class RunCest
 
     public function warnsAboutTheConfiguration(CliTester $I): void
     {
-        $I->writeProjectFile('codeception.yml', $I->grabProjectFile('codeception.yml') . "\nreporters: {report: Custom}\nsettings: {memory_limit: -1}\n");
+        $I->writeProjectFile('codeception.yml', $I->grabProjectFile('codeception.yml') . "\nreporters: {report: Custom}\n");
         $I->writeProjectFile('tests/early.php', '<?php echo "[bootstrap]";');
         $I->writeProjectFile('tests/Unit/EnvCest.php', '<?php class EnvCest { /** @env mars */ function a() {} function b() {} }');
         $I->runCodecept('run', 'Unit', 'EnvCest', '--bootstrap', 'tests/early.php');

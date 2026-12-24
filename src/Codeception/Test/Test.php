@@ -9,7 +9,7 @@ use Codeception\Exception\TestRuntimeException;
 use Codeception\Test\Interfaces\Descriptive;
 use Codeception\Test\Interfaces\Reported;
 use Codeception\TestInterface;
-use PHPUnit\Framework\SkippedWithMessageException;
+use PHPUnit\Framework\Assert;
 use PHPUnit\Metadata\Api\CodeCoverage;
 use SebastianBergmann\CodeCoverage\Test\Target\TargetCollection;
 use SebastianBergmann\CodeCoverage\Test\TestStatus;
@@ -46,12 +46,12 @@ abstract class Test implements TestInterface, Descriptive, Reported
 
     public function getNumAssertions(): int
     {
-        return \PHPUnit\Framework\Assert::getCount();
+        return Assert::getCount();
     }
 
     public function markTestSkipped(string $message = ''): never
     {
-        throw new SkippedWithMessageException($message);
+        Assert::markTestSkipped($message);
     }
 
     public function codeCoverageStart(): void
@@ -67,10 +67,11 @@ abstract class Test implements TestInterface, Descriptive, Reported
             $name = $status === self::STATUS_OK ? 'success' : 'failure';
             PhpCodeCoverageFactory::build()->stop(
                 true,
-                // an enumeration since version 14 of the library
+                // an enumeration since php-code-coverage 14
                 enum_exists(TestStatus::class) ? TestStatus::from($name) : \SebastianBergmann\CodeCoverage\Test\TestStatus\TestStatus::$name(),
                 TargetCollection::fromArray($this->getLinesToBeCovered()),
                 TargetCollection::fromArray($this->getLinesToBeUsed()),
+                $time,
             );
         }
     }

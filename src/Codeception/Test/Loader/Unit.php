@@ -41,7 +41,10 @@ class Unit implements LoaderInterface
                 }
                 $params = Attributes::ofMethod($class, $method->name);
                 $sets = isset($params['example']) || isset($params['dataprovider']) ? self::dataFor($method, $reflection) : null;
-                // without data the test fails, as its arguments are missing
+                if ($sets === [] && array_any($method->getAttributes(), static fn(\ReflectionAttribute $attribute) => $attribute->getArguments()['skipWhenEmpty'] ?? false)) {
+                    $params['skip'] = ['The data provider returned nothing'];
+                }
+                // without data, a test that takes arguments fails
                 foreach ($sets ?: [null] as $name => $data) {
                     $case = new $class($method->name);
                     if ($data !== null) {

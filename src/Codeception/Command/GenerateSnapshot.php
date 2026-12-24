@@ -33,7 +33,7 @@ class GenerateSnapshot extends Generator
             {{$constructor}
                 protected function fetchData(): array|string|false
                 {
-                    // return the data to be compared with the one of the first run
+                    // return the data to compare with that of the first run
                     return [];
                 }
             }

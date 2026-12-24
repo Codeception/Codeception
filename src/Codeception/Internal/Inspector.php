@@ -13,6 +13,7 @@ use Codeception\Exception\ConfigurationException;
 use Codeception\Internal\Report\ConsoleReport;
 use Codeception\Lib\Console\Output;
 use Codeception\SuiteManager;
+use Codeception\Test\Cest;
 use Codeception\Test\Gherkin;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\Test\Loader;
@@ -56,15 +57,16 @@ final readonly class Inspector
     {
         $report = new ConsoleReport($this->output, new Options(steps: true));
         $this->dispatcher->addListener(Events::STEP_BEFORE, $report->printStep(...));
-        foreach ($this->loadScenarios() as $test) {
+        $tests = $this->loadScenarios();
+        $tests || $this->output->line("Suite {$this->settings['name']} has no scenarios to show");
+        foreach ($tests as $test) {
             $this->output->writeln('');
             $report->printTestStart(new TestEvent($test));
-            $problem = $this->play($test);
+            $problem = self::play($test);
             $metadata = $test->getMetadata();
             if ($metadata->isBlocked()) {
                 $this->output->line("\n " . ($metadata->getSkip() !== null ? 'SKIPPED' : 'INCOMPLETE'), 'pending');
                 $this->output->line($metadata->getSkip() ?? $metadata->getIncomplete());
-                $test instanceof Gherkin && $this->output->line('Run gherkin:snippets to define missing steps');
             } elseif ($problem) {
                 $this->output->line("\n The rest depends on real results: {$problem->getMessage()}", 'pending');
             }
@@ -97,7 +99,7 @@ final readonly class Inspector
                     #[\\Codeception\\Attribute\\$type($literal)]
                     public function $name($signature)
                     {
-                        throw new \\PHPUnit\\Framework\\IncompleteTestError($message);
+                        \\PHPUnit\\Framework\\Assert::markTestIncomplete($message);
                     }
 
                 PHP);
@@ -134,16 +136,19 @@ final readonly class Inspector
         $path = (string) $this->path;
         $isFound = $path === '' || file_exists($path) || file_exists($this->settings['path'] . $path) || !str_ends_with($path, '.feature');
         $manager->loadTests($isFound ? $this->path : null);
-        $tests = array_filter($manager->getSuite()->getTests(), static fn($test) => $test instanceof ScenarioDriven && ($isFound || str_ends_with($test->getMetadata()->getFilename(), "/$path")));
+        $tests = array_filter($manager->getSuite()->getTests(), static fn(TestInterface $test) => $test instanceof ScenarioDriven && ($isFound || str_ends_with($test->getMetadata()->getFilename(), "/$path")));
         $isFound || $tests || throw new ConfigurationException("File or path not found: $path");
-        $services = ['di' => $manager->di, 'dispatcher' => $this->dispatcher, 'modules' => new DryModules($manager->getModuleContainer())];
-        array_walk($tests, static fn(TestInterface $test) => $test->getMetadata()->setServices(['di' => clone $manager->di] + $services));
+        $modules = new DryModules($manager->getModuleContainer());
+        foreach ($tests as $test) {
+            $test->getMetadata()->setServices(['di' => clone $manager->di, 'dispatcher' => $this->dispatcher, 'modules' => $modules]);
+        }
         return $tests;
     }
 
-    private function play(TestInterface $test): ?\Throwable
+    private static function play(TestInterface $test): ?\Throwable
     {
         try {
+            $test instanceof Cest && $test->getMetadata()->getService('di')->injectDependencies($test->getTestInstance());
             $test->test();
             return null;
         } catch (\Throwable $problem) {
@@ -156,7 +161,7 @@ final readonly class Inspector
     {
         $parameters = [];
         $counts = ['arg' => 0, 'num' => 0];
-        $pattern = preg_replace_callback('~"[^"]*"|(?<!\w)(?:-(?=\d)|\p{Sc})?\d+(?:[.,]\d+)*\p{Sc}?(?!\w)~u', static function (array $match) use (&$parameters, &$counts): string {
+        $pattern = preg_replace_callback('~"[^"]*"|(?<!\w)(?:-(?=\d)|\p{Sc})?\d++(?:[.,]\d++)*+\p{Sc}?(?!\w)~u', static function (array $match) use (&$parameters, &$counts): string {
             $kind = $match[0][0] === '"' ? 'arg' : 'num';
             $name = $kind . ++$counts[$kind];
             $parameters[] = "\$$name";

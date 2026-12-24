@@ -16,6 +16,7 @@ use Codeception\Step;
 use Codeception\Step\Comment;
 use Codeception\Step\Meta;
 use Codeception\Util\FileSystem;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 
 /**
  * Saves a screenshot of each step in acceptance tests and shows them as a slideshow on one HTML page (here's an [example](https://codeception.com/images/recorder.gif)).
@@ -80,13 +81,13 @@ class Recorder extends Extension
         <!DOCTYPE html>
         <html lang="en"><head><meta charset="utf-8"><title>%1$s</title><style>
         body{font:16px/1.5 system-ui,sans-serif;margin:0;color:#222}header{background:%2$s;color:#fff;padding:.7rem 1rem}
-        figure{display:none;margin:0;text-align:center}figure:target,figure.first{display:block}
-        figure:target~figure.first{display:none}img{max-width:100%%;max-height:80vh;border:1px solid #ccc}
+        figure{display:none;margin:0;text-align:center}figure:target,body:not(:has(figure:target)) figure:first-of-type{display:block}
+        img{max-width:100%%;max-height:80vh;border:1px solid #ccc}
         figcaption{padding:.7rem}nav a{padding:0 1rem}.failed{color:#dc3545;font-weight:600}li{margin:.3rem 0}
         </style></head><body><header>%1$s</header>
         %3$s
         <script>
-        const slides=[...document.querySelectorAll('figure[id]')];
+        const slides=[...document.querySelectorAll('figure')];
         addEventListener('keydown',e=>{
           const step={ArrowRight:1,ArrowLeft:-1}[e.key],at=Math.max(0,slides.findIndex(s=>'#'+s.id===location.hash));
           if(step&&slides[at+step])location.hash=slides[at+step].id
@@ -240,19 +241,18 @@ class Recorder extends Extension
         }
         $color = $this->problems ? $this->config['error_color'] : $this->color;
         $this->messages = [...$this->messages, ...$this->problems];
-        $html = '';
+        $html = "<p><a href=\"../records.html\">Recorded tests</a></p>\n";
         $last = count($this->slides);
         foreach ($this->slides as $i => $slide) {
             $number = $i + 1;
-            $html .= "<figure id=\"$number\"><figcaption" . ($slide['failed'] ? ' class="failed"' : '') . '>' . $this->escape($slide['step']) . " <small>$slide[time]</small>"
+            $html .= "<figure id=\"$number\"><figcaption" . ($slide['failed'] ? ' class="failed"' : '') . '>' . htmlspecialchars($slide['step']) . " <small>$slide[time]</small>"
                 . '<nav>' . ($i ? "<a href=\"#$i\">&larr;</a>" : '') . "$number / $last" . ($number < $last ? '<a href="#' . ($number + 1) . '">&rarr;</a>' : '') . "</nav></figcaption>\n"
                 . "<img src=\"$slide[file]\" alt=\"\"></figure>\n";
         }
-        $html .= str_replace('<figure id="1">', '<figure class="first">', strtok($html, "\n") . "\n" . strtok("\n") . "\n");
-        file_put_contents("$path/index.html", $this->page($this->escape($event->getTest()->toString()), $color, $html));
+        file_put_contents("$path/index.html", self::page(htmlspecialchars($event->getTest()->toString()), $color, $html));
         $metadata = $event->getTest()->getMetadata();
         $suite = ucfirst((string) $metadata->getCurrent('suite')) . ($metadata->getCurrent('env') ? " ({$metadata->getCurrent('env')})" : '');
-        self::$recordings[$this->getLogDir()][$suite][basename($metadata->getFilename())][] = [$this->getTestLabel($event), $color, $directory];
+        self::$recordings[$this->getLogDir()][$suite][basename($metadata->getFilename())][] = [self::getTestLabel($event), $color, $directory];
         $metadata->addReport('recorder', "$path/index.html");
     }
 
@@ -261,51 +261,47 @@ class Recorder extends Extension
         if ($recordings = self::$recordings[$this->getLogDir()] ?? []) {
             $list = '';
             foreach ($recordings as $suite => $files) {
-                $list .= "<h2>{$this->escape($suite)}</h2>\n";
+                $list .= "<h2>" . htmlspecialchars($suite) . "</h2>\n";
                 foreach ($files as $file => $tests) {
                     $links = array_map(fn(array $test) => "<li><a style=\"color:{$this->color($test[1])}\" href=\"$test[2]/index.html\">$test[0]</a></li>\n", $tests);
-                    $list .= "<h3>{$this->escape($file)}</h3>\n<ul>\n" . implode('', $links) . "</ul>\n";
+                    $list .= "<h3>" . htmlspecialchars($file) . "</h3>\n<ul>\n" . implode('', $links) . "</ul>\n";
                 }
             }
             $file = $this->getLogDir() . 'records.html';
-            file_put_contents($file, $this->page('Recorded tests', 'secondary', $list));
+            file_put_contents($file, self::page('Recorded tests', 'secondary', $list));
             $this->writeln("Records saved into: file://$file");
         }
-        array_map($this->writeln(...), $this->messages);
+        array_map(fn(string $message) => $this->writeln(OutputFormatter::escape($message)), $this->messages);
         $this->messages = [];
     }
 
-    private function getTestName(TestEvent $event): string
+    private static function getTestName(TestEvent $event): string
     {
         $safe = static fn(string $name) => preg_replace('~[^\w-]~', '_', $name);
         $metadata = $event->getTest()->getMetadata();
         $name = basename($metadata->getFilename()) . '_' . $safe($metadata->getName());
         $index = (string) $metadata->getIndex();
         if ($metadata->getIndex() !== null) {
-            $name .= '_' . $safe($index) . ($safe($index) === $index ? '' : '_' . substr(md5($index), 0, 8));
+            $label = substr($safe($index), 0, 100);
+            $name .= "_$label" . ($label === $index ? '' : '_' . substr(md5($index), 0, 8));
         }
         return $name;
     }
 
-    private function getTestLabel(TestEvent $event): string
+    private static function getTestLabel(TestEvent $event): string
     {
         $metadata = $event->getTest()->getMetadata();
         $example = $metadata->getCurrent('example');
-        return $this->escape($metadata->getName() . ($example ? ' | ' . new Comment('', $example)->getArgumentsAsString(100) : ''));
+        return htmlspecialchars($metadata->getName() . ($example ? ' | ' . new Comment('', $example)->getArgumentsAsString(100) : ''));
     }
 
-    private function page(string $title, string $color, string $body): string
+    private static function page(string $title, string $color, string $body): string
     {
-        return sprintf(self::PAGE, $title, $this->color($color), $body);
+        return sprintf(self::PAGE, $title, self::color($color), $body);
     }
 
-    private function color(string $name): string
+    private static function color(string $name): string
     {
-        return self::COLORS[$name] ?? $this->escape($name);
-    }
-
-    private function escape(string $text): string
-    {
-        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE);
+        return self::COLORS[$name] ?? htmlspecialchars($name);
     }
 }

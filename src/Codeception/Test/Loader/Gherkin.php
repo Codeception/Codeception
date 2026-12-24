@@ -10,6 +10,7 @@ use Behat\Gherkin\Node\ExampleNode;
 use Behat\Gherkin\Node\FeatureNode;
 use Behat\Gherkin\Node\OutlineNode;
 use Behat\Gherkin\Node\ScenarioInterface;
+use Behat\Gherkin\Node\ScenarioNode;
 use Behat\Gherkin\Parser;
 use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
@@ -64,8 +65,10 @@ class Gherkin implements LoaderInterface
             $steps = [];
             foreach ($scenario instanceof OutlineNode ? $scenario->getExamples() : ['' => $scenario] as $index => $example) {
                 $steps[implode(' ', $example->getTags())] ??= $this->stepsFor($feature, $example);
-                $test = new GherkinTest($feature, $example, $steps[implode(' ', $example->getTags())], $index === '' ? null : $index);
-                $example instanceof ExampleNode && $test->getMetadata()->setName($scenario->getTitle() . ' | ' . implode(', ', $example->getTokens()));
+                $node = $example instanceof ExampleNode
+                    ? new ScenarioNode($scenario->getTitle() . ' | ' . implode(', ', $example->getTokens()), $example->getTags(), $example->getSteps(), $example->getKeyword(), $example->getLine())
+                    : $example;
+                $test = new GherkinTest($feature, $node, $steps[implode(' ', $example->getTags())], $index === '' ? null : $index);
                 $test->preload();
                 $this->tests[] = $test;
             }
@@ -132,7 +135,7 @@ class Gherkin implements LoaderInterface
 
     public function makePlaceholderPattern(string $pattern): string
     {
-        if (preg_match('~^/.*/[a-z]*$~s', $pattern)) {
+        if (preg_match('~^/.*/[a-zA-Z]*$~s', $pattern)) {
             return $pattern;
         }
         $regex = preg_replace('~"?\\\\?:\w+"?~', '(?|"((?:[^"\\\\\\\\]|\\\\\\\\.)*)"|[^\d\s"+-]?([-+]?[.,]?\d[\d.,]*)[^\d\s"]?)', preg_quote($pattern, '#'));

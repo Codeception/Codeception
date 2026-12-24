@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Codeception\Test;
 
-use Codeception\Step;
+use Codeception\Step\Comment;
 use Codeception\Test\Interfaces\Descriptive;
 use Codeception\TestInterface;
 use PHPUnit\Framework\SelfDescribing;
@@ -36,12 +36,12 @@ final class Descriptor
 
     private static function hash(array $example): string
     {
-        array_walk_recursive($example, static function (&$value): void {
+        array_walk_recursive($example, static function (mixed &$value): void {
             $value = $value instanceof \UnitEnum && !$value instanceof \BackedEnum ? $value->name : $value;
         });
         $json = json_encode($example);
         if ($json === false) {
-            $json = json_encode($example, JSON_PARTIAL_OUTPUT_ON_ERROR) . serialize(array_map(static fn($value) => is_object($value) ? $value::class : $value, $example));
+            $json = json_encode($example, JSON_PARTIAL_OUTPUT_ON_ERROR) . serialize(array_map(static fn(mixed $value) => is_object($value) ? $value::class : $value, $example));
         }
         return substr(sha1($json), 0, 7);
     }
@@ -78,7 +78,7 @@ final class Descriptor
 
     public static function getTestCaseNameAsString(string $name): string
     {
-        return ucfirst(Cest::humanize(preg_replace('~^test_?(?=[A-Z_])~', '', $name)));
+        return mb_ucfirst(Cest::humanize(preg_replace('~^test_?(?=[\p{Lu}_])~u', '', $name)));
     }
 
     public static function exampleSuffix(Metadata $metadata): string
@@ -86,7 +86,7 @@ final class Descriptor
         $index = $metadata->getIndex();
         $example = $metadata->getCurrent('example');
         return match (true) {
-            $example !== null => ' | ' . mb_strimwidth(implode(',', array_map(static fn(mixed $value) => Step::export(is_array($value) ? array_slice($value, 0, 80, true) : $value), (array) $example)), 0, 80, '...'),
+            $example !== null => ' | ' . new Comment('', (array) $example)->getArgumentsAsString(80),
             is_string($index) => " | \"$index\"",
             $index !== null => " | #$index",
             default => '',

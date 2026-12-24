@@ -42,7 +42,7 @@ final class CommandsCest
             }');
         $I->writeProjectFile('codeception.yml', $I->grabProjectFile('codeception.yml') . "extensions:\n    commands: [Support\\Greet]\n");
         $I->runCodecept('app:greet', 'you', '--loud');
-        $I->seeFailure();
+        $I->seeExitCode(3);
         $I->seeInOutput('HELLO you');
     }
 
@@ -104,6 +104,8 @@ final class CommandsCest
         $I->seeSuccess();
         $I->seeInOutput("Composer couldn't install the modules");
         $I->seeInOutput(' as 5.4.0"');
+        $I->runCodecept('init', 'Api', '--path', 'another', '-n');
+        $I->seeInOutput(' as 5.4.0"');
     }
 
     public function listsInstalledModules(CliTester $I): void
@@ -111,6 +113,7 @@ final class CommandsCest
         $I->runCodecept('--version');
         $I->seeSuccess();
         $I->assertMatchesRegularExpression('~Installed modules:\n(?:  .*\n)*  codeception/module-asserts +\S+$~m', $I->grabOutput());
+        $I->dontSeeInOutput('codeception/lib-');
         $I->runCodecept('list');
         $I->dontSeeInOutput('Installed modules:');
     }
@@ -119,14 +122,17 @@ final class CommandsCest
     #[Examples('--config=app/codeception.yml')]
     #[Examples('-c', 'app/codeception.yml')]
     #[Examples('-capp/codeception.yml')]
+    #[Examples('-vcapp/codeception.yml')]
     public function findsCustomCommandsOfAnotherProject(CliTester $I, Example $example): void
     {
         $I->amInAnEmptyProject();
-        $I->writeProjectFile('app/tests/commands.php', '<?php class Thing extends Symfony\Component\Console\Command\Command implements Codeception\CustomCommandInterface { static function getCommandName(): string { return "generate:thing"; } }');
+        $I->writeProjectFile('app/tests/commands.php', '<?php class Thing extends Symfony\Component\Console\Command\Command implements Codeception\CustomCommandInterface { static function getCommandName(): string { return "generate:thing"; } function configure(): void { $this->addOption("loud"); } function execute($input, $output): int { $output->writeln($input->getOption("loud") ? "HELLO" : "hello"); return 0; } }');
         $I->writeProjectFile('app/codeception.yml', "bootstrap: commands.php\nextensions: {commands: [Thing]}");
         $I->runCodecept(...$example);
         $I->seeSuccess();
         $I->seeInOutput('generate:thing');
+        $I->runCodecept(...['generate:thing', ...$example, '--loud']);
+        $I->seeInOutput('HELLO');
         $I->runCodecept('-c', 'missing/codeception.yml');
         $I->seeFailure();
         $I->seeInOutput('`missing/codeception.yml` could not be found');
@@ -141,5 +147,39 @@ final class CommandsCest
         $I->seeInOutput('/project-');
         $I->seeInOutput('/vendor/autoload.php');
         $I->dontSeeInOutput('/global/');
+    }
+
+    public function showsErrorsAndTheUsageOfCommands(CliTester $I): void
+    {
+        $I->runCodecept('g:cest', 'Unit');
+        $I->seeFailure();
+        $I->seeInOutput('Not enough arguments (missing: "class").');
+        $I->seeInOutput('generate:cest [-o|--override OVERRIDE] [--] <suite> <class>');
+        $I->dontSeeInOutput('Exception');
+        $I->runCodecept('g:cest', 'Nope', 'A', '-q');
+        $I->seeFailure();
+        $I->seeInOutput("Suite 'Nope' could not be found");
+        $I->runCodecept('selfupdate', '--help');
+        $I->seeSuccess();
+        $I->seeInOutput('self-update');
+        $I->runCodecept('help', 'run');
+        $I->dontSeeInOutput('Full reference');
+    }
+
+    public function letsOtherCommandsPrintDuringASilentRun(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() { $this->assertSame(["0", "0"], [getenv("SHELL_VERBOSITY"), (string) $_SERVER["SHELL_VERBOSITY"]]); }');
+        $I->runCodecept('run', '--silent');
+        $I->seeSuccess();
+    }
+
+    public function explainsWhatACommandHasToBe(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: classes.php\nextensions: {commands: [Plain]}");
+        $I->writeProjectFile('tests/classes.php', '<?php class Plain extends Symfony\Component\Console\Command\Command {}');
+        $I->runCodecept('list');
+        $I->seeFailure();
+        $I->seeInOutput('Command Plain must implement the interface Codeception\CustomCommandInterface');
     }
 }

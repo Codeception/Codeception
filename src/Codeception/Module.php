@@ -281,7 +281,7 @@ abstract class Module
 
     protected function scalarizeArray(array $array): array
     {
-        array_walk_recursive($array, static function (&$value): void {
+        array_walk_recursive($array, static function (mixed &$value): void {
             $value = $value === null || is_scalar($value) ? $value : (string) $value;
         });
         return $array;

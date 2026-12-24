@@ -89,9 +89,9 @@ abstract class Snapshot
         $this->saveAsJson = $saveAsJson;
     }
 
-    public function setSnapshotFileExtension(string $extension = 'json'): void
+    public function setSnapshotFileExtension(string $fileExtension = 'json'): void
     {
-        $this->extension = $extension;
+        $this->extension = $fileExtension;
     }
 
     protected function getFileName(): string

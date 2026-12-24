@@ -6,7 +6,7 @@ namespace Codeception;
 
 abstract class GroupObject extends Extension
 {
-    /** @var string name of the group */
+    /** @var string */
     public static $group = '';
 
     public function _before(Event\TestEvent $e)

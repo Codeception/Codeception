@@ -15,7 +15,7 @@ use Codeception\Test\TestCaseWrapper;
 
 final class JUnitReport
 {
-    /** @var array<string, array<string, list<array<string, mixed>>>> test cases by suite and class: only texts, so that tests can be freed */
+    /** @var array<string, array<string, list<array<string, mixed>>>> test cases by suite, then by file and class; only texts, so that tests can be freed */
     private array $suites = [];
 
     public function __construct(private readonly Output $output, private readonly bool $strict = false, private readonly bool $byClass = false)
@@ -28,7 +28,8 @@ final class JUnitReport
         $fields = $test instanceof Reported ? $test->getReportFields() : ['name' => $test->toString()];
         $file = $test->getMetadata()->getFilename();
         $class = $this->byClass ? $fields['class'] ?? ($test instanceof Gherkin ? $test->getFeature() : $test->getMetadata()->getName()) : '';
-        $this->suites[$outcome->suite][$class][] = [
+        $this->suites[$outcome->suite][$this->byClass ? "$file:$class" : ''][] = [
+            'class' => $class,
             'attributes' => ($this->strict ? array_diff_key($fields, ['feature' => 1]) : $fields)
                 + ['assertions' => $outcome->assertions, 'time' => sprintf('%.6F', $outcome->time)],
             'file' => $file,
@@ -48,6 +49,8 @@ final class JUnitReport
             return ['error', '', 'Useless Test'];
         }
         $title = str_replace(':', '::', Descriptor::getTestSignature($outcome->test));
+        // titles of scenarios contain their example
+        $title .= $outcome->test instanceof Gherkin ? '' : Descriptor::exampleSuffix($outcome->test->getMetadata());
         $text = "$title\n" . ConsoleReport::describe($fail);
         return [$status->isDefect() ? $status->value : 'skipped', $fail::class, $text];
     }
@@ -59,10 +62,10 @@ final class JUnitReport
         $root = $document->appendChild($document->createElement('testsuites'));
         foreach ($this->suites as $name => $classes) {
             $suite = $this->addSuite($root, ['name' => $name], array_merge(...array_values($classes)));
-            foreach ($classes as $class => $cases) {
-                $parent = $this->byClass ? $this->addSuite($suite, ['name' => $class, 'file' => $cases[0]['file']], $cases) : $suite;
+            foreach ($classes as $cases) {
+                $parent = $this->byClass ? $this->addSuite($suite, ['name' => $cases[0]['class'], 'file' => $cases[0]['file']], $cases) : $suite;
                 foreach ($cases as $case) {
-                    $this->addCase($parent, $case);
+                    self::addCase($parent, $case);
                 }
             }
         }
@@ -87,21 +90,21 @@ final class JUnitReport
         return $suite;
     }
 
-    private function addCase(\DOMElement $suite, array $case): void
+    private static function addCase(\DOMElement $suite, array $case): void
     {
         $element = $suite->appendChild($suite->ownerDocument->createElement('testcase'));
         self::setAttributes($element, $case['attributes']);
         foreach ($case['fails'] as [$name, $type, $text]) {
-            $fail = $this->addText($element, $name, $text);
+            $fail = self::addText($element, $name, $text);
             $type === '' || $fail->setAttribute('type', $type);
         }
-        $case['output'] === '' || $this->addText($element, 'system-out', $case['output']);
+        $case['output'] === '' || self::addText($element, 'system-out', $case['output']);
     }
 
-    private function addText(\DOMElement $parent, string $name, string $text): \DOMElement
+    private static function addText(\DOMElement $parent, string $name, string $text): \DOMElement
     {
         $element = $parent->appendChild($parent->ownerDocument->createElement($name));
-        $element->appendChild($parent->ownerDocument->createTextNode(self::printable($text)));
+        $element->textContent = self::printable($text);
         return $element;
     }
 

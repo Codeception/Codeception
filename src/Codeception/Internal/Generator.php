@@ -13,7 +13,9 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 abstract class Generator extends Command
 {
-    protected const array OPTIONS = ['override' => ['o', self::VALUES, 'Override config values']];
+    protected const array OPTIONS = self::OVERRIDE;
+
+    protected InputInterface $input;
 
     protected OutputInterface $output;
 
@@ -21,12 +23,12 @@ abstract class Generator extends Command
     {
         $this->loadConfig($input);
         chdir(Configuration::projectDir());
-        $this->output = $output;
+        [$this->input, $this->output] = [$input, $output];
         try {
             $this->generate(...array_slice(array_values($input->getArguments()), -count(static::ARGUMENTS)));
             return self::SUCCESS;
         } catch (ConfigurationException $e) {
-            $output->writeln('<error>' . OutputFormatter::escape($e->getMessage()) . '</error>');
+            $output->writeln('<error>' . OutputFormatter::escape($e->getMessage()) . '</error>', OutputInterface::VERBOSITY_QUIET);
             return self::FAILURE;
         }
     }
@@ -34,9 +36,9 @@ abstract class Generator extends Command
     protected function write(string $file, string $content, string $what): void
     {
         $path = self::shown($file);
+        error_clear_last();
         if (!@$this->createFile($file, $content)) {
-            $isWritable = is_file($file) || is_writable(dirname($file)) || !is_dir(dirname($file));
-            throw new ConfigurationException("File $path " . ($isWritable ? 'already exists' : "can't be written"));
+            throw new ConfigurationException("File $path " . (error_get_last() === null ? 'already exists' : "can't be written"));
         }
         $this->output->writeln("<info>$what was created in $path</info>");
     }
@@ -52,12 +54,18 @@ abstract class Generator extends Command
         foreach ($this->breakParts($name) as $part) {
             preg_match('~^[a-z_\x80-\xff][\w\x80-\xff]*$~i', $part) || throw new ConfigurationException("'$name' is not a valid name for a class");
         }
-        $file = $this->completeSuffix($this->getShortClassName($name), $suffix);
+        $class = basename($this->completeSuffix($this->getShortClassName($name), $suffix), '.php');
+        self::assertIsNoKeyword($class);
         return [
-            $this->createDirectoryFor($directory, $name) . $file,
+            $this->createDirectoryFor($directory, $name) . "$class.php",
             $this->getNamespaceHeader(trim($namespace, '\\') . '\\' . implode('\\', $this->breakParts($name))),
-            basename($file, '.php'),
+            $class,
         ];
+    }
+
+    protected static function assertIsNoKeyword(string $class): void
+    {
+        \PhpToken::tokenize("<?php $class")[1]->is(T_STRING) || throw new ConfigurationException("'$class' can't be the name of a class, as it's a keyword of PHP");
     }
 
     protected function supportTarget(string $type, string $name, ?string $suite = null): array

@@ -15,24 +15,24 @@ function codecept_pause(array $vars = []): void
     Debug::pause($vars, debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT, 2)[1]['object'] ?? null);
 }
 
-function codecept_root_dir(?string $append = ''): string
+function codecept_root_dir(?string $appendPath = ''): string
 {
-    return Configuration::projectDir() . $append;
+    return Configuration::projectDir() . $appendPath;
 }
 
-function codecept_output_dir(?string $append = ''): string
+function codecept_output_dir(?string $appendPath = ''): string
 {
-    return Configuration::outputDir() . $append;
+    return Configuration::outputDir() . $appendPath;
 }
 
-function codecept_log_dir(?string $append = ''): string
+function codecept_log_dir(?string $appendPath = ''): string
 {
-    return Configuration::outputDir() . $append;
+    return Configuration::outputDir() . $appendPath;
 }
 
-function codecept_data_dir(?string $append = ''): string
+function codecept_data_dir(?string $appendPath = ''): string
 {
-    return Configuration::dataDir() . $append;
+    return Configuration::dataDir() . $appendPath;
 }
 
 function codecept_is_path_absolute(string $path): bool

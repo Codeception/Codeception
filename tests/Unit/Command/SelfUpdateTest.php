@@ -38,7 +38,7 @@ final class SelfUpdateTest extends UnitTestCase
 
             protected function download(string $url): string
             {
-                return $this->files[$url] ?? throw new \RuntimeException("$url was not expected");
+                return $this->files[$url] ?? throw new \RuntimeException("$url was not expected", str_contains($url, '6.100.0') ? 404 : 0);
             }
         };
         $tester = new CommandTester($command);
@@ -61,6 +61,12 @@ final class SelfUpdateTest extends UnitTestCase
     {
         $archive = $this->write('codecept.phar', 'old archive');
         self::assertStringContainsString('has been updated to version 6.99.0', $this->update($archive, pending: ['6.100.0']));
+    }
+
+    public function testInstallsNoOlderReleaseWhenTheServerFails(): void
+    {
+        $this->expectExceptionMessage('6.101.0/codecept.phar.sha256 was not expected');
+        $this->update($this->write('codecept.phar'), pending: ['6.101.0']);
     }
 
     public function testKeepsTheArchiveIfTheDownloadIsDamaged(): void

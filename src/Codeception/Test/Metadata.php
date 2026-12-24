@@ -17,13 +17,13 @@ class Metadata
     private int|string|null $index = null;
 
     /** @var array<string, list<mixed>> */
-    private array $params = [];
+    private array $params = ['group' => [], 'env' => [], 'depends' => []];
 
     private array $current = [];
 
     private array $services = [];
 
-    /** @var array<string, string> */
+    /** @var array<string, mixed> */
     private array $reports = [];
 
     /** @var \Throwable[] */
@@ -82,7 +82,7 @@ class Metadata
 
     public function getGroups(): array
     {
-        return array_values(array_unique($this->params['group'] ?? []));
+        return array_values(array_unique($this->params['group']));
     }
 
     public function setGroups(array $groups): void
@@ -93,12 +93,12 @@ class Metadata
     /** @return string[] */
     public function getEnv(): array
     {
-        return $this->params['env'] ?? [];
+        return $this->params['env'];
     }
 
     public function getDependencies(): array
     {
-        return $this->params['depends'] ?? [];
+        return $this->params['depends'];
     }
 
     public function getSkip(): ?string
@@ -146,7 +146,7 @@ class Metadata
         $this->services = $services;
     }
 
-    public function addReport(string $type, string $report): void
+    public function addReport(string $type, mixed $report): void
     {
         $this->reports[$type] = $report;
     }

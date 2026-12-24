@@ -27,6 +27,7 @@ final class Codecept extends Module
 
     private int $exitCode = 0;
 
+    /** @var resource|null */
     private $server = null;
 
     public function _beforeSuite(array $settings = []): void
@@ -47,6 +48,8 @@ final class Codecept extends Module
         FileSystem::copyDir(codecept_data_dir('project'), $this->project);
         file_put_contents("$this->project/port.php", "<?php return ['port' => $this->port];");
         $this->phpOptions = $this->environment = [];
+        $this->output = $this->input = '';
+        $this->exitCode = -1;
     }
 
     public function _after(TestInterface $test): void
@@ -136,7 +139,7 @@ final class Codecept extends Module
     public function startServer(string ...$options): void
     {
         copy(dirname(__DIR__, 3) . '/vendor/codeception/c3/c3.php', "$this->project/c3.php");
-        $this->server = proc_open([PHP_BINARY, ...$options, '-S', "127.0.0.1:$this->port", 'index.php'], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, $this->project, ['AUTOLOAD' => dirname(__DIR__, 3) . '/vendor/autoload.php'] + getenv());
+        $this->server = proc_open([PHP_BINARY, ...$options, '-S', "127.0.0.1:$this->port", 'index.php'], [1 => ['null'], 2 => ['null']], $pipes, $this->project, ['AUTOLOAD' => dirname(__DIR__, 3) . '/vendor/autoload.php'] + getenv());
         for ($i = 0; $i < 100 && !@fsockopen('127.0.0.1', $this->port); $i++) {
             usleep(20_000);
         }
@@ -149,7 +152,7 @@ final class Codecept extends Module
 
     public function seeFailure(): void
     {
-        $this->assertNotSame(0, $this->exitCode, $this->output);
+        $this->assertSame(1, $this->exitCode, $this->output);
     }
 
     public function seeExitCode(int $code): void

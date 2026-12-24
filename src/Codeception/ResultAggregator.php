@@ -47,7 +47,7 @@ class ResultAggregator
         if ($outcome->status !== Status::Success) {
             $this->outcomes[] = $outcome;
         }
-        if ($this->maxDefects && $outcome->status->isDefect() && count($this->failed()) >= $this->maxDefects) {
+        if ($this->maxDefects && $outcome->status->isDefect() && count($this->failedTests()) >= $this->maxDefects) {
             $this->stop();
         }
     }
@@ -148,6 +148,12 @@ class ResultAggregator
         return $this->assertions;
     }
 
+    /** Nothing is counted as a warning, the method is only kept for callers. */
+    public function warningCount(): int
+    {
+        return 0;
+    }
+
     public function failureCount(): int
     {
         return $this->count(Status::Failure);
@@ -217,9 +223,9 @@ class ResultAggregator
         return $events;
     }
 
-    /** @return Outcome[] */
-    public function failed(): array
+    /** @return TestInterface[] */
+    public function failedTests(): array
     {
-        return array_values(array_filter($this->outcomes, static fn(Outcome $outcome) => $outcome->status->isDefect()));
+        return array_column(array_filter($this->outcomes, static fn(Outcome $outcome) => $outcome->status->isDefect()), 'test');
     }
 }

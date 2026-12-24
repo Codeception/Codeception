@@ -30,6 +30,7 @@ class GenerateSuite extends Generator
         $suite = ucfirst($suite);
         $actor ??= $suite . ($config['actor_suffix'] ?? 'Tester');
         preg_match('~^[a-z_\x80-\xff][\w\x80-\xff]*$~i', $actor) || throw new ConfigurationException("'$actor' is not a valid name for an actor");
+        self::assertIsNoKeyword($actor);
         $this->write(Configuration::testsDir() . "$suite.suite.yml", <<<YAML
             # Suite configuration, see https://codeception.com/docs/reference/Configuration
             #

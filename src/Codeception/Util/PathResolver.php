@@ -25,7 +25,7 @@ class PathResolver
         }
         $from = explode($dirSep, rtrim($projDir, $dirSep));
         $to = explode($dirSep, $path);
-        $equal = $isWindows ? static fn($a, $b) => strcasecmp($a, $b) === 0 : static fn($a, $b) => $a === $b;
+        $equal = $isWindows ? static fn(string $a, string $b) => strcasecmp($a, $b) === 0 : static fn(string $a, string $b) => $a === $b;
         while ($from && count($to) > 1 && $equal($from[0], $to[0])) {
             array_shift($from);
             array_shift($to);

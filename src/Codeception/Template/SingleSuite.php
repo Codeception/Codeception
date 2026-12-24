@@ -9,10 +9,9 @@ use Codeception\InitTemplate;
 
 abstract class SingleSuite extends InitTemplate
 {
-    protected function createSuite(string $directory, string $suite, string $yaml, bool $hasActor = true, ?string $name = null, string $test = ''): void
+    protected function createSuite(string $directory, string $suite, string $settings, string $project = '', bool $hasActor = true, ?string $name = null, string $test = ''): void
     {
         $actor = "$suite$this->actorSuffix";
-        [$settings, $project] = explode("---\n", $yaml . "---\n");
         $settings = ($hasActor ? "actor: $actor\n" : '') . "path: .\n$settings";
         $this->createFile('codeception.yml', "namespace: $this->namespace\nsupport_namespace: $this->supportNamespace\nsuites:\n    $suite:\n"
             . preg_replace('~^(?=.)~m', '        ', $settings) . <<<YAML

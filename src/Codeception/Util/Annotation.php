@@ -37,7 +37,6 @@ class Annotation
         return $value === null ? null : (string) $value;
     }
 
-    /** @return array<mixed> */
     public function fetchAll(string $annotation): array
     {
         $name = 'Codeception\Attribute\\' . ($annotation === 'example' ? 'Examples' : ucfirst($annotation));

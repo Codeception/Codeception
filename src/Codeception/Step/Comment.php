@@ -25,7 +25,7 @@ class Comment extends Step
 
     public function getHtml(): string
     {
-        return self::escape($this->action);
+        return htmlspecialchars($this->action);
     }
 
     public function getPhpCode(int $maxLength): string

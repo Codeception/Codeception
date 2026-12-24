@@ -21,9 +21,10 @@ class Acceptance extends SingleSuite
                 - Codeception\\Step\\ConditionalAssertion
                 - Codeception\\Step\\TryTo
                 - Codeception\\Step\\Retry
-            ---
+
+            YAML, <<<'YAML'
             extensions:
-                enabled: [Codeception\\Extension\\RunFailed]
+                enabled: [Codeception\Extension\RunFailed]
             params:
                 - env
 

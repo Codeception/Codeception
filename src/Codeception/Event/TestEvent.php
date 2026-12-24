@@ -8,7 +8,7 @@ use Codeception\TestInterface;
 
 class TestEvent extends \Symfony\Contracts\EventDispatcher\Event
 {
-    public function __construct(private readonly TestInterface $test, private readonly float $time = 0.0)
+    public function __construct(private readonly TestInterface $test, private readonly ?float $time = 0.0)
     {
     }
 
@@ -19,6 +19,6 @@ class TestEvent extends \Symfony\Contracts\EventDispatcher\Event
 
     public function getTime(): float
     {
-        return $this->time;
+        return $this->time ?? 0.0;
     }
 }

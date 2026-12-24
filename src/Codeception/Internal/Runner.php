@@ -37,8 +37,14 @@ final class Runner
     /** @var array<class-string, object> */
     private array $extensions = [];
 
-    public function __construct(private readonly Options $options, private readonly Output $output, private readonly Report\ConsoleReport $report)
+    /** @var array<string, mixed>|null */
+    private ?array $extensionOptions = null;
+
+    private readonly Report\ConsoleReport $report;
+
+    public function __construct(private readonly Options $options, private readonly Output $output)
     {
+        $this->report = new Report\ConsoleReport($output, $options);
         $this->result = new ResultAggregator($options->failFast);
         $this->dispatcher = new EventDispatcher();
         PhpUnit::prepare();
@@ -49,7 +55,7 @@ final class Runner
         if ($this->options->bootstrap) {
             require_once realpath($this->options->bootstrap) ?: throw new ConfigurationException("Bootstrap file {$this->options->bootstrap} can't be loaded");
         }
-        $config = Configuration::config($this->options->config, $this->options->overrides);
+        $config = Configuration::config();
         ini_set('memory_limit', (string) $config['settings']['memory_limit']);
         if (isset($config['reporters'])) {
             Notification::warning("'reporters' option is not supported! Custom reporters must be reimplemented as extensions.", '');
@@ -71,16 +77,14 @@ final class Runner
             }
         }
         $problem ??= Terminated::$last;
-        $isAborted = $problem && !$problem instanceof Terminated;
-        if (!$isAborted || !$this->result->wasSuccessful()) {
-            $this->report->finish($this->result);
-        }
+        $hasResult = !$problem || $problem instanceof Terminated || !$this->result->wasSuccessful();
+        $hasResult && $this->report->finish($this->result);
         $errorHandler = new ErrorHandler();
         $errorHandler->handle($event = new SuiteEvent(settings: $config['settings']));
         $defects = $this->result->defects();
         try {
             $this->writeReports($outputDir);
-            $this->dispatcher->dispatch(new PrintResultEvent($this->result), Events::RESULT_PRINT_AFTER);
+            $hasResult && $this->dispatcher->dispatch(new PrintResultEvent($this->result), Events::RESULT_PRINT_AFTER);
         } finally {
             $errorHandler->onFinish($event);
         }
@@ -97,6 +101,7 @@ final class Runner
         $isProject = preg_match('~^[^:]*::~', $target) && !(preg_match('~[./\\\\]~', (string) $path) && is_file((string) $file));
         $names = array_filter(explode(',', $isProject ? $target : (string) $path), strlen(...));
         $areSuites = $isProject || $target === '' || $file === null && count($names) > 1 || self::findSuite((string) $path) !== null;
+        $areSuites && ($isProject || $filter === null) || $this->options->test === '' || throw new ConfigurationException("'{$this->options->test}' can only be given after the name of a suite, not after $target");
         $areSuites ? $this->runSuites($names, $isProject ? null : $filter) : $this->runPath($path, $filter);
     }
 
@@ -143,7 +148,7 @@ final class Runner
         $executed = 0;
         $missing = $foreign;
         $root = Configuration::projectDir();
-        foreach ($this->projects() as $include => $config) {
+        foreach (self::projects() as $include => $config) {
             if ($include === null) {
                 $executed += $this->runProject($own ? array_map(self::suiteNamed(...), $own) : ($foreign ? [] : Configuration::suites()), $path, $filter);
                 if ($own && !$foreign) {
@@ -166,10 +171,10 @@ final class Runner
     }
 
     /** @return iterable<string|null, array> the project that is run and the ones it includes, which know its groups */
-    private function projects(): iterable
+    private static function projects(): iterable
     {
         $groups = Configuration::includes() ? new GroupManager(Configuration::config()['groups'])->toArray() : [];
-        return Projects::load($this->options->config, $this->options->overrides, $groups ? ['groups' => $groups] : []);
+        return Projects::load($groups ? ['groups' => $groups] : []);
     }
 
     private function runPath(?string $path, ?string $filter): void
@@ -179,7 +184,7 @@ final class Runner
         $given || throw new ConfigurationException(preg_match('~[/\\\\.]~', $path) ? "File or path not found: $path" : "Suite '$path' could not be found");
         $executed = 0;
         $isEverything = $full === realpath(Configuration::testsDir());
-        foreach ($this->projects() as $include => $config) {
+        foreach (self::projects() as $include => $config) {
             if ($isEverything || str_starts_with(Files::unify(realpath(Configuration::testsDir()) ?: Configuration::testsDir()), Files::unify($full))) {
                 $include === null || $this->output->line("\n[" . ($config['namespace'] ?: basename($include)) . "]: tests from $include", 'bold');
                 $executed += $this->runProject(Configuration::suites(), null, $filter);
@@ -298,8 +303,9 @@ final class Runner
 
     private function loadExtensions(array $config, array $except = []): array
     {
-        $options = $this->options->toArray(['verbosity' => $this->output->getVerbosity(), 'colors' => $this->output->isDecorated()] + Configuration::config()['settings']);
-        $extensions = Extensions::load($config, $this->dispatcher, $options, $except);
+        // extensions may silence the console, but not each other
+        $this->extensionOptions ??= $this->options->toArray(['verbosity' => $this->output->getVerbosity(), 'colors' => $this->output->isDecorated()] + Configuration::config()['settings']);
+        $extensions = Extensions::load($config, $this->dispatcher, $this->extensionOptions, $except);
         $this->report->isReplaced = $this->report->isReplaced
             || (Configuration::config()['settings']['silent'] ?? false)
             || array_any($extensions, static fn(object $extension) => $extension instanceof ConsolePrinter);

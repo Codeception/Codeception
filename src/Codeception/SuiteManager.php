@@ -28,7 +28,7 @@ class SuiteManager
 {
     public readonly Di $di;
 
-    public readonly ModuleContainer $moduleContainer;
+    protected readonly ModuleContainer $moduleContainer;
 
     public readonly ModuleHooks $hooks;
 

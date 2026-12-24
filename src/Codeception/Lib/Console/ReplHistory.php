@@ -36,6 +36,7 @@ class ReplHistory
 
     public function save(): void
     {
-        $this->commands && file_put_contents(Configuration::outputDir() . 'stashed-commands', implode("\n", $this->commands) . "\n");
+        $this->commands && file_put_contents(Configuration::outputDir() . 'stashed-commands', implode("\n", $this->commands) . "\n", FILE_APPEND);
+        $this->clear();
     }
 }

@@ -7,7 +7,7 @@ namespace Codeception\Attribute;
 #[\Attribute(\Attribute::TARGET_METHOD | \Attribute::IS_REPEATABLE)]
 final class Before
 {
-    public function __construct(string ...$methods)
+    public function __construct(string ...$methodNames)
     {
     }
 }

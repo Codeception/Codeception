@@ -37,6 +37,7 @@ class ConditionalAssertion extends Assertion implements GeneratedStep
         return $conditional === $action ? null : $template
             ->place('doc', "* [!] Conditional assertion: the test won't be stopped on failure\n     " . $template->getVar('doc'))
             ->place('action', $conditional)
+            ->place('return_type', '')
             ->place('step', 'ConditionalAssertion');
     }
 }

@@ -57,28 +57,32 @@ class RunProcess extends Extension
 
     protected array $config = ['sleep' => 0];
 
-    /** @var list<array{string, resource}> */
+    /** @var list<array{string, resource, resource}> command, process and its output */
     private array $processes = [];
+
+    public function _initialize(): void
+    {
+        register_shutdown_function($this->stopProcesses(...));
+    }
 
     public function startProcesses(): void
     {
         $this->stopProcesses();
-        $log = $this->getLogDir() . 'processes.log';
-        clearstatcache();
-        $offset = is_file($log) ? filesize($log) : 0;
-        foreach (array_filter($this->config, static fn($command, $key) => is_int($key) && $command, ARRAY_FILTER_USE_BOTH) as $command) {
+        foreach (array_filter($this->config, static fn(mixed $command, int|string $key) => is_int($key) && $command, ARRAY_FILTER_USE_BOTH) as $command) {
             $command = trim($command);
             $isSimple = PHP_OS_FAMILY !== 'Windows' && preg_match('~^(?!exec )[\w./-]+(?: [^&|;<>()`\n]*)?$~', $command);
-            $process = proc_open($isSimple ? "exec $command" : $command, [['pipe', 'r'], ['file', $log, 'a'], ['file', $log, 'a']], $pipes, $this->getRootDir());
+            $printed = tmpfile();
+            $process = proc_open($isSimple ? "exec $command" : $command, [['pipe', 'r'], $printed, $printed], $pipes, $this->getRootDir());
             $process || throw new ExtensionException($this, "Can't start: $command");
-            $this->processes[] = [$command, $process];
+            $this->processes[] = [$command, $process, $printed];
             $this->output->debug("[RunProcess] Starting $command");
         }
         usleep((int) ($this->config['sleep'] * 1_000_000));
-        foreach ($this->processes as [$command, $process]) {
+        foreach ($this->processes as [$command, $process, $printed]) {
             $status = proc_get_status($process);
             if (!$status['running'] && $status['exitcode'] !== 0) {
-                $lines = array_slice(explode("\n", trim(file_get_contents($log, offset: $offset))), -3);
+                rewind($printed);
+                $lines = array_slice(explode("\n", trim(stream_get_contents($printed))), -3);
                 $this->output->line("[RunProcess] Process terminated: $command\n  " . implode("\n  ", $lines), 'pending');
             }
         }
@@ -89,7 +93,7 @@ class RunProcess extends Extension
         foreach (array_reverse($this->processes) as [$command, $process]) {
             if (($status = proc_get_status($process))['running']) {
                 $this->output->debug("[RunProcess] Stopping $command");
-                $this->stop($process, $status['pid']);
+                self::stop($process, $status['pid']);
             }
             proc_close($process);
         }
@@ -97,7 +101,7 @@ class RunProcess extends Extension
     }
 
     /** @param resource $process */
-    private function stop($process, int $pid): void
+    private static function stop($process, int $pid): void
     {
         $signal = static function (int $signal) use ($process, $pid): void {
             shell_exec(PHP_OS_FAMILY === 'Windows' ? "taskkill /F /T /PID $pid 2>NUL" : "(pkill -$signal -P $pid || kill -$signal $(cat /proc/$pid/task/$pid/children)) 2>/dev/null");
@@ -110,20 +114,5 @@ class RunProcess extends Extension
                 return;
             }
         }
-    }
-
-    public function __destruct()
-    {
-        $this->stopProcesses();
-    }
-
-    public function __unserialize(array $data): void
-    {
-        throw new \BadMethodCallException('Cannot unserialize ' . self::class);
-    }
-
-    public function __serialize(): array
-    {
-        throw new \BadMethodCallException('Cannot serialize ' . self::class);
     }
 }

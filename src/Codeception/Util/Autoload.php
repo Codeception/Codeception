@@ -47,18 +47,18 @@ class Autoload
 
     public static function load(string $class): string|false
     {
-        for ($prefix = $class;; $prefix = rtrim($prefix, '\\')) {
-            $prefix = substr($prefix, 0, (int) (($position = strrpos($prefix, '\\')) === false ? 0 : $position + 1));
+        $namespace = $class;
+        do {
+            $namespace = substr($namespace, 0, (int) strrpos($namespace, '\\'));
+            $prefix = $namespace === '' ? '' : "$namespace\\";
             foreach (self::$map[$prefix] ?? [] as $directory) {
                 $file = $directory . strtr(substr($class, strlen($prefix)), '\\', DIRECTORY_SEPARATOR) . '.php';
                 if (static::requireFile($file)) {
                     return $file;
                 }
             }
-            if ($prefix === '') {
-                return false;
-            }
-        }
+        } while ($namespace !== '');
+        return false;
     }
 
     protected static function requireFile(string $file): bool

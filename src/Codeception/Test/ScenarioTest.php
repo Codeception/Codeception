@@ -38,7 +38,7 @@ abstract class ScenarioTest extends Test implements ScenarioDriven
 
     public function getScenarioText(string $format = 'text'): string
     {
-        $scenario = new Scenario($this);
+        $scenario = new Scenario(clone $this);
         $this->addStepsTo($scenario);
         return $format === 'html' ? $scenario->getHtml() : $scenario->getText();
     }
