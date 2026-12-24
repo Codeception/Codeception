@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codeception\Test\Loader;
 
 use Behat\Gherkin\Dialect\CucumberDialectProvider;
+use Behat\Gherkin\GherkinCompatibilityMode;
 use Behat\Gherkin\Lexer;
 use Behat\Gherkin\Node\ExampleNode;
 use Behat\Gherkin\Node\FeatureNode;
@@ -55,7 +56,7 @@ class Gherkin implements LoaderInterface
 
     public function loadTests(string $filename): void
     {
-        $this->parser ??= new Parser(new Lexer(new CucumberDialectProvider()));
+        $this->parser ??= new Parser(new Lexer(new CucumberDialectProvider()), GherkinCompatibilityMode::GHERKIN_42);
         try {
             $feature = $this->parser->parse(Files::read($filename), $filename);
         } catch (\Behat\Gherkin\Exception\Exception $e) {
@@ -66,8 +67,8 @@ class Gherkin implements LoaderInterface
             $isOutline = $scenario instanceof OutlineNode;
             foreach ($isOutline ? array_values($scenario->getExamples()) : [$scenario] as $index => $example) {
                 $steps[implode(' ', $example->getTags())] ??= $this->stepsFor($feature, $example);
-                $title = $scenario->getTitle() . ($example instanceof ExampleNode ? ' | ' . implode(', ', $example->getTokens()) : '');
-                $node = $example instanceof ScenarioNode ? $example : new ScenarioNode($title, $example->getTags(), $example->getSteps(), $example->getKeyword(), $example->getLine());
+                $title = $scenario->getTitle() . ($example instanceof ExampleNode ? ' | ' . str_replace("\n", '\n', implode(', ', $example->getTokens())) : '');
+                $node = $example instanceof ScenarioNode ? $example : new ScenarioNode($title, $example->getTags(), $example->getSteps(), $example->getKeyword(), $example->getLine(), $isOutline ? $scenario->getDescription() : null);
                 $test = new GherkinTest($feature, $node, $steps[implode(' ', $example->getTags())], $isOutline ? $index : null);
                 $test->preload();
                 $this->tests[] = $test;
@@ -96,7 +97,7 @@ class Gherkin implements LoaderInterface
     {
         $steps = [];
         foreach ([...$scenario->getTags(), ...$feature->getTags()] as $tag) {
-            $steps += $this->definitionsOf((array) ($this->contexts['tag'][$tag] ?? []));
+            $steps += $this->definitionsOf((array) ($this->contexts['tag'][ltrim($tag, '@')] ?? []));
         }
         foreach ($this->contexts['role'] ?? [] as $role => $classes) {
             $pattern = strtr(preg_quote($role, '~'), ['\*' => '.*', '\?' => '.']);

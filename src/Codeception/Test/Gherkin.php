@@ -32,7 +32,7 @@ class Gherkin extends ScenarioTest
         $metadata->setFeature((string) $featureNode->getTitle());
         $metadata->setFilename((string) $featureNode->getFile());
         $index === null || $metadata->setIndex($index);
-        $metadata->setParams(['group' => array_values(array_unique([...$featureNode->getTags(), ...$scenarioNode->getTags()]))]);
+        $metadata->setParams(['group' => array_values(array_unique(array_map(static fn(string $tag) => ltrim($tag, '@'), [...$featureNode->getTags(), ...$scenarioNode->getTags()])))]);
     }
 
     public function preload(): void
@@ -56,7 +56,7 @@ class Gherkin extends ScenarioTest
     {
         $this->createActor();
         $di = $this->getMetadata()->getDi();
-        array_map($this->getScenario()->runStep(...), $this->describeFeature());
+        array_map($this->getScenario()->runStep(...), $this->descriptions());
         foreach ($this->stepNodes() as $step) {
             $this->getScenario()->runStep(self::describe($step));
             foreach ($this->match($step) as [$class, $method, $arguments]) {
@@ -73,19 +73,19 @@ class Gherkin extends ScenarioTest
     protected function addStepsTo(Scenario $scenario): void
     {
         $scenario->setFeature($this->toString());
-        array_map($scenario->addStep(...), [...$this->describeFeature(), ...array_map(self::describe(...), $this->stepNodes())]);
+        array_map($scenario->addStep(...), [...$this->descriptions(), ...array_map(self::describe(...), $this->stepNodes())]);
     }
 
     /** @return Comment[] */
-    private function describeFeature(): array
+    private function descriptions(): array
     {
-        $lines = array_filter(array_map(trim(...), explode("\n", (string) $this->featureNode->getDescription())));
+        $lines = array_filter(array_map(trim(...), explode("\n", "{$this->featureNode->getDescription()}\n{$this->scenarioNode->getDescription()}")));
         return array_map(static fn(string $line) => new Comment($line), array_values($lines));
     }
 
     private static function describe(StepNode $step): Meta
     {
-        return new Meta($step->getText() . self::argumentsAsText($step), [], $step->getKeyword(), isSentence: true);
+        return new Meta($step->getText() . self::argumentsAsText($step), [], rtrim($step->getKeyword()), isSentence: true);
     }
 
     private static function argumentsAsText(StepNode $step): string
