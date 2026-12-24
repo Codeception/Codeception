@@ -141,14 +141,14 @@ class GroupManager
 
     public function groupsForTest(Test $test): array
     {
-        $filename = realpath($test->getFileName());
+        $filename = (string)realpath($test->getFileName());
         $testName = $test->getName();
         $groups = $test->getMetadata()->getGroups();
 
         foreach ($this->testsInGroups as $group => $tests) {
             /** @var string[] $tests */
             foreach ($tests as $testPattern) {
-                if ($filename == $testPattern || str_starts_with($filename . ':' . $testName, $testPattern)) {
+                if ($this->matchesPattern($test, $filename, $testName, $testPattern)) {
                     $groups[] = $group;
                 }
                 if (
@@ -161,5 +161,19 @@ class GroupManager
         }
 
         return array_unique($groups);
+    }
+
+    /**
+     * A pattern is a directory, a file or a `file:testName` pair, and has to match it as a whole.
+     */
+    private function matchesPattern(Test $test, string $filename, string $testName, string $pattern): bool
+    {
+        $fullName = $filename . ':' . $testName;
+
+        return $filename === $pattern
+            || str_starts_with($filename, $pattern . DIRECTORY_SEPARATOR)
+            || $fullName === $pattern
+            // examples of a scenario outline are named `title | values`
+            || ($test instanceof Gherkin && str_starts_with($fullName, $pattern . ' | '));
     }
 }
