@@ -1,0 +1,10 @@
+actor: DataTester
+modules:
+    enabled:
+        - Asserts
+        - Doctrine:
+            connection_callback: [Tests\Support\Database, entityManager]
+            cleanup: false # leaves it to DataFactory
+        - DataFactory:
+            factories: tests/Support/factories
+            depends: Doctrine

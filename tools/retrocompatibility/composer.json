@@ -1,0 +1,40 @@
+{
+    "name": "codeception/codeception-retrocompatibility",
+    "description": "Environment for the test suites of Codeception 5.4, which are fetched on installation",
+    "type": "project",
+    "require": {
+        "behat/gherkin": "^4.12",
+        "codeception/c3": "^2.9",
+        "codeception/lib-innerbrowser": "*",
+        "codeception/lib-web": "*",
+        "codeception/module-asserts": "*",
+        "codeception/module-cli": "*",
+        "codeception/module-db": "*",
+        "codeception/module-filesystem": "*",
+        "codeception/module-phpbrowser": "*",
+        "codeception/module-sequence": "*",
+        "codeception/module-webdriver": "*",
+        "codeception/util-universalframework": "*",
+        "monolog/monolog": "^3.0",
+        "symfony/event-dispatcher": "*"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\Support\\Step\\": "tests/cli/_steps",
+            "Project\\Command\\": "tests/data/register_command/examples"
+        },
+        "classmap": [
+            "tests/data/DummyClass.php",
+            "tests/data/DummyOverloadableClass.php",
+            "tests/data/app/data.php",
+            "tests/data/claypit/tests/_data/MyGroupHighlighter.php",
+            "tests/data/claypit/tests/_data/MyReportPrinter.php",
+            "tests/data/claypit/tests/_data/VerbosityLevelOutput.php",
+            "tests/data/fail_dependencies",
+            "tests/data/services",
+            "tests/unit/Codeception/Command/BaseCommandRunner.php",
+            "tests/unit/Codeception/Util/MockAutoload.php",
+            "tests/unit/Codeception/Util/ReflectionTestClass.php"
+        ]
+    }
+}
