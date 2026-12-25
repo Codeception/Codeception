@@ -8,6 +8,7 @@ use Codeception\Exception\ConfigurationException;
 use Codeception\Internal\Config\Merge;
 use Codeception\Internal\Config\Params;
 use Codeception\Internal\Files;
+use Codeception\Lib\Notification;
 use Codeception\Util\Autoload;
 use Symfony\Component\Yaml\Exception\ParseException;
 
@@ -81,6 +82,10 @@ class Configuration
     /** @var array<string, array>|null */
     private static ?array $environments = null;
 
+    private static ?array $suites = null;
+
+    private static array $orphans = [];
+
     public static function config(?string $file = null, array $overrides = []): array
     {
         if (self::$config !== null && (($file === null && !$overrides) || self::$lock)) {
@@ -101,14 +106,11 @@ class Configuration
         self::$file = self::$directory . basename($file);
         self::$overrides = $overrides;
 
-        self::$params = self::$environments = null;
-        $parse = static fn() => Merge::deep(self::parse($dist), $file === $dist ? [] : self::parse($file));
+        self::$params = self::$environments = self::$suites = null;
+        $parse = static fn() => Merge::deep(self::parse($dist, isProject: true), $file === $dist ? [] : self::parse($file, isProject: true));
         $own = $parse();
         self::$params = Params::load(array_values((array) ($own['params'] ?? [])));
-        if (self::$params || isset($own['extends'])) {
-            $own = $parse();
-        }
-        $config = Merge::all(self::$defaultConfig, $own, self::$appended[self::$file] ?? [], $overrides);
+        $config = Merge::all(self::$defaultConfig, $parse(), self::$appended[self::$file] ?? [], $overrides);
         $config['namespace'] = trim((string) $config['namespace'], '\\');
         self::$hasTests = isset($config['paths']['tests']) || !$config['include'];
         $config['paths'] += [
@@ -157,7 +159,7 @@ class Configuration
     }
 
     /** @param string[] $children */
-    private static function parse(string $file, array $children = []): array
+    private static function parse(string $file, array $children = [], bool $isProject = false): array
     {
         if (!is_file($file)) {
             return [];
@@ -168,11 +170,17 @@ class Configuration
             if (self::$params === null && str_contains($config['extends'], '%')) { // the params aren't known yet
                 return $config;
             }
+            if ($isProject && !is_file($parent)) {
+                $path = realpath($file) ?: $file;
+                isset(self::$orphans[$path]) || Notification::warning("Configuration file $config[extends] does not exist, extended by", $path);
+                self::$orphans[$path] = true;
+                return $config;
+            }
             is_file($parent) || throw new ConfigurationException("Configuration file $config[extends] does not exist, which $file extends");
             $parent = realpath($parent) ?: $parent;
             $children[] = realpath($file) ?: $file;
             in_array($parent, $children, true) && throw new ConfigurationException("Configuration file $parent extends itself");
-            $config = Merge::deep(self::parse($parent, $children), $config);
+            $config = Merge::deep(self::parse($parent, $children, $isProject), $config);
         }
         return $config;
     }
@@ -180,7 +188,7 @@ class Configuration
     protected static function getConfFromContents(string $contents, string $filename = '(.yml)'): array
     {
         try {
-            $config = Params::parseYaml($contents, self::$params ?? []) ?? [];
+            $config = Params::parseYaml($contents, self::$params) ?? [];
             return is_array($config) ? $config : throw new ConfigurationException("Configuration file $filename is invalid");
         } catch (ParseException $e) {
             throw new ConfigurationException("Error loading Yaml config from $filename\n \n{$e->getMessage()}", previous: $e);
@@ -216,7 +224,7 @@ class Configuration
         return array_any(self::config()['extensions']['enabled'], static fn(array|string $entry) => ltrim(is_array($entry) ? (string) key($entry) : $entry, '\\') === ltrim($class, '\\'));
     }
 
-    /** @return string[] */
+    /** @return array<string, string> */
     public static function suites(): array
     {
         $files = array_map(
@@ -224,12 +232,13 @@ class Configuration
             self::$hasTests ? Files::matching(self::testsDir(), '*.suite.yml', '*.suite.dist.yml') : [],
         );
         sort($files);
-        return array_values(array_unique([...array_map(strval(...), array_keys(self::config()['suites'])), ...$files]));
+        $names = array_unique([...array_map(strval(...), array_keys(self::config()['suites'])), ...$files]);
+        return array_combine($names, $names);
     }
 
     public static function suiteSettings(string $suite, array $config, ?string $env = null): array
     {
-        in_array($suite, self::suites(), true) || throw new ConfigurationException("Suite '$suite' could not be found");
+        in_array($suite, self::$suites ?? [], true) || in_array($suite, self::$suites = self::suites(), true) || throw new ConfigurationException("Suite '$suite' could not be found");
 
         $file = self::testsDir() . "$suite.suite";
         $settings = Merge::all(self::$defaultSuiteSettings, self::sharedWithSuites($config), $config['suites'][$suite] ?? [], self::parse("$file.dist.yml"), self::parse("$file.yml"));
@@ -364,9 +373,11 @@ class Configuration
     private static function path(string $name): string
     {
         $path = rtrim(self::config()['paths'][$name], '/\\');
-        if (codecept_is_path_absolute($path)) {
+        $inProject = self::$directory . ltrim($path, '/\\');
+        // version 5 took /tests as relative to the project
+        if (codecept_is_path_absolute($path) && ($name === 'output' || is_dir($path) || !is_dir($inProject))) {
             return $path . DIRECTORY_SEPARATOR;
         }
-        return Files::normalize(self::$directory . $path) . DIRECTORY_SEPARATOR;
+        return Files::normalize($inProject) . DIRECTORY_SEPARATOR;
     }
 }

@@ -328,6 +328,21 @@ final class ConfigurationCest
         $I->seeInOutput('OK (1 test');
     }
 
+    public function goesOnWithoutTheFileThatItExtends(CliTester $I): void
+    {
+        $I->amInAProject("extends: local.yml\ninclude: [part]\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->writeProjectFile('part/codeception.yml', "extends: base.yml\nsuites: {Unit: {}}");
+        $I->writeProjectFile('part/base.yml', 'extends: gone.yml');
+        $I->writeProjectFile('part/tests/Unit/PartCest.php', '<?php class PartCest { function runs() {} }');
+        $I->runCodecept('run', '-c', '.', '-o', 'settings: shuffle: false');
+        $I->seeSuccess();
+        $I->seeInOutput('OK (2 tests');
+        $I->assertSame(1, substr_count($I->grabOutput(), 'WARNING: Configuration file local.yml does not exist'));
+        $I->assertSame(1, substr_count($I->grabOutput(), 'WARNING: Configuration file gone.yml does not exist'));
+        $I->dontSeeInOutput('x WARNING');
+    }
+
     public function needsTheBootstrapFileOfASuite(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {bootstrap: missing.php}}');

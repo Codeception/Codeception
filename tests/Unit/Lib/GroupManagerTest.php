@@ -76,7 +76,7 @@ final class GroupManagerTest extends UnitTestCase
     public function testKeepsWhatFollowsThePlaceholder(): void
     {
         $this->write('part_a.txt', self::FILE);
-        self::assertSame(['x_a.txt'], array_keys(new GroupManager(['x_*' => codecept_relative_path($this->directory()) . '/part_*.txt'])->toArray()));
+        self::assertSame(['x_a.txt', 'x_part_a.txt'], array_keys(new GroupManager(['x_*' => codecept_relative_path($this->directory()) . '/part_*.txt'])->toArray()));
     }
 
     public function testNoticesWhatIsMissing(): void
