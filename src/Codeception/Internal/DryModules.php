@@ -9,6 +9,7 @@ use Codeception\Lib\ModuleContainer;
 use Codeception\Module;
 use Codeception\Stub;
 use Codeception\Util\Maybe;
+use PHPUnit\Framework\MockObject\Stub as Double;
 
 final class DryModules extends ModuleContainer
 {
@@ -49,6 +50,9 @@ final class DryModules extends ModuleContainer
 
     private static function valueOf(?\ReflectionType $type, Module $module): mixed
     {
+        if ($type instanceof \ReflectionIntersectionType) {
+            return self::valueOfAll(array_map(strval(...), $type->getTypes()));
+        }
         $names = match (true) {
             $type instanceof \ReflectionNamedType => [$type->getName()],
             $type instanceof \ReflectionUnionType => array_map(strval(...), $type->getTypes()),
@@ -61,6 +65,11 @@ final class DryModules extends ModuleContainer
             }
         }
         $class = in_array($names[0], ['self', 'static', 'parent'], true) ? $module::class : $names[0];
+        return self::double($class);
+    }
+
+    private static function double(string $class): ?object
+    {
         if (!class_exists($class) && !interface_exists($class)) {
             return null;
         }
@@ -70,5 +79,25 @@ final class DryModules extends ModuleContainer
             $reflection->isInstantiable() && !$reflection->isFinal() => $reflection->newInstanceWithoutConstructor(),
             default => null,
         };
+    }
+
+    private static function valueOfAll(array $types): ?object
+    {
+        $maybe = new Maybe();
+        if (array_all($types, static fn(string $type) => $maybe instanceof $type)) {
+            return $maybe;
+        }
+        $types = array_filter($types, static fn(string $type) => !is_a($type, Double::class, true) && !array_any($types, static fn(string $other) => is_subclass_of($other, $type)));
+        if (count($types) === 1) {
+            return self::double(current($types));
+        }
+        $classes = array_filter($types, class_exists(...));
+        $interfaces = array_diff($types, $classes);
+        if (array_intersect($interfaces, self::RESERVED) || array_any($classes, static fn(string $class) => new \ReflectionClass($class)->isFinal() || new \ReflectionClass($class)->isReadOnly())) {
+            return null;
+        }
+        $name = 'Intersection' . md5(implode('&', $types));
+        class_exists($name) || eval("abstract class $name" . ($classes ? ' extends \\' . implode('', $classes) : '') . ' implements \\' . implode(', \\', $interfaces) . ' {}');
+        return self::double($name);
     }
 }

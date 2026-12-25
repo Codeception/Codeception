@@ -124,6 +124,11 @@ class Cest extends ScenarioTest
         return trim(mb_strtolower(preg_replace('~(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|_~u', ' ', $method) ?? $method));
     }
 
+    public function getSpecFromMethod(): string
+    {
+        return self::humanize($this->testMethod);
+    }
+
     protected function getImplementation(): array
     {
         return [$this->testInstance::class, $this->testMethod];

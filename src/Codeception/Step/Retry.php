@@ -34,9 +34,9 @@ class Retry extends Assertion implements GeneratedStep
         $action = $template->getVar('action');
 
         return preg_match('~^(?:am|have|wait)~', $action) ? null : $template
-            ->place('doc', '* Executes the action and retries on failure, see $I->retry()')
+            ->place('doc', '* Executes the action and retries on failure, see $I->retry()' . $template->getVar('tags'))
             ->place('action', 'retry' . ucfirst($action))
-            ->place('extra', ', $this->retryNum ?? 1, $this->retryInterval ?? 200')
+            ->place('extra', ', $this->retryNum, $this->retryInterval')
             ->place('step', 'Retry');
     }
 }

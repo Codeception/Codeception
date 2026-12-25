@@ -47,7 +47,7 @@ class Friend
         }
     }
 
-    public function does(callable $closure): mixed
+    public function does(callable $closure)
     {
         $this->actor->comment("$this->name does");
         $originals = $this->backup();

@@ -50,14 +50,17 @@ class Scenario
 
     private function locate(Step $step): void
     {
-        $test = $this->test->getMetadata()->getFilename();
-        $previous = $this->steps ? $this->steps[array_key_last($this->steps)] : null;
         if ($step instanceof Meta) {
             return;
         }
+        $test = $this->test->getMetadata()->getFilename();
         $isOutside = static fn(array $frame) => isset($frame['file']) && !str_starts_with($frame['file'], __DIR__) && !str_contains($frame['file'], DIRECTORY_SEPARATOR . '_generated' . DIRECTORY_SEPARATOR);
         $caller = array_find(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8), $isOutside);
         isset($caller['file'], $caller['line']) && $step->setLocation($caller['file'], $caller['line']);
+        if (($caller['file'] ?? null) === $test) {
+            return;
+        }
+        $previous = $this->steps ? $this->steps[array_key_last($this->steps)] : null;
         if (str_ends_with($test, '.feature')) {
             $step->setMetaStep($previous instanceof Meta ? $previous : $previous?->getMetaStep());
             return;
@@ -83,9 +86,13 @@ class Scenario
         // values of sensitive parameters are wrapped in another object each time
         $arguments = array_map(static fn(mixed $argument) => $argument instanceof \SensitiveParameterValue ? $argument->getValue() : $argument, $frame['args'] ?? []);
         $call = [$subject, $frame['function'], $frame['line'], $arguments];
-        $isSame = $call === $this->metaCall && $previous?->getMetaStep();
+        try {
+            $last = $call === $this->metaCall ? $previous?->getMetaStep() : null;
+        } catch (\Error) { // recursive arrays
+            $last = null;
+        }
         $this->metaCall = $call;
-        $step->setMetaStep($isSame ? $previous->getMetaStep() : new Meta($frame['function'], $frame['args'] ?? [], $subject));
+        $step->setMetaStep($last ?? new Meta($frame['function'], $frame['args'] ?? [], $subject));
     }
 
     public function addStep(Step $step): void

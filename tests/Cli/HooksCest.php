@@ -251,4 +251,16 @@ final class HooksCest
         $I->seeInOutput("$example[0]: 1.");
         $I->dontSeeInOutput('[failed hook]');
     }
+
+    public function countsAssertionsOfModules(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsettings: {report_useless_tests: true}\nsuites: {Unit: {modules: {enabled: [\\Mocks]}}}");
+        $I->writeProjectFile('classes.php', '<?php class Mocks extends Codeception\Module { static $test; function _before(Codeception\TestInterface $test) { self::$test = $test; } function _after(Codeception\TestInterface $test) { $test->addToAssertionCount(2); echo "[{$test->numberOfAssertionsPerformed()}]"; } }');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function a() { Mocks::$test->addToAssertionCount(3); } }');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeInOutput('[5]');
+        $I->seeInOutput('[3]');
+        $I->seeInOutput('OK (2 tests, 4 assertions)');
+    }
 }

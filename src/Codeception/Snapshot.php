@@ -39,7 +39,7 @@ abstract class Snapshot
             return;
         }
         try {
-            $this->assertData($data);
+            $this->compare($data);
         } catch (AssertionFailedError $failure) {
             Debug::debug('Snapshot assertion failed');
             if ($this->refresh ?? Debug::confirm('Should we update snapshot with fresh data? (Y/n)')) {
@@ -50,6 +50,23 @@ abstract class Snapshot
             }
             throw $this->showDiff ? $failure : new AssertionFailedError($failure->getMessage(), 0, $failure);
         }
+    }
+
+    private function compare(array|string $data): void
+    {
+        try {
+            $this->assertData($data);
+        } catch (AssertionFailedError $failure) {
+            $saved = $this->saveAsJson ? self::asArrays($data) : $data;
+            $saved === $data ? throw $failure : $this->assertData($saved);
+        }
+    }
+
+    /** Other objects may hold more than what is saved. */
+    private static function asArrays(mixed $data): mixed
+    {
+        $data = $data instanceof \stdClass ? (array) $data : $data;
+        return is_array($data) ? array_map(self::asArrays(...), $data) : $data;
     }
 
     protected function load(): void

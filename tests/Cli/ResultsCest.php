@@ -258,6 +258,20 @@ final class ResultsCest
         $I->seeSuccess();
     }
 
+    public function loadsNoEventsOfPhpunit(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() { $this->assertFalse(interface_exists(PHPUnit\Event\Test\PreparedSubscriber::class, false)); }');
+        $I->runCodecept('run');
+        $I->seeSuccess();
+        $I->writeProjectFile('subscriber.php', '<?php class Quiet implements PHPUnit\Event\Test\PreparedSubscriber { function notify(PHPUnit\Event\Test\Prepared $event): void { echo "[notified]"; } } PHPUnit\Event\Facade::instance()->registerSubscriber(new Quiet());');
+        $I->writeProjectFile('codeception.yml', "paths: {output: out}\nbootstrap: ../subscriber.php\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeSuccess();
+        $I->dontSeeInOutput('[notified]');
+    }
+
     public function reportsDeprecationsWithTheBridgeOfSymfony(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {bootstrap: ../bridge.php}}');

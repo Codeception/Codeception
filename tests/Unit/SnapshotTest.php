@@ -8,6 +8,7 @@ use Codeception\Configuration;
 use Codeception\Exception\ContentNotFound;
 use Codeception\Snapshot;
 use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\UnitTestCase;
 
 final class SnapshotTest extends UnitTestCase
@@ -43,6 +44,24 @@ final class SnapshotTest extends UnitTestCase
     {
         new PricesSnapshot([1.0, 1])->assert();
         new PricesSnapshot([1.0, 1])->assert();
+    }
+
+    #[TestWith([PricesSnapshot::class])]
+    #[TestWith([LooseSnapshot::class])]
+    public function testComparesObjectsTheWayTheyAreSaved(string $class): void
+    {
+        $data = static fn(int $price) => [(object) ['tea' => (object) ['price' => $price], 'sizes' => [1.0, 2]]];
+        new $class($data(5))->assert();
+        new $class($data(5))->assert();
+        $this->expectException(AssertionFailedError::class);
+        new $class($data(6))->assert();
+    }
+
+    public function testNoticesWhatIsNotSaved(): void
+    {
+        new PricesSnapshot([new \SplObjectStorage()])->assert();
+        $this->expectException(AssertionFailedError::class);
+        new PricesSnapshot([new \SplObjectStorage()])->assert();
     }
 
     public function testMayBeUpdated(): void
@@ -100,7 +119,7 @@ final class SnapshotTest extends UnitTestCase
     }
 }
 
-final class PricesSnapshot extends Snapshot
+class PricesSnapshot extends Snapshot
 {
     public function __construct(private readonly array|string $data, ?string $fileName = null)
     {
@@ -110,5 +129,13 @@ final class PricesSnapshot extends Snapshot
     protected function fetchData(): array|string|false
     {
         return $this->data;
+    }
+}
+
+final class LooseSnapshot extends PricesSnapshot
+{
+    protected function assertData(mixed $data): void
+    {
+        $this->assertEquals($this->dataSet, $data);
     }
 }
