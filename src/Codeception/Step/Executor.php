@@ -9,7 +9,7 @@ use Codeception\Step;
 
 class Executor extends Step
 {
-    public function __construct(private readonly \Closure $callable)
+    public function __construct(private \Closure $callable)
     {
         parent::__construct('execute callable function');
     }

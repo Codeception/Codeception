@@ -18,7 +18,7 @@ class Scenario
 
     private array $metaCall = [];
 
-    public function __construct(private readonly TestInterface $test)
+    public function __construct(private TestInterface $test)
     {
     }
 
