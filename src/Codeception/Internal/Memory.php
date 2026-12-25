@@ -14,7 +14,7 @@ use PHPUnit\Framework\Constraint\Constraint;
 
 final class Memory
 {
-    private const array STEPS = [Step\Action::class, Step\Assertion::class, Step\Condition::class, Step\ConditionalAssertion::class, Step\Meta::class, Step\Retry::class, Step\TryTo::class];
+    private const array STEPS = [Step\Action::class => 1, Step\Assertion::class => 1, Step\Condition::class => 1, Step\ConditionalAssertion::class => 1, Step\Meta::class => 1, Step\Retry::class => 1, Step\TryTo::class => 1];
 
     private int $usage;
 
@@ -30,10 +30,13 @@ final class Memory
         // destructors may warn or throw
         set_error_handler(null);
         try {
-            $test->getMetadata()->setServices($services);
-            $scenario = $test instanceof ScenarioDriven || $test instanceof TestCaseWrapper ? $test->getScenario() : null;
+            $test->getMetadata()->shareServices($services);
+            $scenario = match (true) {
+                $test instanceof TestCaseWrapper => $test->release(),
+                $test instanceof ScenarioDriven => $test->getScenario(),
+                default => null,
+            };
             $scenario && self::releaseSteps($scenario);
-            $test instanceof TestCaseWrapper && $test->release();
             if (memory_get_usage() > 2 * $this->usage) {
                 gc_collect_cycles();
                 $this->usage = memory_get_usage();
@@ -47,17 +50,31 @@ final class Memory
 
     public static function releaseSteps(Scenario $scenario): void
     {
-        \Closure::bind(static fn() => $scenario->metaCall = [], null, Scenario::class)();
+        static $forget = null, $forgetCode = null, $replace = null;
+        $forget ??= \Closure::bind(static fn(Scenario $scenario) => $scenario->metaCall = [], null, Scenario::class);
+        $forgetCode ??= \Closure::bind(static fn(Step\Executor $step) => $step->callable = static fn() => null, null, Step\Executor::class);
+        $replace ??= \Closure::bind(static fn(Step $step, array $arguments) => $step->arguments = $arguments, null, Step::class);
+        $forget($scenario);
         foreach ($scenario->getSteps() as $step) {
-            $step instanceof Step\Executor && \Closure::bind(static fn() => $step->callable = static fn() => null, null, Step\Executor::class)();
-            foreach ([$step, $step->getMetaStep()] as $one) {
-                if ($one && in_array($one::class, self::STEPS, true)) {
-                    $arguments = $one->getArguments();
+            $step instanceof Step\Executor && $forgetCode($step);
+            for ($one = $step; $one; $one = $one === $step ? $step->getMetaStep() : null) {
+                $arguments = $one->getArguments();
+                if (self::holdsObjects($arguments) && isset(self::STEPS[$one::class])) {
                     $printed = array_map(self::printed(...), $arguments);
-                    $printed === $arguments || \Closure::bind(static fn() => $one->arguments = $printed, null, Step::class)();
+                    $printed === $arguments || $replace($one, $printed);
                 }
             }
         }
+    }
+
+    private static function holdsObjects(array $arguments): bool
+    {
+        foreach ($arguments as $argument) {
+            if (is_object($argument) || is_array($argument)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Objects with a text stay, as asking for it runs code of the project. */

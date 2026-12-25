@@ -7,6 +7,7 @@ namespace Codeception\Test\Loader;
 use Codeception\Exception\InvalidTestException;
 use Codeception\Internal\Attributes;
 use Codeception\Internal\PhpUnit;
+use Codeception\Internal\TestCaseMethods;
 use Codeception\Lib\Parser;
 use Codeception\Test\DataProvider;
 use Codeception\Test\TestCaseWrapper;
@@ -26,7 +27,7 @@ class Unit implements LoaderInterface
     {
         Parser::load($filename);
         foreach (Parser::getClassesFromFile($filename) as $class) {
-            if (!class_exists($class) || !($reflection = new \ReflectionClass($class))->isInstantiable()) {
+            if (!class_exists($class) || !new \ReflectionClass($class)->isInstantiable()) {
                 continue;
             }
             if (!is_subclass_of($class, TestCase::class)) {
@@ -35,7 +36,10 @@ class Unit implements LoaderInterface
                 }
                 continue;
             }
-            foreach (array_diff(get_class_methods($class), get_class_methods(TestCase::class)) as $name) {
+            $reflection = new \ReflectionClass($class);
+            // throws if a constant is missing
+            $defaults = $reflection->getDefaultProperties();
+            foreach (TestCaseMethods::publicNamesOf($class) as $name) {
                 $method = new \ReflectionMethod($class, $name);
                 if (!self::isTest($method)) {
                     continue;
@@ -46,13 +50,7 @@ class Unit implements LoaderInterface
                     $params['skip'] = ['The data provider returned nothing'];
                 }
                 // without data, a test that takes arguments fails
-                foreach ($sets ?: [null] as $name => $data) {
-                    $case = new $class($method->name);
-                    if ($data !== null) {
-                        $case->setData($name, (array) $data);
-                    }
-                    $this->tests[] = new TestCaseWrapper($case, $params);
-                }
+                array_push($this->tests, ...TestCaseWrapper::ofMethod($reflection, $method->name, $params, $sets ?: [null]));
             }
         }
     }

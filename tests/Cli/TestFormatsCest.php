@@ -35,6 +35,18 @@ final class TestFormatsCest
         $I->seeInOutput('OK (4 tests');
     }
 
+    public function noticesTestCasesThatCannotBeCreated(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'private $url = MISSING_URL; function testA() ' . Codecept::PASS);
+        $I->writeTest('BTest', 'function testB() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeFailure();
+        $I->seeInOutput('ATest.php');
+        $I->seeInOutput('Undefined constant "MISSING_URL"');
+        $I->dontSeeInOutput('BTest: B');
+    }
+
     public function runsCestsWithMagicMethods(CliTester $I): void
     {
         $I->writeProjectFile('tests/Unit/MagicCest.php', '<?php class MagicCest { function __call($n, $a) { throw new Exception($n); } function passes() {} }');

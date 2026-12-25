@@ -4,8 +4,16 @@ declare(strict_types=1);
 
 namespace Codeception\Internal;
 
+use PHPUnit\Event\Code\TestDox;
+use PHPUnit\Event\Code\TestDoxBuilder;
+use PHPUnit\Event\Code\TestMethod;
+use PHPUnit\Event\TestData\DataFromDataProvider;
+use PHPUnit\Event\TestData\DataFromTestDependency;
+use PHPUnit\Event\TestData\TestDataCollection;
 use PHPUnit\Framework\SkippedWithMessageException;
+use PHPUnit\Framework\TestCase;
 use PHPUnit\Metadata\Api\Requirements;
+use PHPUnit\Metadata\Parser\Registry as MetadataRegistry;
 use PHPUnit\Runner\DeprecationCollector\Collector;
 use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
 
@@ -38,6 +46,40 @@ final class PhpUnit
             $facade->setStaticPropertyValue('instance', $instance);
             new \ReflectionProperty(DeprecationCollector::class, 'collector')->setValue(null, new \ReflectionClass(Collector::class)->newInstanceWithoutConstructor());
         }
+    }
+
+    /** Sets the description that PHPUnit would create for its events, which nothing receives. */
+    public static function run(TestCase $case): void
+    {
+        static $describe = null, $run = null;
+        $describe ??= \Closure::bind(static function (TestCase $case, TestMethod $method): void {
+            $case->testValueObjectForEvents = $method;
+        }, null, TestCase::class);
+        $describe($case, self::describe($case));
+        // renamed in PHPUnit 13.4
+        $run ??= method_exists($case, 'runBare') ? 'runBare' : 'runLifecycle';
+        $case->$run();
+    }
+
+    private static function describe(TestCase $case): TestMethod
+    {
+        $reflection = method_exists($case, $case->name()) ? new \ReflectionMethod($case, $case->name()) : null;
+        $data = [];
+        if ($case->usesDataProvider()) {
+            $data[] = DataFromDataProvider::from($case->dataName(), '', '');
+        }
+        if ($case->hasDependencyInput()) {
+            $data[] = DataFromTestDependency::from('');
+        }
+        return new TestMethod(
+            $case::class,
+            $case->name(),
+            ($reflection ? $reflection->getFileName() : false) ?: 'unknown',
+            $reflection ? (int) $reflection->getStartLine() : 0,
+            new \ReflectionClass(TestDox::class)->newLazyProxy(static fn() => TestDoxBuilder::fromTestCase($case)),
+            MetadataRegistry::parser()->forClassAndMethod($case::class, $case->name()),
+            TestDataCollection::fromArray($data),
+        );
     }
 
     public static function skipUnlessRequirementsAreMet(\ReflectionClass $class, \ReflectionMethod $method): void

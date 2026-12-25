@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Codeception\Test;
 
 use Codeception\Internal\Attributes;
+use Codeception\Internal\PhpUnit;
 use Codeception\Scenario;
 use Codeception\Test\Interfaces\ScenarioDriven;
-use Codeception\Util\ReflectionHelper;
+use Codeception\TestInterface;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\TestStatus\TestStatus;
 use PHPUnit\Util\DeepCloner;
 
 class TestCaseWrapper extends Test
@@ -17,55 +19,161 @@ class TestCaseWrapper extends Test
     /** @var array<string, mixed> */
     private static array $results = [];
 
+    private ?TestCase $testCase = null;
+
+    /** @var class-string<TestCase> */
+    private string $class;
+
+    private string $method;
+
+    private int|string $dataName = '';
+
+    private array $data = [];
+
+    private ?TestStatus $status = null;
+
+    private int $assertions = 0;
+
+    private ?Scenario $scenario = null;
+
+    private ?string $signature = null;
+
     /** @param array<string, list<mixed>>|null $params */
-    public function __construct(private TestCase $testCase, ?array $params = null)
+    public function __construct(TestCase $testCase, ?array $params = null)
     {
+        $this->testCase = $testCase;
+        $this->class = $testCase::class;
+        $this->method = $testCase->name();
         $this->metadata = $testCase instanceof Unit ? $testCase->getMetadata() : new Metadata();
-        $this->metadata->setName($testCase->name());
-        $this->metadata->setFilename((string) new \ReflectionClass($testCase)->getFileName());
-        $this->metadata->setParams($params ?? Attributes::ofMethod(new \ReflectionClass($testCase), $testCase->name()));
-        $this->metadata->setFeature(Descriptor::getTestCaseNameAsString($testCase->name()));
+        self::describe($this->metadata, $class = new \ReflectionClass($testCase), $this->method, $params ?? Attributes::ofMethod($class, $this->method));
         if ($testCase->dataName() !== '' || $testCase->usesDataProvider()) {
             $this->metadata->setIndex($testCase->dataName());
         }
     }
 
-    public function getTestCase(): TestCase
+    private static function describe(Metadata $metadata, \ReflectionClass $class, string $method, array $params): void
     {
-        return $this->testCase;
+        $metadata->setName($method);
+        $metadata->setFilename((string) $class->getFileName());
+        $metadata->setParams($params);
+        $metadata->setFeature(Descriptor::getTestCaseNameAsString($method));
     }
 
-    public function release(): void
+    /**
+     * @param \ReflectionClass<covariant TestCase> $class
+     * @param array<string, list<mixed>> $params
+     * @param array<mixed> $sets
+     * @return list<self>
+     */
+    public static function ofMethod(\ReflectionClass $class, string $method, array $params, array $sets): array
     {
+        $first = new \ReflectionClass(self::class)->newInstanceWithoutConstructor();
+        $first->class = $class->name;
+        $first->method = $method;
+        $first->metadata = new Metadata();
+        self::describe($first->metadata, $class, $method, $params);
+        $first->signature = "$class->name:$method";
+        if ($sets === [null]) {
+            return [$first];
+        }
+        $tests = [];
+        foreach ($sets as $name => $data) {
+            $tests[] = $test = clone $first;
+            if ($data !== null) {
+                $test->dataName = $name;
+                $test->data = (array) $data;
+                ($name !== '' || $test->data) && $test->metadata?->setIndex($name);
+            }
+        }
+        return $tests;
+    }
+
+    /** @return class-string<TestCase> */
+    public function className(): string
+    {
+        return $this->class;
+    }
+
+    public function getTestCase(): TestCase
+    {
+        return $this->testCase ??= $this->createTestCase();
+    }
+
+    private function createTestCase(): TestCase
+    {
+        static $restore = null, $connect = null;
+        $case = new $this->class($this->method);
+        if ($this->dataName !== '' || $this->data) {
+            $case->setData($this->dataName, $this->data);
+        }
+        if ($case instanceof Unit) {
+            $connect ??= \Closure::bind(static fn(Unit $case, ?Metadata $metadata, ?Scenario $scenario) => [$case->metadata, $case->scenario] = [$metadata, $scenario], null, Unit::class);
+            $connect($case, $this->metadata, $this->scenario);
+        }
+        if ($this->status) {
+            $restore ??= \Closure::bind(static fn(TestCase $case, TestStatus $status) => $case->status = $status, null, TestCase::class);
+            $this->assertions > 0 && $case->addToAssertionCount($this->assertions);
+            $restore($case, $this->status);
+            $this->scenario && $case instanceof Unit && self::attach($this->scenario, $case);
+        }
+        return $case;
+    }
+
+    private static function attach(Scenario $scenario, TestInterface $test): void
+    {
+        static $attach = null;
+        $attach ??= \Closure::bind(static fn(Scenario $scenario, TestInterface $test) => $scenario->test = $test, null, Scenario::class);
+        $attach($scenario, $test);
+    }
+
+    public function release(): ?Scenario
+    {
+        static $scenarioOf = null;
         $case = $this->testCase;
-        [$name, $dataName, $data, $status, $assertions] = [$case->name(), $case->dataName(), $case->providedData(), $case->status(), $case->numberOfAssertionsPerformed()];
-        [$metadata, $scenario] = [$this->metadata, $case instanceof Unit ? $case->getScenario() : null];
-        $this->testCase = $ghost = new \ReflectionClass($case)->newLazyGhost(static function (TestCase $case) use ($name, $dataName, $data, $status, $assertions, $metadata, $scenario): void {
-            $case->__construct($name);
-            $case->setData($dataName, $data);
-            $case->addToAssertionCount($assertions);
-            \Closure::bind(static fn() => $case->status = $status, null, TestCase::class)();
-            $case instanceof Unit && \Closure::bind(static fn() => [$case->metadata, $case->scenario] = [$metadata, $scenario], null, Unit::class)();
-        });
-        // the former test case would stay in memory
-        $scenario && $ghost instanceof Unit && \Closure::bind(static fn() => $scenario->test = $ghost, null, Scenario::class)();
+        if (!$case) {
+            return $this->scenario;
+        }
+        [$this->dataName, $this->data, $this->status, $this->assertions] = [$case->dataName(), $case->providedData(), $case->status(), $case->numberOfAssertionsPerformed()];
+        if ($case instanceof Unit) {
+            $scenarioOf ??= \Closure::bind(static fn(Unit $case) => $case->scenario, null, Unit::class);
+            $this->scenario = $scenarioOf($case);
+            $this->scenario && self::attach($this->scenario, $this);
+        }
+        $this->testCase = null;
+        return $this->scenario;
     }
 
     public function prepare(): void
     {
         $metadata = $this->getMetadata();
-        $this->testCase instanceof Unit && $metadata->getDi()->set($this->testCase->getScenario());
+        $case = $this->getTestCase();
+        $case instanceof Unit && $metadata->getDi()->set($case->getScenario());
         foreach ($metadata->getParam('prepare') ?? [] as $method) {
-            $metadata->getDi()->injectDependencies($this->testCase, $method);
+            $metadata->getDi()->injectDependencies($case, $method);
         }
     }
 
     public function test(): void
     {
-        $case = $this->testCase;
+        $case = $this->getTestCase();
+        $dependencies = $this->getMetadata()->getDependencies();
+        $dependencies && $case->setDependencyInput($this->resultsOf($dependencies));
+        $this->configureBackups($case);
+        PhpUnit::run($case);
+        self::$results[$this->getSignature()] = $case->result();
+        // PHPUnit doesn't throw exceptions of the types that a test registers as failures
+        $case->status()->isFailure() && throw new AssertionFailedError($case->status()->message());
+    }
+
+    /**
+     * @param string[] $dependencies
+     * @return array<string, mixed>
+     */
+    private function resultsOf(array $dependencies): array
+    {
         $input = [];
-        foreach ($this->getMetadata()->getDependencies() as $dependency) {
-            $name = self::dependencyName($dependency, $case::class);
+        foreach ($dependencies as $dependency) {
+            $name = self::dependencyName($dependency, $this->class);
             if (array_key_exists($name, self::$results)) {
                 $result = self::$results[$name];
                 $input[$name] = match (true) {
@@ -75,52 +183,45 @@ class TestCaseWrapper extends Test
                 };
             }
         }
-        $case->setDependencyInput($input);
-        $this->configureBackups();
-        // renamed in PHPUnit 13.4
-        method_exists($case, 'runBare') ? $case->runBare() : $case->runLifecycle();
-        self::$results[$this->getSignature()] = $case->result();
-        // PHPUnit doesn't throw exceptions of the types that a test registers as failures
-        $case->status()->isFailure() && throw new AssertionFailedError($case->status()->message());
+        return $input;
     }
 
-    private function configureBackups(): void
+    private function configureBackups(TestCase $case): void
     {
         $params = $this->getMetadata()->getParam();
-        $setters = ['backupglobals' => $this->testCase->setBackupGlobals(...), 'backupstaticproperties' => $this->testCase->setBackupStaticProperties(...)];
-        foreach ($setters as $name => $set) {
+        foreach (['backupglobals' => 'setBackupGlobals', 'backupstaticproperties' => 'setBackupStaticProperties'] as $name => $setter) {
             // annotations of these names, whose values are texts, have no effect since PHPUnit 12
-            $values = array_filter($params[$name] ?? [], is_bool(...));
-            $values && $set(end($values));
+            $values = isset($params[$name]) ? array_filter($params[$name], is_bool(...)) : [];
+            $values && $case->$setter(end($values));
         }
-        $this->testCase->setBackupGlobalsExcludeList($params['excludeglobalvariablefrombackup'] ?? []);
+        isset($params['excludeglobalvariablefrombackup']) && $case->setBackupGlobalsExcludeList($params['excludeglobalvariablefrombackup']);
         $properties = [];
         foreach (array_chunk($params['excludestaticpropertyfrombackup'] ?? [], 2) as [$class, $property]) {
             $properties[$class][] = $property;
         }
-        $this->testCase->setBackupStaticPropertiesExcludeList($properties);
+        $properties && $case->setBackupStaticPropertiesExcludeList($properties);
     }
 
     /** Some assertions are only known to the test case, such as expectations of mocks. */
     public function getNumAssertions(): int
     {
-        return parent::getNumAssertions() + $this->testCase->numberOfAssertionsPerformed();
+        return parent::getNumAssertions() + ($this->testCase ? $this->testCase->numberOfAssertionsPerformed() : $this->assertions);
     }
 
     public function getOutput(): string
     {
-        return $this->testCase->expectsOutput() ? '' : $this->testCase->output();
+        return !$this->testCase || $this->testCase->expectsOutput() ? '' : $this->testCase->output();
     }
 
     public function getReportFields(): array
     {
-        return ['name' => $this->testCase->nameWithDataSet(), 'class' => $this->testCase::class, 'file' => $this->getFileName()];
+        return ['name' => $this->getTestCase()->nameWithDataSet(), 'class' => $this->class, 'file' => $this->getFileName()];
     }
 
     /** @return string[] */
     public function fetchDependencies(): array
     {
-        return array_map(fn(string $name) => self::dependencyName($name, $this->testCase::class), $this->getMetadata()->getDependencies());
+        return array_map(fn(string $name) => self::dependencyName($name, $this->class), $this->getMetadata()->getDependencies());
     }
 
     public static function dependencyName(string $dependency, string $class): string
@@ -131,21 +232,25 @@ class TestCaseWrapper extends Test
 
     public function getScenario(): ?Scenario
     {
-        return $this->testCase instanceof ScenarioDriven || $this->testCase instanceof Unit ? $this->testCase->getScenario() : null;
+        if ($this->scenario && !$this->testCase) {
+            return $this->scenario;
+        }
+        $case = $this->getTestCase();
+        return $case instanceof ScenarioDriven || $case instanceof Unit ? $case->getScenario() : null;
     }
 
     protected function getImplementation(): array
     {
-        return [$this->testCase::class, $this->testCase->name()];
+        return [$this->class, $this->method];
     }
 
     public function getSignature(): string
     {
-        return $this->testCase::class . ':' . $this->testCase->name();
+        return $this->signature ??= "$this->class:$this->method";
     }
 
     public function toString(): string
     {
-        return ReflectionHelper::getClassShortName($this->testCase) . ': ' . $this->getMetadata()->getFeature() . Descriptor::exampleSuffix($this->getMetadata());
+        return substr((string) strrchr("\\$this->class", '\\'), 1) . ': ' . $this->getMetadata()->getFeature() . Descriptor::exampleSuffix($this->getMetadata());
     }
 }
