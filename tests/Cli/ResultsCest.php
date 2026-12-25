@@ -272,6 +272,58 @@ final class ResultsCest
         $I->dontSeeInOutput('[notified]');
     }
 
+    public function freesWhatPassedTestsHold(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsettings: {memory_limit: 60M}\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [\\Shop]}}}");
+        $I->writeProjectFile('classes.php', '<?php class Shop extends Codeception\Module { function take(Goods $goods, array $more) { $this->assertNotNull($goods); } } class Goods { private $weight; private $self; function __construct() { $this->weight = str_repeat("x", 4 << 20); $this->self = $this; } }');
+        $data = 'static function numbers() { return array_map(fn($i) => [$i], range(1, 20)); } #[PHPUnit\Framework\Attributes\DataProvider("numbers")] function testNumber($i)';
+        $I->writeTest('PlainTest', "private \$goods; protected function setUp(): void { \$this->goods = new Goods(); } $data " . Codecept::PASS);
+        $I->writeProjectFile('tests/Unit/CaseTest.php', "<?php class CaseTest extends Codeception\\Test\\Unit { protected UnitTester \$tester; $data { \$this->goods = new Goods(); \$this->tester->take(\$this->goods, []); } }");
+        $I->writeProjectFile('tests/Unit/ShopCest.php', '<?php class ShopCest { protected function numbers() { return array_map(fn($i) => [$i], range(1, 20)); } #[Codeception\Attribute\DataProvider("numbers")] function a(UnitTester $I) { $goods = new Goods(); $I->take($goods, ["one" => $goods]); $I->execute(fn() => $goods); } }');
+        $I->runCodecept('run');
+        $I->seeSuccess();
+        $I->seeInOutput('OK (60 tests, 60 assertions)');
+    }
+
+    public function describesFreedTestsAsBefore(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nextensions: {enabled: [Summary]}\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [Asserts]}}}");
+        $I->writeProjectFile('classes.php', <<<'PHP'
+            <?php class Summary extends Codeception\Extension {
+                static array $events = ['test.end' => 'keep', 'suite.after' => 'compare'];
+                private $texts = [];
+                private function describe($test) {
+                    $steps = array_map(fn($step) => [$step->getHtml(), $step->getPhpCode(50), (string) $step, (string) $step->getMetaStep()], $test->getScenario()?->getSteps() ?? []);
+                    $case = $test instanceof Codeception\Test\TestCaseWrapper ? $test->getTestCase() : null;
+                    return [$test->getSignature(), $test->toString(), $test->getReportFields(), $steps, $case?->nameWithDataSet(), $case?->status()->asString(), $case?->numberOfAssertionsPerformed()];
+                }
+                function keep($event) { $this->texts[spl_object_id($event->getTest())] = $this->describe($event->getTest()); }
+                function compare($event) { foreach ($event->getSuite()->getTests() as $test) { echo $this->texts[spl_object_id($test)] === $this->describe($test) ? '[same]' : '[different]'; } }
+            }
+            class Page { function __construct(private UnitTester $I) {} function opens(array $data) { $this->I->assertSame($data, $data); } }
+            PHP);
+        $I->writeTest('PlainTest', 'function testA() { $this->assertTrue(true); return new ArrayObject([5]); } #[PHPUnit\Framework\Attributes\Depends("testA")] function testB($result) { $this->assertSame(5, $result[0]); } #[PHPUnit\Framework\Attributes\TestWith(["x"])] function testC($x) { $this->assertSame("x", $x); }');
+        $I->writeProjectFile('tests/Unit/CaseTest.php', '<?php class CaseTest extends Codeception\Test\Unit { protected UnitTester $tester; function testA() { $this->tester->assertSame($this, $this); $this->tester->assertTrue(true); } }');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function a(UnitTester $I, Page $page) { $page->opens(["list" => [new ArrayObject(), 1.0, new Codeception\Step\Argument\PasswordArgument("secret")]]); $I->execute(fn() => 5); } function fails(UnitTester $I) { $I->assertSame($I, 5); } }');
+        $I->runCodecept('run');
+        $I->seeInOutput(str_repeat('[same]', 6));
+        $I->dontSeeInOutput('[different]');
+        $I->seeInOutput('Tests: 6, Assertions: 7, Failures: 1.');
+    }
+
+    public function goesOnWhenADestructorBreaks(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {}}");
+        $I->writeProjectFile('classes.php', '<?php class Connection { function __destruct() { unlink("missing"); echo "[closed]"; } } class Broken { function __destruct() { throw new Exception("lost"); } }');
+        foreach (['Connection', 'Broken'] as $class) {
+            $I->writeTest('ATest', "private \$resource; protected function setUp(): void { \$this->resource = new $class(); } function testA() " . Codecept::PASS . ' function testB() ' . Codecept::PASS);
+            $I->runCodecept('run');
+            $I->seeInOutput('✔ ATest: B');
+            $class === 'Broken' ? $I->seeInOutput('[Exception] lost') : $I->assertSame(2, substr_count($I->grabOutput(), '[closed]'));
+            $class === 'Broken' ? $I->seeFailure() : $I->seeSuccess();
+        }
+    }
+
     public function reportsDeprecationsWithTheBridgeOfSymfony(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {bootstrap: ../bridge.php}}');

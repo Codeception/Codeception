@@ -10,10 +10,12 @@ use Codeception\Exception\ConfigurationException;
 use Codeception\Internal\ActorGenerator;
 use Codeception\Internal\ClassFixtures;
 use Codeception\Internal\Coverage;
+use Codeception\Internal\Memory;
 use Codeception\Internal\ModuleHooks;
 use Codeception\Internal\Options;
 use Codeception\Internal\Outcome;
 use Codeception\Internal\RemoteCoverage;
+use Codeception\Internal\Status;
 use Codeception\Internal\Terminated;
 use Codeception\Internal\TestOrder;
 use Codeception\Internal\TestRunner;
@@ -137,7 +139,7 @@ class SuiteManager
                 continue;
             }
             $metadata->setCurrent($current);
-            $metadata->setServices(['di' => clone $this->di, 'dispatcher' => $this->dispatcher, 'modules' => $this->moduleContainer]);
+            $metadata->setServices($this->services());
             if (!in_array($test::class, [Test\Cest::class, Test\Cept::class, Test\Gherkin::class], true) && method_exists($test, 'preload')) {
                 $test->preload();
             }
@@ -151,6 +153,11 @@ class SuiteManager
             $tests = TestOrder::resolveDependencies(TestOrder::shuffle($tests, $this->options->seed));
         }
         $this->suite->setTests($tests);
+    }
+
+    private function services(): array
+    {
+        return ['di' => clone $this->di, 'dispatcher' => $this->dispatcher, 'modules' => $this->moduleContainer];
     }
 
     public function isShuffled(): bool
@@ -211,6 +218,7 @@ class SuiteManager
         $tests = $this->suite->getTests();
         $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
         $fixtures = new ClassFixtures($tests);
+        $memory = new Memory();
         try {
             foreach ($tests as $test) {
                 if ($result->shouldStop()) {
@@ -230,10 +238,12 @@ class SuiteManager
                 $outcome->problemOfListener && throw $outcome->problemOfListener;
                 $isTerminated && throw $problem;
                 $problem && $this->dispatcher->dispatch(new FailEvent($test, $problem, $outcome->time), Events::TEST_ERROR);
+                $outcome->status === Status::Success && $memory->release($test, $this->services());
             }
         } finally {
             $failure = $fixtures->finish();
         }
+        $failure ??= $memory->failure;
         $failure && throw $failure;
     }
 }
