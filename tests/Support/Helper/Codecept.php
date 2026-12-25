@@ -109,6 +109,14 @@ final class Codecept extends Module
         $this->execute($arguments);
     }
 
+    public function runCodeceptInATerminal(string ...$arguments): void
+    {
+        (PHP_OS_FAMILY !== 'Windows' && @proc_open(['true'], [['pty']], $pipes)) || throw new \PHPUnit\Framework\SkippedWithMessageException('Needs a pseudo terminal');
+        $this->environment += ['CI' => ''];
+        $this->execute([...$arguments, '--colors'], descriptors: [['pty'], ['pty'], ['pty']]);
+        $this->output = str_replace("\r\n", "\n", $this->output);
+    }
+
     public function interruptCodecept(int $signal, string $file, string ...$arguments): void
     {
         extension_loaded('pcntl') || throw new \PHPUnit\Framework\SkippedWithMessageException('Needs the extension pcntl');
@@ -120,11 +128,11 @@ final class Codecept extends Module
         });
     }
 
-    private function execute(array $arguments, ?callable $meanwhile = null): void
+    private function execute(array $arguments, ?callable $meanwhile = null, array $descriptors = [['pipe', 'r'], ['pipe', 'w'], ['redirect', 1]]): void
     {
         $process = proc_open(
             [PHP_BINARY, ...$this->phpOptions, dirname(__DIR__, 3) . '/codecept', ...$arguments, ...in_array('--colors', $arguments, true) ? [] : ['--no-colors']],
-            [['pipe', 'r'], ['pipe', 'w'], ['redirect', 1]],
+            $descriptors,
             $pipes,
             $this->project,
             // Windows doesn't tell PATH and Path apart
@@ -134,7 +142,7 @@ final class Codecept extends Module
         fclose($pipes[0]);
         $this->input = '';
         $meanwhile && $meanwhile($process);
-        $this->output = str_replace(PHP_EOL, "\n", stream_get_contents($pipes[1]));
+        $this->output = str_replace(PHP_EOL, "\n", (string) @stream_get_contents($pipes[1]));
         $this->exitCode = proc_close($process);
         $this->debug($this->output);
     }

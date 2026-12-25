@@ -7,6 +7,7 @@ namespace Codeception\Extension;
 use Codeception\Events;
 use Codeception\Exception\ExtensionException;
 use Codeception\Extension;
+use Codeception\Internal\Config\Params;
 
 /**
  * Extension to start and stop processes per suite.
@@ -72,7 +73,7 @@ class RunProcess extends Extension
             $command = trim($command);
             $isSimple = PHP_OS_FAMILY !== 'Windows' && preg_match('~^(?!exec )[\w./-]+(?: [^&|;<>()`\n]*)?$~', $command);
             $printed = tmpfile() ?: throw new ExtensionException($this, "Can't create a temporary file");
-            $process = proc_open($isSimple ? "exec $command" : $command, [['pipe', 'r'], $printed, $printed], $pipes, $this->getRootDir());
+            $process = proc_open($isSimple ? "exec $command" : $command, [['pipe', 'r'], $printed, $printed], $pipes, $this->getRootDir(), Params::environment());
             $process || throw new ExtensionException($this, "Can't start: $command");
             $this->processes[] = [$command, $process, $printed];
             $this->output->debug("[RunProcess] Starting $command");

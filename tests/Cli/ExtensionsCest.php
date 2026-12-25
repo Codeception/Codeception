@@ -53,6 +53,21 @@ final class ExtensionsCest
         $I->assertSame(['one', 'two'], preg_split('~\s+~', trim($I->grabProjectFile('order.txt'))));
     }
 
+    public function passesTheVariablesOfParamsToProcesses(CliTester $I): void
+    {
+        $I->amInAProject("params: [test.env, more.yml]\nsuites: {Unit: {extensions: {enabled: [{Codeception\\Extension\\RunBefore: [show before]}, {Codeception\\Extension\\RunProcess: {0: show process, sleep: " . self::SECONDS_TO_START . '}}]}}}');
+        $I->writeProjectFile('test.env', "DB_NAME=testdb\nDB_PASSWORD=\nDB_HOST=ignored");
+        $I->writeProjectFile('more.yml', 'DB_PORT: 1');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function a() {} }');
+        $I->haveVariable('DB_HOST', 'real');
+        $I->haveProgram('show', 'file_put_contents("$argv[1].json", json_encode(array_map(getenv(...), ["DB_NAME", "DB_PASSWORD", "DB_HOST", "DB_PORT", "SYMFONY_DOTENV_VARS"])));');
+        $I->runCodecept('run');
+        $I->seeSuccess();
+        foreach (['before', 'process'] as $file) {
+            $I->assertSame('["testdb","","real",false,false]', $I->grabProjectFile("$file.json"), $file);
+        }
+    }
+
     public function reportsProcessesThatFail(CliTester $I): void
     {
         $this->enable($I, 'Unit', "Codeception\\Extension\\RunBefore:\n            - echo why&& exit 3");

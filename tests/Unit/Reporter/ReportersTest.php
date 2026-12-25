@@ -9,6 +9,7 @@ use Codeception\Event\PrintResultEvent;
 use Codeception\Event\SuiteEvent;
 use Codeception\Event\TestEvent;
 use Codeception\Internal\Outcome;
+use Codeception\Internal\Report\ConsoleReport;
 use Codeception\Internal\Status;
 use Codeception\Lib\Console\Output;
 use Codeception\Reporter\HtmlReporter;
@@ -18,6 +19,7 @@ use Codeception\Step\Action;
 use Codeception\Step\Meta;
 use Codeception\Suite;
 use Codeception\Test\Cept;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Tests\Support\UnitTestCase;
@@ -151,6 +153,57 @@ final class ReportersTest extends UnitTestCase
         self::assertSame(['deep/fail.html', 'fail.log'], array_map(static fn(\Dom\Element $link) => $link->getAttribute('href'), iterator_to_array($page->querySelectorAll('div[id] a'))));
         self::assertSame('fail.png', $page->querySelector('img')->getAttribute('src'));
         self::assertStringContainsString('ShopCept » Buy <books>', $page->querySelector('p.scenarioError')->textContent);
+    }
+
+    public static function reports(): iterable
+    {
+        yield 'text' => ['{"error":"no <user>"}', '{"error":"no <user>"}'];
+        yield 'text of several lines' => ["/a\n%d <b>", "/a\n%d <b>"];
+        yield 'address in a text' => ["http://localhost\nis down", "http://localhost\nis down"];
+        yield 'long text' => ['/9j/' . str_repeat('A', 10_000), '/9j/' . str_repeat('A', 10_000)];
+        yield 'binary' => ["\xFF\0<", "\u{FFFD}<"];
+        yield 'nothing' => ['', ''];
+        yield 'array' => [['a' => ["é/\xFF", NAN]], "{\"a\":[\"é/\u{FFFD}\",0]}"];
+        yield 'null' => [null, 'null'];
+        yield 'object' => [new \ArrayObject(['a' => 1]), '{"a":1}'];
+        yield 'missing file' => ['missing.log', 'missing.log'];
+    }
+
+    #[DataProvider('reports')]
+    public function testShowsReportsThatAreNoFiles(mixed $report, string $expected): void
+    {
+        $test = self::cept();
+        $test->getMetadata()->addReport('<body>', $report);
+        $reporter = new HtmlReporter(['html' => "{$this->directory()}/report.html"], $this->console());
+        $reporter->testSuccess(new TestEvent($test, 0));
+        $page = $this->page($reporter, new ResultAggregator());
+        self::assertCount(0, $page->querySelectorAll('div[id] a'));
+        self::assertSame("<body>:$expected", trim($page->querySelector('div[id]')->textContent));
+    }
+
+    public function testLinksToFiles(): void
+    {
+        $this->write('a#1/50%25.log');
+        $test = self::cept();
+        $relative = codecept_relative_path($this->directory());
+        foreach (["{$this->directory()}/a#1/50%25.log", 'a#1/50%25.log', "$relative/a#1/50%25.log", "{$this->directory()}/what?.log", 'https://localhost/%20?a=1&b#c', new \SplFileInfo("{$this->directory()}/fail.log")] as $i => $report) {
+            $test->getMetadata()->addReport("log$i", $report);
+        }
+        $reporter = new HtmlReporter(['html' => "{$this->directory()}/report.html"], $this->console());
+        $reporter->testSuccess(new TestEvent($test, 0));
+        $links = $this->page($reporter, new ResultAggregator())->querySelectorAll('div[id] a');
+        self::assertSame([...array_fill(0, 3, 'a%231/50%2525.log'), 'what%3F.log', 'https://localhost/%20?a=1&b#c', 'fail.log'], array_map(static fn(\Dom\Element $link) => $link->getAttribute('href'), iterator_to_array($links)));
+    }
+
+    #[TestWith([0, '00:00.000'])]
+    #[TestWith([59.9996, '01:00.000'])]
+    #[TestWith([754.32, '12:34.320'])]
+    #[TestWith([3599.9999, '01:00:00.000'])]
+    #[TestWith([4512.3, '01:15:12.300'])]
+    #[TestWith([360_000, '100:00:00.000'])]
+    public function testPrintsDurations(float $seconds, string $expected): void
+    {
+        self::assertSame($expected, new \ReflectionMethod(ConsoleReport::class, 'duration')->invoke(null, $seconds));
     }
 
     public function testTellsWhenThePageCannotBeWritten(): void

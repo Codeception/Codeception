@@ -12,6 +12,7 @@ use Codeception\Lib\Console\Output;
 use Codeception\Lib\Console\ReplHistory;
 use PHPUnit\Framework\Attributes\TestWith;
 use SebastianBergmann\Comparator\ComparisonFailure;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Tests\Support\UnitTestCase;
 
 final class ConsoleTest extends UnitTestCase
@@ -53,6 +54,13 @@ final class ConsoleTest extends UnitTestCase
         self::assertSame("@@ @@\n a\n-b\n+c\n", new DiffFactory()->createDiff($failure("a\nb\n", "a\nc\n")));
         self::assertNull(new DiffFactory()->createDiff($failure('', '')));
         self::assertSame("@@ @@\n a\n<comment>-b</comment>\n<info>+c</info>\n", new Colorizer()->colorize("@@ @@\n a\n-b\n+c\n"));
+    }
+
+    public function testShowsDifferencesAsTheyAre(): void
+    {
+        $diff = " run \\\n-  --rm \\\n+  --it \\\n+<info>x</info>\n php";
+        self::assertSame($diff, new OutputFormatter(false)->format(new Colorizer()->colorize($diff)));
+        self::assertSame(" run \\\n\e[33m-  --rm \\\e[39m\n\e[32m+  --it \\\e[39m\n\e[32m+<info>x</info>\e[39m\n php", new OutputFormatter(true)->format(new Colorizer()->colorize($diff)));
     }
 
     public function testRemembersCommands(): void

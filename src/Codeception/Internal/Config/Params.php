@@ -80,4 +80,12 @@ final class Params
         }
         return $params;
     }
+
+    public static function environment(): array
+    {
+        // makes Symfony applications override the variables
+        $variables = array_filter(array_diff_key($_ENV, ['SYMFONY_DOTENV_VARS' => 1]), is_scalar(...)) + getenv();
+        // proc_open() drops empty values of a map
+        return array_map(static fn(int|string $name, mixed $value) => "$name=$value", array_keys($variables), $variables);
+    }
 }

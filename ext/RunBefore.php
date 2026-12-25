@@ -7,6 +7,7 @@ namespace Codeception\Extension;
 use Codeception\Events;
 use Codeception\Exception\ExtensionException;
 use Codeception\Extension;
+use Codeception\Internal\Config\Params;
 
 /**
  * Extension for execution of some processes before running tests.
@@ -46,7 +47,7 @@ class RunBefore extends Extension
             $command = PHP_OS_FAMILY === 'Windows' ? implode(" && cd /D \"{$this->getRootDir()}\" && ", $commands) : '(' . implode("\n) && (", $commands) . "\n)";
             $this->output->debug("[RunBefore] Starting $command");
             $log = @tmpfile() ?: $this->createLog();
-            $process = proc_open($command, [['null'], $log, $log], $pipes, $this->getRootDir());
+            $process = proc_open($command, [['null'], $log, $log], $pipes, $this->getRootDir(), Params::environment());
             $processes[] = [implode(' && ', $commands), $process, $log];
         }
         $failure = null;

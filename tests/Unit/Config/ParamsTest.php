@@ -62,6 +62,18 @@ final class ParamsTest extends UnitTestCase
         yield 'unknown in a comment' => ['a: 1 # %unknown%', 1];
     }
 
+    #[RunInSeparateProcess]
+    public function testPassesTheEnvironmentToProcesses(): void
+    {
+        $_ENV = ['DB_NAME' => 'test', 'NO_PASSWORD' => '', 'PATH' => 'own', 'SYMFONY_DOTENV_VARS' => 'DB_NAME', 'list' => ['x']];
+        putenv('INHERITED=');
+        $environment = Params::environment();
+        foreach (['DB_NAME=test', 'NO_PASSWORD=', 'PATH=own', 'INHERITED='] as $variable) {
+            self::assertContains($variable, $environment);
+        }
+        self::assertCount(count(array_unique([...array_keys(getenv()), 'DB_NAME', 'NO_PASSWORD', 'PATH'])), $environment);
+    }
+
     #[DataProvider('yaml')]
     public function testReplacesPlaceholdersOfYaml(string $yaml, mixed $expected): void
     {
