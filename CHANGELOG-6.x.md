@@ -1,4 +1,4 @@
-#### 6.0.0
+#### 6.0.0-RC1
 
 The core has been rewritten from scratch. Projects, modules and extensions of Codeception 5 work as they are, except for:
 
@@ -13,7 +13,7 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 * PHP 8.4 or later
 * PHPUnit 12.5 or 13.5 and later
 * Symfony components 7.4 or 8.1 and later. The module for Lumen doesn't support them
-* Modules whose releases only accept Codeception 5 need an alias in `composer.json` of the project: `"codeception/codeception": "6.0.0 as 5.4.0"`. Raise the version with each release
+* Modules whose releases only accept Codeception 5 need an alias in `composer.json` of the project: `"codeception/codeception": "6.0.0-RC1 as 5.4.0"`. Raise the version with each release
 * Packages that extend the core itself need a release for version 6, among them wp-browser, Magento's MFTF and Spryker's Testify
 
 **Behaviour changes: choosing and running tests**
