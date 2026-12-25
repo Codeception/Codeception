@@ -8,7 +8,7 @@ trait Retry
 {
     protected int $retryNum = 1;
 
-    protected int $retryInterval = 100;
+    protected int $retryInterval = 200;
 
     public function retry(int $num, int $interval = 200): void
     {

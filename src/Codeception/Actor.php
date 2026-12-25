@@ -11,7 +11,7 @@ abstract class Actor
     use Lib\Actor\Shared\Comment;
     use Lib\Actor\Shared\Pause;
 
-    public function __construct(protected Scenario $scenario)
+    public function __construct(protected readonly Scenario $scenario)
     {
     }
 
@@ -28,9 +28,9 @@ abstract class Actor
     {
     }
 
-    public function execute(callable $callable): self
+    public function execute(\Closure $callable): self
     {
-        $this->scenario->runStep(new Executor($callable(...)));
+        $this->scenario->runStep(new Executor($callable));
         return $this;
     }
 

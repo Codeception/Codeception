@@ -6,6 +6,7 @@ namespace Codeception\Internal;
 
 use PHPUnit\Framework\SkippedWithMessageException;
 use PHPUnit\Metadata\Api\Requirements;
+use PHPUnit\Runner\DeprecationCollector\Collector;
 use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
 
 final class PhpUnit
@@ -31,7 +32,11 @@ final class PhpUnit
                 new \ReflectionClass(\PHPUnit\Event\Emitter::class)->getMethods(),
             );
             $emitter = eval('return new class implements \PHPUnit\Event\Emitter {' . implode('', $methods) . '};');
-            $facade->getProperty('emitter')->setValue(\PHPUnit\Event\Facade::instance(), $emitter);
+            // the constructors load the classes of all events
+            $instance = $facade->getStaticPropertyValue('instance') ?? $facade->newInstanceWithoutConstructor();
+            $facade->getProperty('emitter')->setValue($instance, $emitter);
+            $facade->setStaticPropertyValue('instance', $instance);
+            new \ReflectionProperty(DeprecationCollector::class, 'collector')->setValue(null, new \ReflectionClass(Collector::class)->newInstanceWithoutConstructor());
         }
     }
 

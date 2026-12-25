@@ -23,6 +23,8 @@ abstract class Test implements TestInterface, Descriptive, Reported
 
     protected ?Metadata $metadata = null;
 
+    private int $additionalAssertions = 0;
+
     abstract public function test();
 
     public function getMetadata(): Metadata
@@ -47,7 +49,17 @@ abstract class Test implements TestInterface, Descriptive, Reported
 
     public function getNumAssertions(): int
     {
-        return Assert::getCount();
+        return Assert::getCount() + $this->additionalAssertions;
+    }
+
+    public function addToAssertionCount(int $count): void
+    {
+        $this->additionalAssertions += $count;
+    }
+
+    public function numberOfAssertionsPerformed(): int
+    {
+        return $this->getNumAssertions();
     }
 
     public function markTestSkipped(string $message = ''): never

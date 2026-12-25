@@ -105,4 +105,86 @@ final class StepsCest
         $I->runCodecept('run', 'Steps');
         $I->assertStringContainsString('function tryTo', $I->grabProjectFile('tests/Support/_generated/StepsTesterActions.php'));
     }
+
+    public function waitsBeforeItRetries(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [\\Shop]}, step_decorators: [Codeception\\Step\\Retry]}}");
+        $I->writeProjectFile('classes.php', '<?php class Shop extends Codeception\Module { private $open = 0; function open() { $this->open = microtime(true) + 0.15; } function seeOpen() { $this->assertGreaterThan($this->open, microtime(true)); } }');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function a(UnitTester $I) { $I->open(); $I->retrySeeOpen(); } }');
+        $I->runCodecept('run', '--debug');
+        $I->seeSuccess();
+        $I->seeInOutput('Retrying #1 in 200ms');
+    }
+
+    public function describesDecoratedActions(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [\\Shop]}, step_decorators: [Codeception\\Step\\Retry, Codeception\\Step\\TryTo, Codeception\\Step\\ConditionalAssertion]}, Own: {actor: OwnTester, modules: {enabled: [\\Shop]}, step_decorators: [Again]}}");
+        $I->writeProjectFile('classes.php', <<<'PHP'
+            <?php
+            class Shop extends Codeception\Module {
+                /**
+                 * Finds a product
+                 *
+                 * ```php
+                 * $I->seeProduct('tea');
+                 * ```
+                 *
+                 * @param string $name of the
+                 *   product
+                 * @return array{
+                 *   price: int
+                 * }
+                 * @phpstan-assert non-empty-string $name
+                 * @deprecated use grabProduct()
+                 */
+                function seeProduct(string $name): array { $this->assertSame('tea', $name); return []; }
+                function seeNothing(): void { $this->fail('something'); }
+            }
+            class Again implements Codeception\Step\GeneratedStep { static function getTemplate(Codeception\Util\Template $t): ?Codeception\Util\Template { return Codeception\Step\Retry::getTemplate($t)->place('action', 'again' . ucfirst($t->getVar('method'))); } }
+            PHP);
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function a(UnitTester $I) { $I->retry(1, 1); $I->retrySeeProduct("tea"); $I->canSeeNothing(); } }');
+        $I->writeProjectFile('tests/Own/OwnCest.php', '<?php class OwnCest { function a(OwnTester $I) { $I->retry(1, 1); $I->againSeeProduct("tea"); } }');
+        $I->runCodecept('run');
+        $I->seeInOutput('Tests: 2, Assertions: 3, Failures: 1.');
+        $code = $I->grabProjectFile('tests/_support/_generated/UnitTesterActions.php');
+        $parameters = "     * @param string \$name of the\n     *   product\n";
+        $I->assertStringContainsString("see \$I->retry()\n$parameters     * @return array{\n     *   price: int\n     * }\n     * @phpstan-assert non-empty-string \$name\n     * @deprecated use grabProduct()\n     * @see \\Shop::seeProduct()\n     */\n    public function retrySeeProduct(string \$name): array {\n", $code);
+        $I->assertStringContainsString("Returns whether the action succeeded\n$parameters     * @deprecated use grabProduct()\n     * @see \\Shop::seeProduct()\n     */\n    public function tryToSeeProduct(string \$name): bool {\n", $code);
+        $I->assertStringContainsString('function canSeeProduct(string $name) {', $code);
+        $I->assertStringContainsString('function canSeeNothing(): void {', $code);
+        $I->assertStringContainsString("func_get_args(), \$this->retryNum, \$this->retryInterval));\n", $code);
+    }
+
+    public function reportsDeprecatedActionsOnce(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [\\Shop]}, step_decorators: [Codeception\\Step\\Retry]}}");
+        $I->writeProjectFile('classes.php', '<?php class Shop extends Codeception\Module { #[Deprecated("use order")] function buy() { trigger_error("old shop", E_USER_DEPRECATED); } }');
+        $I->writeProjectFile('tests/Unit/ACest.php', "<?php class ACest { function a(UnitTester \$I) {\n\$I->buy();\n\$I->retryBuy(); } }");
+        $I->runCodecept('run');
+        $I->assertSame(3, substr_count($I->grabOutput(), 'DEPRECATION:'));
+        $I->seeInOutput('2x DEPRECATION: old shop');
+        $I->assertMatchesRegularExpression('~UnitTester::buy\(\) is deprecated, use order \S+ACest\.php:2\n~', $I->grabOutput());
+        $I->assertMatchesRegularExpression('~UnitTester::retryBuy\(\) is deprecated, use order \S+ACest\.php:3\n~', $I->grabOutput());
+    }
+
+    public function acceptsMethodsWrittenForVersion5(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {Unit: {actor: ShopTester, modules: {enabled: [Asserts]}}}");
+        $I->writeProjectFile('classes.php', '<?php class Guest extends Codeception\Lib\Friend { public function does(callable $closure) { return parent::does($closure); } } new ReflectionClass("Guest");');
+        $I->writeProjectFile('tests/_support/ShopTester.php', '<?php class ShopTester extends Codeception\Actor { use _generated\ShopTesterActions; public function __construct(protected readonly Codeception\Scenario $scenario) {} public function execute(\Closure $callable): self { return parent::execute($callable); } }');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function a(ShopTester $I) { $I->execute(fn() => $I->assertTrue(true)); } }');
+        $I->runCodecept('run', '--steps');
+        $I->seeSuccess();
+        $I->seeInOutput("I execute callable function\n I assert true true");
+    }
+
+    public function groupsStepsOfEndlessArrays(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Support/Page.php', '<?php namespace Support; class Page { function __construct(private UnitTester $I) {} function opens(array $data) { $this->I->assertTrue(true); $this->I->assertFalse(false); } }');
+        $I->writeProjectFile('tests/Unit/PageCest.php', '<?php class PageCest { function a(Support\Page $page) { for ($i = 0; $i < 2; $i++) { $a = ["x" => 1]; $b = ["a" => &$a]; $a["b"] = &$b; $page->opens($a); unset($a, $b); } } }');
+        $I->runCodecept('run', 'Unit', 'PageCest', '--steps');
+        $I->seeSuccess();
+        $I->seeInOutput('Support\Page: opens {"x":1,"b":{"a":');
+        $I->seeInOutput('OK (1 test, 4 assertions)');
+    }
 }

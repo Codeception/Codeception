@@ -73,7 +73,7 @@ final class FriendTest extends UnitTestCase
     public function testActorsAreAsPatientAsTold(): void
     {
         $I = new Shopper(new Cept('Chat', __FILE__)->getScenario());
-        self::assertSame([1, 100], $I->patience());
+        self::assertSame([1, 200], $I->patience());
         $I->retry(3);
         self::assertSame([3, 200], $I->patience());
         $I->retry(4, 50);

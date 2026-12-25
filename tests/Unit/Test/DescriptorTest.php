@@ -61,6 +61,7 @@ final class DescriptorTest extends UnitTestCase
                 return 'something';
             }
         };
+        self::assertSame('sign in with url', self::cest()->getSpecFromMethod());
         self::assertSame(['something', 'something', 'tests/Unit/Test/DescriptorTest.php'], [Descriptor::getTestSignature($test), Descriptor::getTestSignatureUnique($test), self::slashes(Descriptor::getTestFullName($test))]);
     }
 

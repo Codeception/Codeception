@@ -186,15 +186,18 @@ final class InspectCest
                 public function grabBoth(): \Countable&\Traversable { throw new \Exception(); }
                 public function grabEither(): int|string { throw new \Exception(); }
                 public function grabList(): \ArrayObject&\Countable { throw new \Exception(); }
+                public function grabDouble(): \PHPUnit\Framework\MockObject\MockObject&Named { throw new \Exception(); }
+                public function grabObserver(): \SplObserver&\Countable { throw new \Exception(); }
+                public function grabNamedList(): \ArrayObject&Named { throw new \Exception(); }
+                public function grabNever(): Sealed&Named { throw new \Exception(); }
                 public function grabDate(): \DateTime { throw new \Exception(); }
             }
             PHP);
         $I->writeProjectFile('tests/Unit.suite.yml', "actor: UnitTester\nmodules: {enabled: [\\Support\\Helper\\Typed]}");
-        $I->writeProjectFile('tests/Unit/TypedCest.php', '<?php class TypedCest { function all(Support\UnitTester $I) { $I->grabSelf(); $I->grabParent(); $I->grabSealed(); $I->grabNamed(); $I->grabBoth(); $I->grabEither(); $I->grabDate(); $I->comment("done"); $I->grabList(); } }');
+        $I->writeProjectFile('tests/Unit/TypedCest.php', '<?php class TypedCest { function all(Support\UnitTester $I) { $I->grabSelf(); $I->grabParent(); $I->grabSealed(); $I->grabNamed(); $I->grabBoth(); $I->grabEither(); $I->grabDate(); $I->grabList(); $I->grabDouble(); $I->grabObserver()->count(); $I->grabNamedList(); $I->comment("done"); $I->grabNever(); } }');
         $I->runCodecept('dry-run', 'Unit', 'TypedCest');
         $I->seeSuccess();
-        $I->seeInOutput('done');
-        $I->seeInOutput('The rest depends on real results');
+        $I->seeInOutput("done\n I grab never\n\n The rest depends on real results");
     }
 
     public function suggestsPatternsWithTheSign(CliTester $I): void
