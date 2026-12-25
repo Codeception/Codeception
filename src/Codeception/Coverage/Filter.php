@@ -6,12 +6,15 @@ namespace Codeception\Coverage;
 
 use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
+use PHPUnit\Util\Filesystem;
 use SebastianBergmann\CodeCoverage\CodeCoverage;
 use SebastianBergmann\CodeCoverage\Filter as PhpUnitFilter;
 
 class Filter
 {
     private readonly PhpUnitFilter $filter;
+
+    private static string|false|null $cache = null;
 
     public function __construct(CodeCoverage $coverage)
     {
@@ -20,23 +23,54 @@ class Filter
 
     public static function setup(CodeCoverage $coverage): self
     {
+        self::$cache ??= self::cache();
+        self::$cache ? $coverage->cacheStaticAnalysis(self::$cache) : $coverage->doNotCacheStaticAnalysis();
         return new self($coverage);
     }
 
+    private static function cache(): string|false
+    {
+        $user = Filesystem::currentUserId();
+        $directory = sys_get_temp_dir() . "/codeception-coverage-$user";
+        $isPrivate = PHP_OS_FAMILY === 'Windows'
+            ? @Filesystem::createDirectory($directory)
+            : $user !== false && @Filesystem::createPrivateDirectory($directory, $user);
+        return $isPrivate ? $directory : false;
+    }
+
     public function whiteList(array $config): self
+    {
+        $this->filter->includeFiles(self::files(...self::patterns($config)));
+        return $this;
+    }
+
+    public static function prefixes(array $config): array
+    {
+        [$include, $exclude] = self::patterns($config);
+        $prefixes = array_map(static fn(string $pattern) => realpath($path = self::base(self::absolute($pattern))) ?: $path, $include);
+        $links = array_filter(self::files($include, $exclude), static fn(string $file) => !array_any($prefixes, static fn(string $prefix) => str_starts_with($file, $prefix)));
+        return [...$prefixes, ...$links];
+    }
+
+    private static function patterns(array $config): array
     {
         $coverage = $config['coverage'] ?? [];
         $coverage += array_filter($coverage['whitelist'] ?? []);
         foreach (['include', 'exclude'] as $key) {
             is_array($coverage[$key] ??= []) || throw new ConfigurationException("Error parsing yaml. Config `coverage: $key:` should be an array");
         }
-        $excluded = array_map(static fn(string $pattern) => self::regex($pattern) . '(?:/.*)?$~', array_values($coverage['exclude']));
-        foreach ($coverage['include'] as $pattern) {
-            foreach (self::find($pattern) as $file) {
-                array_any($excluded, static fn(string $regex) => preg_match($regex, strtr($file, '\\', '/')) === 1) || $this->filter->includeFile((string) realpath($file));
-            }
-        }
-        return $this;
+        return $coverage['include']
+            ? [array_values($coverage['include']), array_values($coverage['exclude'])]
+            : [['*'], [...array_values($coverage['exclude']), ...array_filter(['vendor', codecept_relative_path(Configuration::testsDir())])]];
+    }
+
+    /** @return list<string> */
+    private static function files(array $include, array $exclude): array
+    {
+        $excluded = array_map(static fn(string $pattern) => self::regex($pattern) . '(?:/.*)?$~', $exclude);
+        $isExcluded = static fn(string $path) => array_any($excluded, static fn(string $regex) => preg_match($regex, strtr($path, '\\', '/')) === 1);
+        $files = array_merge(...array_map(static fn(string $pattern) => self::find($pattern, $isExcluded), $include));
+        return array_map(static fn(string $file) => (string) realpath($file), array_values(array_filter($files, static fn(string $file) => !$isExcluded($file))));
     }
 
     public function blackList(array $config): self
@@ -50,25 +84,34 @@ class Filter
     }
 
     /** @return string[] */
-    private static function find(string $pattern): array
+    private static function find(string $pattern, \Closure $isExcluded): array
     {
         $path = self::absolute($pattern);
         if (!str_contains($pattern, '*')) {
-            return is_file($path) ? [$path] : (is_dir($path) ? self::find("$pattern/*") : []);
+            return is_file($path) ? [$path] : (is_dir($path) ? self::find(rtrim($pattern, '/\\') . '/*', $isExcluded) : []);
         }
-        $directory = dirname(strstr($path, '*', true) . 'x');
+        $directory = self::base($path);
         if (!is_dir($directory)) {
             return [];
         }
         $regex = self::regex($pattern) . '$~';
         $isAnyFile = !str_ends_with($path, '*');
         $files = [];
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::CURRENT_AS_PATHNAME)) as $file) {
+        $entries = new \RecursiveCallbackFilterIterator(
+            new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::CURRENT_AS_PATHNAME),
+            static fn(string $path, mixed $key, \RecursiveDirectoryIterator $entries) => !$entries->hasChildren() || !$isExcluded($path),
+        );
+        foreach (new \RecursiveIteratorIterator($entries, flags: \RecursiveIteratorIterator::CATCH_GET_CHILD) as $file) {
             if (($isAnyFile || str_ends_with($file, '.php')) && preg_match($regex, strtr($file, '\\', '/'))) {
                 $files[] = $file;
             }
         }
         return $files;
+    }
+
+    private static function base(string $path): string
+    {
+        return str_contains($path, '*') ? dirname(strstr($path, '*', true) . 'x') : $path;
     }
 
     private static function regex(string $pattern): string

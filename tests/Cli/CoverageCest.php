@@ -6,6 +6,7 @@ namespace Tests\Cli;
 
 use Codeception\Attribute\Examples;
 use Codeception\Example;
+use Codeception\Util\FileSystem;
 use Tests\Support\CliTester;
 use Tests\Support\Helper\Codecept;
 
@@ -16,9 +17,9 @@ final class CoverageCest
         extension_loaded('pcov') || extension_loaded('xdebug') || throw new \PHPUnit\Framework\SkippedWithMessageException('Needs a coverage driver');
     }
 
-    private function covered(CliTester $I, string $class, string $report = 'coverage.xml'): string
+    private function covered(CliTester $I, string $class, string $report = 'tests/_output/coverage.xml'): string
     {
-        $xml = simplexml_load_string($I->grabProjectFile("tests/_output/$report"));
+        $xml = simplexml_load_string($I->grabProjectFile($report));
         $metrics = $xml->xpath("//file[contains(@name, '$class.php')]/metrics")[0] ?? null;
         return $metrics ? "$metrics[coveredstatements]/$metrics[statements]" : 'none';
     }
@@ -33,6 +34,7 @@ final class CoverageCest
             $I->assertStringContainsString($file === 'crap4j.xml' ? 'add' : 'Calculator', $I->grabProjectFile("tests/_output/$file"), $file);
         }
         $I->assertMatchesRegularExpression('~<test name="CalculatorTest:adds" [^>]*time="0\.0*[1-9]~', $I->grabProjectFile('tests/_output/coverage-phpunit/index.xml'));
+        $I->assertMatchesRegularExpression('~<build .*<driver name="(pcov|xdebug)" version="\d~is', $I->grabProjectFile('tests/_output/coverage-phpunit/index.xml'));
         $I->seeInOutput('Code Coverage Report');
         $I->seeInOutput("Calculator\n  Methods: 100.00%");
         $I->seeInOutput('Serialized report generated in coverage.serialized');
@@ -88,6 +90,13 @@ final class CoverageCest
         }
         $I->runCodecept('run', 'Unit', 'HonestCest', '--coverage-xml', '-o', 'coverage: strict_covers_annotation: true');
         $I->seeSuccess();
+        foreach (['small' => false, 'medium' => true, 'large' => true] as $size => $isExempt) {
+            $attribute = '#[PHPUnit\Framework\Attributes\\' . ucfirst($size) . ']';
+            $I->writeProjectFile('tests/Unit/SizedTest.php', sprintf($code, $attribute, 'SizedTest extends PHPUnit\Framework\TestCase'));
+            $I->runCodecept('run', 'Unit', 'SizedTest', '--coverage-phpunit', '-o', 'coverage: strict_covers_annotation: true');
+            $isExempt ? $I->seeSuccess() : $I->seeFailure();
+            $isExempt && $I->assertStringContainsString("size=\"$size\"", $I->grabProjectFile('tests/_output/coverage-phpunit/index.xml'));
+        }
         $I->writeProjectFile('tests/Unit/IdleMethodCest.php', str_replace(['#[CoversClass(Calculator::class)]', 'public function'], ['', '#[CoversNothing] public function'], sprintf($code, '', 'IdleMethodCest')));
         foreach (['IdleCest', 'IdleMethodCest'] as $name) {
             $I->runCodecept('run', 'Unit', $name, '--coverage-xml');
@@ -226,13 +235,81 @@ final class CoverageCest
         $I->assertMatchesRegularExpression('~Lines:\s+100.00% \(1/1\)~', $I->grabOutput());
     }
 
-    public function needsToKnowWhatToCover(CliTester $I): void
+    public function coversTheProjectIfNothingIsIncluded(CliTester $I): void
     {
         $I->amInAProject("coverage: {enabled: true}\nsuites: {Unit: {}}");
-        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
-        $I->runCodecept('run', '--coverage');
+        foreach (['src/one', 'src/two', 'vendor/three'] as $file) {
+            $I->writeProjectFile("$file.php", "<?php\nfunction " . basename($file) . "()\n{\n    return 1;\n}\n");
+        }
+        $I->writeTest('ATest', 'function testA() { array_map(static fn($file) => require_once codecept_root_dir("$file.php"), ["src/one", "src/two", "vendor/three"]); $this->assertSame(2, one() + three()); }');
+        $I->runCodecept('run', '--coverage-text');
+        $I->seeSuccess();
+        $I->assertMatchesRegularExpression('~Lines:\s+50.00% \(1/2\)~', $I->grabOutput());
+        $I->runCodecept('run', '--coverage-text', '-o', 'coverage: exclude: [src/two.php]');
+        $I->assertMatchesRegularExpression('~Lines:\s+100.00% \(1/1\)~', $I->grabOutput());
+    }
+
+    public function warnsIfNoCodeIsCovered(CliTester $I): void
+    {
+        $I->runCodecept('run', 'Unit', 'CalculatorTest', '--coverage-xml', '--coverage-html', '-o', 'coverage: exclude: [src]');
+        $I->seeSuccess();
+        $I->seeInOutput('WARNING: No code is covered, as no file matches `coverage: include:` src/*');
+        $I->assertSame('none', $this->covered($I, 'Calculator'));
+        $I->grabProjectFile('tests/_output/coverage/index.html');
+    }
+
+    public function coversFilesThatAnotherSuiteHasLoaded(CliTester $I): void
+    {
+        $I->amInAProject(<<<'YAML'
+            suites:
+                First: {coverage: {enabled: true, include: [src/First.php]}}
+                Second: {coverage: {enabled: true, include: [src/Second.php]}, env: {ci: {coverage: {include: [src/Third.php]}}}}
+            YAML);
+        $files = ['src/First', 'src/Second', 'src/Third'];
+        foreach ($files as $file) {
+            $I->writeProjectFile("$file.php", "<?php\nfunction " . basename($file) . "()\n{\n    return 1;\n}\n");
+        }
+        foreach (['First', 'Second'] as $suite) {
+            $I->writeTest("{$suite}Test", 'function testIt() { array_map(static fn($file) => require_once codecept_root_dir("$file.php"), ' . var_export($files, true) . '); $this->assertSame(3, First() + Second() + Third()); }', $suite);
+        }
+        $I->runCodecept('run', '--coverage-xml');
+        $I->assertSame(['1/1', '1/1', 'none'], array_map(fn(string $file) => $this->covered($I, $file, 'out/coverage.xml'), ['First', 'Second', 'Third']));
+        $I->runCodecept('run', '--coverage-xml', '--env', 'ci');
+        $I->assertSame(['1/1', '1/1', '1/1'], array_map(fn(string $file) => $this->covered($I, $file, 'out/coverage.xml'), ['First', 'Second', 'Third']));
+    }
+
+    public function survivesADamagedCache(CliTester $I): void
+    {
+        array_map(static fn(string $name) => $I->haveVariable($name, realpath($I->grabProjectFiles('src')[0]) . '/../tmp'), ['TMPDIR', 'TMP', 'TEMP']);
+        $I->writeProjectFile('tmp/any', '');
+        $run = function () use ($I): void {
+            $I->runCodecept('run', 'Unit', 'CalculatorTest', '--coverage-xml');
+            $I->seeSuccess();
+            $I->dontSeeInOutput('unserialize');
+            $I->dontSeeInOutput('file_put_contents');
+            $I->assertSame('1/1', $this->covered($I, 'Calculator'));
+        };
+        $run();
+        $entries = $I->grabProjectFiles('tmp/codeception-coverage-*/*');
+        $I->assertNotEmpty($entries);
+        array_map(static fn(string $entry) => file_put_contents($entry, 'O:8:"broken'), $entries);
+        $run();
+        array_map(static fn(string $entry) => unlink($entry) && mkdir($entry), $entries);
+        $run();
+        FileSystem::deleteDir(dirname($entries[0]));
+        touch(dirname($entries[0]));
+        $run();
+    }
+
+    public function writesTheOtherReportsIfOneFails(CliTester $I): void
+    {
+        $I->writeProjectFile('blocked', '');
+        $I->runCodecept('run', 'Unit', 'BrokenCest', '--ext', 'RunFailed', '--coverage-xml=../../blocked/a.xml', '--xml=../../blocked/b.xml', '--phpunit-xml=new/c.xml', '--html=new/d.html', '--coverage-text=new/e.txt');
         $I->seeFailure();
-        $I->seeInOutput('set `coverage: include:`');
+        $I->seeInOutput("Can't write the report");
+        foreach (['failed', 'new/c.xml', 'new/d.html', 'new/e.txt', 'coverage.serialized'] as $file) {
+            $I->grabProjectFile("tests/_output/$file");
+        }
     }
 
     public function warnsAboutTargetsThatAreNotCovered(CliTester $I): void

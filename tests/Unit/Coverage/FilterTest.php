@@ -18,7 +18,7 @@ final class FilterTest extends UnitTestCase
 {
     protected function setUp(): void
     {
-        foreach (['codeception.yml', 'src/A.php', 'src/readme.md', 'src/Deep/B.php', 'src/Deep/BTest.php', 'src/Deep/legacy.inc', 'src/.hidden.php', 'lib/A.php'] as $file) {
+        foreach (['codeception.yml', 'src/A.php', 'src/readme.md', 'src/Deep/B.php', 'src/Deep/BTest.php', 'src/Deep/legacy.inc', 'src/.hidden.php', 'lib/A.php', 'vendor/acme/V.php', 'tests/ATest.php'] as $file) {
             $this->write($file);
         }
         Configuration::config($this->directory());
@@ -45,6 +45,7 @@ final class FilterTest extends UnitTestCase
         yield 'leading dot' => [['include' => ['src/*'], 'exclude' => ['./src/Deep']], ['src/.hidden.php', 'src/A.php']];
         yield 'leading slash' => [['include' => ['/src/A.php']], ['src/A.php']];
         yield 'directory' => [['include' => ['src/Deep']], ['src/Deep/B.php', 'src/Deep/BTest.php']];
+        yield 'trailing slash' => [['include' => ['src/Deep/']], ['src/Deep/B.php', 'src/Deep/BTest.php']];
         yield 'depth' => [['include' => ['src/*/*.php']], ['src/Deep/B.php', 'src/Deep/BTest.php']];
         yield 'any depth' => [['include' => ['src/*']], ['src/.hidden.php', 'src/A.php', 'src/Deep/B.php', 'src/Deep/BTest.php']];
         yield 'mask' => [['include' => ['src/*Test.php']], ['src/Deep/BTest.php']];
@@ -53,13 +54,23 @@ final class FilterTest extends UnitTestCase
         yield 'exclusion' => [['include' => ['src/*', 'lib'], 'exclude' => ['src/Deep/*', 'lib/A.php']], ['src/.hidden.php', 'src/A.php']];
         yield 'former names' => [['whitelist' => ['include' => ['src/*'], 'exclude' => ['src/Deep']]], ['src/.hidden.php', 'src/A.php']];
         yield 'missing' => [['include' => ['missing/*', 'src/Missing.php']], []];
-        yield 'nothing' => [[], []];
+        yield 'everything but libraries and tests' => [[], ['lib/A.php', 'src/.hidden.php', 'src/A.php', 'src/Deep/B.php', 'src/Deep/BTest.php']];
+        yield 'only an exclusion' => [['exclude' => ['src/*']], ['lib/A.php']];
+        yield 'excluded directories in the middle' => [['include' => ['*'], 'exclude' => ['*/acme', 'src/*/B.php', '*/Test.php']], ['lib/A.php', 'src/.hidden.php', 'src/A.php', 'src/Deep/BTest.php', 'tests/ATest.php']];
     }
 
     #[DataProvider('patterns')]
     public function testSelectsFiles(array $coverage, array $expected): void
     {
         self::assertSame($expected, self::slashes($this->select($coverage)));
+    }
+
+    public function testCachesTheAnalysisWhereNobodyElseCanWrite(): void
+    {
+        $coverage = new CodeCoverage($this->createStub(Driver::class), new Files());
+        Filter::setup($coverage);
+        self::assertDirectoryExists($coverage->cacheDirectory());
+        PHP_OS_FAMILY === 'Windows' || self::assertSame(0, fileperms($coverage->cacheDirectory()) & 0o022);
     }
 
     #[TestWith(['include'])]
