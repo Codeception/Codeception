@@ -42,7 +42,9 @@ class Parser
         if (!str_contains($code, 'wantTo')) {
             return null;
         }
-        $code = implode('', array_map(static fn(\PhpToken $token) => $token->is([T_COMMENT, T_DOC_COMMENT]) ? '' : $token->text, self::tokenize($code)));
+        if (preg_match('~#|//|/\*~', $code)) {
+            $code = implode('', array_map(static fn(\PhpToken $token) => $token->is([T_COMMENT, T_DOC_COMMENT]) ? '' : $token->text, self::tokenize($code)));
+        }
         return preg_match('~\$I->wantTo(Test)?\(\s*([\'"])((?:\\\\.|(?!\2).)*)\2\s*\)~s', $code, $match) ? ($match[1] ? 'test ' : '') . $match[3] : null;
     }
 
@@ -121,7 +123,9 @@ class Parser
         } catch (Terminated $e) {
             throw $e;
         } catch (\Throwable $e) {
-            throw new TestParseException($e->getFile(), $e->getMessage(), $e->getLine());
+            $isHere = realpath($e->getFile()) === realpath($file);
+            $message = ($e instanceof \ParseError ? '' : '[' . $e::class . '] ') . $e->getMessage() . ($isHere ? '' : "\nin {$e->getFile()}:{$e->getLine()}");
+            throw new TestParseException($file, $message, $isHere ? $e->getLine() : null, $e);
         }
     }
 
@@ -134,13 +138,19 @@ class Parser
         }
         $classes = [];
         $namespace = '';
-        $tokens = array_values(array_filter(\PhpToken::tokenize($code), static fn(\PhpToken $token) => !$token->isIgnorable()));
-        foreach ($tokens as $i => $token) {
-            if ($token->is(T_NAMESPACE)) {
-                $next = $tokens[$i + 1];
+        $tokens = \PhpToken::tokenize($code);
+        $ids = array_column($tokens, 'id');
+        $keywords = [...array_keys($ids, T_NAMESPACE, true), ...array_keys($ids, T_CLASS, true)];
+        sort($keywords);
+        foreach ($keywords as $i) {
+            $isNamespace = $ids[$i] === T_NAMESPACE;
+            do {
+                $next = $tokens[++$i];
+            } while ($next->isIgnorable());
+            if ($isNamespace) {
                 $namespace = $next->is([T_STRING, T_NAME_QUALIFIED]) ? "$next->text\\" : '';
-            } elseif ($token->is(T_CLASS) && $tokens[$i + 1]->is(T_STRING)) {
-                $classes[] = $namespace . $tokens[$i + 1]->text;
+            } elseif ($next->is(T_STRING)) {
+                $classes[] = $namespace . $next->text;
             }
         }
         return $classes;

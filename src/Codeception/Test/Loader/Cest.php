@@ -38,7 +38,8 @@ class Cest implements LoaderInterface
                 }
                 $test = new CestTest($instance, $name, $filename);
                 $test->preload();
-                foreach (DataProvider::getDataForMethod($method, $reflection, $this->actorFor($test)) ?? [null] as $index => $example) {
+                $hasData = array_intersect_key($test->getMetadata()->getParam(), ['example' => 1, 'dataprovider' => 1]);
+                foreach (($hasData ? DataProvider::getDataForMethod($method, $reflection, $this->actorFor($test)) : null) ?? [null] as $index => $example) {
                     if ($example === null) {
                         $this->tests[] = $test;
                         continue;
