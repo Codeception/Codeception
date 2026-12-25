@@ -27,7 +27,7 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
  * ```
  * Remember: If your test run generated a custom-named fail group, add the same override to run this group
  *
- * **This extension is enabled by default.**
+ * **This extension is enabled in the `codeception.yml` that `codecept bootstrap` creates.** Otherwise add it there:
  *
  * ``` yaml
  * extensions:

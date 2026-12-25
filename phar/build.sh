@@ -10,7 +10,7 @@ BOX_VERSION=4.7.1
 BOX_CHECKSUM=aedabb38bad96a90868603f118956c3faa662b545c06be66df1b145aba703c0a
 
 TAG=${1:-}
-if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|RC)[0-9]+)?$ ]]; then
     echo "Usage: $0 <release tag, e.g. 6.0.0>" >&2
     exit 1
 fi

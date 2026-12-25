@@ -328,6 +328,15 @@ final class ExtensionsCest
         $I->seeInOutput('[true,false]');
     }
 
+    public function tellsExtensionsWhichOptionsAreUsed(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsettings: {steps: false, xml: a.xml, excludeGroups: [slow]}\nextensions: {enabled: [Asks]}\nsuites: {Unit: {}}");
+        $I->writeProjectFile('classes.php', '<?php class Asks extends Codeception\Extension { static $events = ["suite.before" => "ask"]; function ask() { echo json_encode(array_map(fn($name) => $this->options[$name], ["steps", "html", "xml", "excludeGroups"])); } }');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run', '--steps', '--html');
+        $I->seeInOutput('[true,"report.html",false,["slow"]]');
+    }
+
     public function wrapsLinesOfDots(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {}}');

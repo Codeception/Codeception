@@ -32,6 +32,24 @@ final class ReleasesTest extends UnitTestCase
         self::assertSame($expected, GithubReleaseStrategy::findUpdates(self::RELEASES, $current, $php));
     }
 
+    #[TestWith(['~8.4.0 || ~8.5.0', '8.4.1', true])]
+    #[TestWith(['~8.4.0 || ~8.5.0', '8.5.0', true])]
+    #[TestWith(['~8.4.0 || ~8.5.0', '8.6.0', false])]
+    #[TestWith(['~8.4.0', '8.3.9', false])]
+    #[TestWith(['~8.4.2', '8.4.1', false])]
+    #[TestWith(['~8.4', '8.5.0', true])]
+    #[TestWith(['~8.4', '8.3.0', false])]
+    #[TestWith(['~8.4', '9.0.0', false])]
+    #[TestWith(['~8', '8.5.0', true])]
+    #[TestWith(['8.4.*', '8.4.1', true])]
+    #[TestWith(['8.4.*', '8.40.0', false])]
+    #[TestWith(['8.4.* || 8.5.*', '8.5.3', true])]
+    #[TestWith(['8.*', '9.0.0', false])]
+    public function testUnderstandsConstraints(string $constraint, string $php, bool $fits): void
+    {
+        self::assertSame($fits ? ['6.1.0'] : [], GithubReleaseStrategy::findUpdates([['version' => '6.1.0', 'require' => ['php' => $constraint]]], '6.0.0', $php));
+    }
+
     public function testReadsMinifiedMetadata(): void
     {
         self::assertSame([

@@ -171,6 +171,18 @@ final class ResultsCest
         $I->dontSeeInOutput('Second Tests');
     }
 
+    #[Examples('--fail-fast=0')]
+    #[Examples('--fail-fast=')]
+    #[Examples('--fail-fast=yes')]
+    public function stopsAfterTheFirstFailureWithoutANumber(CliTester $I, Example $example): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() { $this->fail(); } function testB() { $this->fail(); }');
+        $I->runCodecept('run', $example[0]);
+        $I->seeFailure();
+        $I->seeInOutput('Tests: 1, Assertions: 0, Failures: 1.');
+    }
+
     public function countsExpectationsOfMocks(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {report_useless_tests: true}}');

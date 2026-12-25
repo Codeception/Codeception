@@ -26,7 +26,6 @@ use Symfony\Component\Console\Output\OutputInterface;
  * Check overriding config values (like in `run` command)
  *
  * * `codecept config:validate -o "settings: shuffle: true"`: enable shuffle
- * * `codecept config:validate -o "settings: lint: false"`: disable linting
  * * `codecept config:validate Functional -o "modules: config: Db: dsn: 'mysql:host=localhost;dbname=test'"`: change module config of suite
  *
  */

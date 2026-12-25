@@ -7,6 +7,7 @@ namespace Tests\Cli;
 use Codeception\Attribute\Examples;
 use Codeception\Example;
 use Tests\Support\CliTester;
+use Tests\Support\Helper\Codecept;
 
 final class CommandsCest
 {
@@ -164,6 +165,25 @@ final class CommandsCest
         $I->seeInOutput('self-update');
         $I->runCodecept('help', 'run');
         $I->dontSeeInOutput('Full reference');
+        $I->dontSeeInOutput('[default: false]');
+    }
+
+    public function tellsWhereAnErrorComesFrom(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nextensions: {enabled: [Shop]}\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->writeProjectFile('classes.php', "<?php class Shop extends Codeception\Extension {\n function _initialize(): void { \$this->open(); } }");
+        $I->runCodecept('run');
+        $I->seeFailure();
+        $I->seeInOutput("[Error] Call to undefined method Shop::open()\nin ");
+        $I->seeInOutput('classes.php:2');
+        $I->writeProjectFile('classes.php', '<?php throw new RuntimeException("closed");');
+        $I->runCodecept('build', '-q');
+        $I->seeInOutput("[RuntimeException] closed\nin ");
+        $I->writeProjectFile('classes.php', '<?php throw new Codeception\Exception\ConfigurationException("closed");');
+        $I->runCodecept('run');
+        $I->seeInOutput('closed');
+        $I->dontSeeInOutput('classes.php');
     }
 
     public function letsOtherCommandsPrintDuringASilentRun(CliTester $I): void

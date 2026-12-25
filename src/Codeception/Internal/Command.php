@@ -57,7 +57,8 @@ abstract class Command extends \Symfony\Component\Console\Command\Command
             $this->addArgument($name, $isRequired ? InputArgument::REQUIRED : InputArgument::OPTIONAL, self::DESCRIPTIONS[$name] ?? '', null, $name === 'suite' ? $suites : []);
         }
         foreach (static::OPTIONS as $name => [$short, $mode, $description]) {
-            $this->addOption($name, $short, $mode->value, $description, $mode === self::OPTIONAL_VALUE ? false : null);
+            // [] isn't printed as default
+            $this->addOption($name, $short, $mode->value, $description, $mode === self::OPTIONAL_VALUE ? [] : null);
         }
         $comment = (string) new \ReflectionClass(static::class)->getDocComment();
         $text = trim(preg_replace(['~^/\*\*|\*/$~', '~^\h*\* ?~m'], '', $comment) ?? $comment);

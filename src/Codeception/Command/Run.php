@@ -45,7 +45,6 @@ use Symfony\Component\Console\Output\OutputInterface;
  * Override config values:
  *
  * * `codecept run -o "settings: shuffle: true"`: enable shuffle
- * * `codecept run -o "settings: lint: false"`: disable linting
  * * `codecept run -o "modules: config: Db: dsn: 'mysql:host=localhost;dbname=test'"`: change module config
  *
  * Overridden values take precedence over suite and environment config.
@@ -86,7 +85,7 @@ use Symfony\Component\Console\Output\OutputInterface;
  *  --coverage-xml         Generate CodeCoverage XML report in file (default: "coverage.xml")
  *  --coverage-text        Generate CodeCoverage text report in file (default: "coverage.txt")
  *  --coverage-phpunit     Generate CodeCoverage PHPUnit report in file (default: "coverage-phpunit")
- *  --coverage-cobertura   Generate CodeCoverage Cobertura report in file (default: "coverage-cobertura")
+ *  --coverage-cobertura   Generate CodeCoverage Cobertura report in file (default: "cobertura.xml")
  *  --coverage-crap4j      Generate CodeCoverage report in Crap4J XML format (default: "crap4j.xml")
  *  --no-exit              Don't finish with exit code
  *  --group (-g)           Groups of tests to be executed (multiple values allowed)
@@ -147,6 +146,18 @@ class Run extends Command
         'ext' => ['e', self::VALUES, 'Run with extension enabled'],
     ];
 
+    private const array SETTINGS = [
+        'report' => 'report',
+        'steps' => 'steps',
+        'groups' => 'group',
+        'excludeGroups' => 'skip-group',
+        'env' => 'env',
+        'fail-fast' => 'fail-fast',
+        'no-rebuild' => 'no-rebuild',
+        'shard' => 'shard',
+        'no-artifacts' => 'no-artifacts',
+    ];
+
     private bool $isRunning = false;
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -163,6 +174,11 @@ class Run extends Command
         }
 
         $config = $this->loadConfig($input);
+        $this->applySettings($config['settings'], $input);
+        if (($config['settings']['debug'] ?? false) && !$output->isQuiet() && !$output->isDebugging() && !$input->getOption('silent')) {
+            $output->setVerbosity(Output::VERBOSITY_VERY_VERBOSE);
+            Debug::setOutput($output);
+        }
         if (!$input->hasParameterOption(['--colors', '--ansi', '--no-colors', '--no-ansi'], true)) {
             $output->setDecorated($config['settings']['colors'] && (string) getenv('NO_COLOR') === '');
         }
@@ -190,5 +206,18 @@ class Run extends Command
             $this->isRunning = false;
         }
         return $result->wasSuccessful() || $input->getOption('no-exit') ? self::SUCCESS : self::FAILURE;
+    }
+
+    private function applySettings(array $settings, InputInterface $input): void
+    {
+        $names = self::SETTINGS + ($input->getArgument('suite') === null && $input->getOption('grep') === null ? ['filter' => 'filter'] : []);
+        foreach (array_intersect_key($names, array_filter($settings)) as $setting => $name) {
+            $option = $this->getDefinition()->getOption($name);
+            $input->getOption($name) === $option->getDefault() && $input->setOption($name, match (true) {
+                $option->isArray() => array_map(strval(...), array_values((array) $settings[$setting])),
+                $option->acceptValue() => (string) $settings[$setting],
+                default => true,
+            });
+        }
     }
 }
