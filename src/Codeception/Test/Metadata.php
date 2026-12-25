@@ -82,17 +82,21 @@ class Metadata
     /** @param array<string, list<mixed>> $params */
     public function setParams(array $params): void
     {
-        $this->params = array_merge_recursive($this->params, array_map(static fn(mixed $values) => (array) $values, array_change_key_case($params)));
+        if ($params) {
+            $this->params = array_merge_recursive($this->params, array_map(static fn(mixed $values) => (array) $values, array_change_key_case($params)));
+        }
     }
 
     public function getGroups(): array
     {
-        return array_values(array_unique($this->params['group']));
+        return $this->params['group'] ? array_values(array_unique($this->params['group'])) : [];
     }
 
     public function setGroups(array $groups): void
     {
-        $this->params['group'] = array_values(array_unique([...$this->getGroups(), ...$groups]));
+        if ($groups !== $this->params['group']) {
+            $this->params['group'] = array_values(array_unique([...$this->getGroups(), ...$groups]));
+        }
     }
 
     /** @return string[] */
@@ -128,7 +132,7 @@ class Metadata
 
     public function isBlocked(): bool
     {
-        return $this->getSkip() !== null || $this->getIncomplete() !== null;
+        return isset($this->params['skip']) || isset($this->params['incomplete']);
     }
 
     public function getCurrent(?string $key = null): mixed
@@ -164,6 +168,15 @@ class Metadata
     public function getModuleContainer(): ModuleContainer
     {
         return $this->service('modules');
+    }
+
+    /**
+     * @internal
+     * @return array{dispatcher: ?EventDispatcherInterface, modules: ?ModuleContainer}
+     */
+    public function servicesOfSteps(): array
+    {
+        return ['dispatcher' => $this->services['dispatcher'] ?? null, 'modules' => $this->services['modules'] ?? null];
     }
 
     private function service(string $name): mixed

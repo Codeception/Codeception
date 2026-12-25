@@ -29,35 +29,40 @@ class Cest extends ScenarioTest
 
     public function preload(): void
     {
+        $file = new \ReflectionMethod($this->testInstance, $this->testMethod)->getFileName() ?: $this->getFileName();
+        if (!Parser::mayHaveTitles($file)) {
+            return;
+        }
         new Parser($this->getScenario(), $this->getMetadata())->parseFeature($this->getSourceCode());
     }
 
     public function test(): void
     {
         $I = $this->createActor();
-        $failure = self::attempt(function () use ($I): void {
+        $failures = [];
+        try {
             $this->callHook('_before', $I);
             $this->callWithHooks($this->testMethod, $I);
             $this->callHook('_passed', $I);
-        });
-        $failures = array_values(array_filter([
-            $failure,
-            $failure && !self::isBlocked($failure) ? self::attempt(fn() => $this->callHook('_failed', $I)) : null,
-            self::attempt(fn() => $this->callHook('_after', $I)),
-        ]));
-        $failure = array_find($failures, static fn(\Throwable $failure) => !self::isBlocked($failure)) ?? $failures[0] ?? null;
-        $this->hookFailures = array_values(array_filter($failures, static fn(\Throwable $other) => $other !== $failure && !self::isBlocked($other)));
-        $failure && throw $failure;
-    }
-
-    private static function attempt(callable $code): ?\Throwable
-    {
-        try {
-            $code();
-            return null;
         } catch (\Throwable $failure) {
-            return $failure;
+            $failures[] = $failure;
+            try {
+                self::isBlocked($failure) || $this->callHook('_failed', $I);
+            } catch (\Throwable $failure) {
+                $failures[] = $failure;
+            }
         }
+        try {
+            $this->callHook('_after', $I);
+        } catch (\Throwable $failure) {
+            $failures[] = $failure;
+        }
+        if (!$failures) {
+            return;
+        }
+        $failure = array_find($failures, static fn(\Throwable $failure) => !self::isBlocked($failure)) ?? $failures[0];
+        $this->hookFailures = array_values(array_filter($failures, static fn(\Throwable $other) => $other !== $failure && !self::isBlocked($other)));
+        throw $failure;
     }
 
     private static function isBlocked(\Throwable $failure): bool
@@ -75,7 +80,7 @@ class Cest extends ScenarioTest
     private function callWithHooks(string $method, ?object $I): void
     {
         method_exists($this->testInstance, $method) || throw new InvalidTestException("Method $method() of #[Before] or #[After] does not exist in " . $this->testInstance::class);
-        $hooks = $method === $this->testMethod ? $this->getMetadata()->getParam() : Attributes::ofMethod(new \ReflectionClass($this->testInstance), $method);
+        $hooks = $method === $this->testMethod ? $this->metadata?->getParam() : Attributes::ofMethod(new \ReflectionClass($this->testInstance), $method);
         foreach ($hooks['before'] ?? [] as $hook) {
             $this->callWithHooks($hook, $I);
         }
@@ -88,8 +93,9 @@ class Cest extends ScenarioTest
     public function prepare(): void
     {
         $this->createActor();
-        $this->getMetadata()->getDi()->injectDependencies($this->testInstance);
-        foreach ($this->getMetadata()->getParam('prepare') ?? [] as $method) {
+        $metadata = $this->getMetadata();
+        $metadata->getDi()->injectDependencies($this->testInstance);
+        foreach ($metadata->getParam('prepare') ?? [] as $method) {
             $this->call($method, null);
         }
     }
@@ -97,8 +103,9 @@ class Cest extends ScenarioTest
     private function call(string $method, ?object $I): void
     {
         $reflection = new \ReflectionMethod($this->testInstance, $method);
-        $di = $this->getMetadata()->getDi();
-        $data = $this->getMetadata()->getCurrent('example');
+        $metadata = $this->getMetadata();
+        $di = $metadata->getDi();
+        $data = $metadata->getCurrent('example');
         $example = $data ? new Example($data) : null;
         $example && $di->set($example);
         $defaults = [];
@@ -116,12 +123,13 @@ class Cest extends ScenarioTest
                 $defaults[$i] = $value;
             }
         }
-        $reflection->invokeArgs($reflection->isStatic() ? null : $this->testInstance, $di->resolve($reflection, $defaults));
+        $isComplete = count($defaults) === $reflection->getNumberOfParameters() && !$reflection->isVariadic();
+        $reflection->invokeArgs($reflection->isStatic() ? null : $this->testInstance, $isComplete ? $defaults : $di->resolve($reflection, $defaults));
     }
 
     public static function humanize(string $method): string
     {
-        return trim(mb_strtolower(preg_replace('~(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|_~u', ' ', $method) ?? $method));
+        return Descriptor::humanize($method);
     }
 
     public function getSpecFromMethod(): string
@@ -162,6 +170,7 @@ class Cest extends ScenarioTest
 
     public function toString(): string
     {
-        return ReflectionHelper::getClassShortName($this->testInstance) . ': ' . mb_ucfirst($this->getMetadata()->getFeature()) . Descriptor::exampleSuffix($this->getMetadata());
+        $metadata = $this->getMetadata();
+        return ReflectionHelper::getClassShortName($this->testInstance) . ': ' . mb_ucfirst($metadata->getFeature()) . Descriptor::exampleSuffix($metadata);
     }
 }

@@ -1,3 +1,17 @@
+#### Unreleased
+
+**Faster and with less memory**, without a setting for it:
+
+* Unit tests, Cests, Cepts and features need about a third less time around the code of the tests than in RC1, and so does printing steps
+* Test cases of PHPUnit are created when they are run instead of when they are loaded, so they hold less memory, data sets less than half
+* PHPUnit doesn't write out the title and data of each test for events that nothing receives
+* Classes that a run doesn't need are not loaded, and events are only created if there are listeners
+
+**Behaviour changes:**
+
+* A listener that adds a copy of a test case to a suite gets a test with a state of its own, instead of one that shares the test case and the injector
+* Test cases that aren't run, such as those of other groups, are never created, so their destructors don't run either
+
 #### 6.0.0-RC1
 
 The core has been rewritten from scratch. Projects, modules and extensions of Codeception 5 work as they are, except for:

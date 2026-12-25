@@ -22,6 +22,9 @@ class GroupManager
     /** @var array<string, array<string, list<string>>> names of tests by path and group, an empty one stands for all */
     private array $byPath = [];
 
+    /** @var array<string, array{string, list<string>}> */
+    private array $files = [];
+
     /** @param array<string, string|list<string>> $configuredGroups */
     public function __construct(array $configuredGroups)
     {
@@ -107,24 +110,39 @@ class GroupManager
     {
         $groups = match (true) {
             $test instanceof TestInterface => $test->getMetadata()->getGroups(),
-            $test instanceof TestCase => Attributes::ofMethod(new \ReflectionClass($test), $test->name())['group'] ?? [],
+            $test instanceof TestCase => array_values(array_unique(Attributes::ofMethod(new \ReflectionClass($test), $test->name())['group'] ?? [])),
             default => [],
         };
         if (!$this->patterns || !$test instanceof SelfDescribing) {
             return $groups;
         }
-        $given = codecept_absolute_path(Descriptor::getTestFileName($test));
-        $file = strtr(realpath($given) ?: $given, '\\', '/');
-        $name = strtr(substr(codecept_absolute_path(Descriptor::getTestFullName($test)), strlen($given)), '\\', '/');
+        [$file, $ofDirectories] = $this->locate($test);
+        if (!isset($this->byPath[$file])) {
+            return $ofDirectories ? array_values(array_unique([...$groups, ...$ofDirectories])) : $groups;
+        }
+        $name = strtr(Descriptor::getNameInFile($test), '\\', '/');
         $metadata = $test instanceof TestInterface ? $test->getMetadata() : null;
         $base = $metadata?->getIndex() === null ? $name : ':' . strtr($metadata->getName(), '\\', '/');
         // methods and scenarios are matched by the beginning of their names, but data sets by the whole: #1 isn't #10
         $matches = static fn(string $pattern) => str_starts_with($base, $pattern) || trim($pattern) === trim($name)
             || ($test instanceof Gherkin && in_array(mb_strtolower($pattern), [mb_strtolower($base), ':' . mb_strtolower($metadata->getFeature())], true));
-        $matching = array_filter($this->byPath[$file] ?? [], static fn(array $patterns) => in_array($name, $patterns, true) || array_any($patterns, $matches));
-        for ($path = $file; $path !== dirname($path); $path = dirname($path)) {
-            $matching += array_filter($this->byPath[dirname($path)] ?? [], static fn(array $patterns) => in_array('', $patterns, true));
+        $matching = array_filter($this->byPath[$file], static fn(array $patterns) => in_array($name, $patterns, true) || array_any($patterns, $matches));
+        return array_values(array_unique([...$groups, ...array_map(strval(...), array_keys($matching)), ...$ofDirectories]));
+    }
+
+    /** @return array{string, list<string>} */
+    private function locate(SelfDescribing $test): array
+    {
+        $given = $test instanceof TestInterface ? $test->getMetadata()->getFilename() : $test::class;
+        if (!isset($this->files[$given])) {
+            $path = codecept_absolute_path(Descriptor::getTestFileName($test));
+            $file = $path = strtr(realpath($path) ?: $path, '\\', '/');
+            $matching = [];
+            for (; $path !== dirname($path); $path = dirname($path)) {
+                $matching += array_filter($this->byPath[dirname($path)] ?? [], static fn(array $patterns) => in_array('', $patterns, true));
+            }
+            $this->files[$given] = [$file, array_map(strval(...), array_keys($matching))];
         }
-        return array_values(array_unique([...$groups, ...array_map(strval(...), array_keys($matching))]));
+        return $this->files[$given];
     }
 }

@@ -27,9 +27,8 @@ class Scenario
         $this->locate($step);
         $this->steps[] = $step;
         $metadata = $this->test->getMetadata();
-        $dispatcher = $metadata->hasService('dispatcher') ? $metadata->getDispatcher() : null;
-        $modules = $metadata->hasService('modules') ? $metadata->getModuleContainer() : null;
-        $dispatcher?->dispatch(new StepEvent($this->test, $step), Events::STEP_BEFORE);
+        ['dispatcher' => $dispatcher, 'modules' => $modules] = $metadata->servicesOfSteps();
+        $dispatcher?->hasListeners(Events::STEP_BEFORE) && $dispatcher->dispatch(new StepEvent($this->test, $step), Events::STEP_BEFORE);
         try {
             $result = $step->run($modules);
         } catch (\Throwable $failure) {
@@ -42,7 +41,7 @@ class Scenario
             }
             $metadata->addSoftFailure($original);
         } finally {
-            $dispatcher?->dispatch(new StepEvent($this->test, $step), Events::STEP_AFTER);
+            $dispatcher?->hasListeners(Events::STEP_AFTER) && $dispatcher->dispatch(new StepEvent($this->test, $step), Events::STEP_AFTER);
         }
 
         return $result ?? null;
@@ -54,8 +53,7 @@ class Scenario
             return;
         }
         $test = $this->test->getMetadata()->getFilename();
-        $isOutside = static fn(array $frame) => isset($frame['file']) && !str_starts_with($frame['file'], __DIR__) && !str_contains($frame['file'], DIRECTORY_SEPARATOR . '_generated' . DIRECTORY_SEPARATOR);
-        $caller = array_find(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8), $isOutside);
+        $caller = self::callerIn(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 3)) ?? self::callerIn(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8));
         isset($caller['file'], $caller['line']) && $step->setLocation($caller['file'], $caller['line']);
         if (($caller['file'] ?? null) === $test) {
             return;
@@ -69,9 +67,24 @@ class Scenario
         if ($this->test instanceof Test\Cest) {
             $files[] = new \ReflectionMethod($this->test->getTestInstance(), $this->test->getTestMethod())->getFileName();
         }
-        if (!in_array($caller['file'] ?? null, $files, true) && $frame = array_find(debug_backtrace(), static fn(array $frame) => in_array($frame['file'] ?? null, $files, true))) {
-            $this->setMetaStep($step, $frame, $previous);
+        if (in_array($caller['file'] ?? null, $files, true)) {
+            return;
         }
+        $depth = array_find_key(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS), static fn(array $frame) => in_array($frame['file'] ?? null, $files, true));
+        if ($depth !== null) {
+            $this->setMetaStep($step, debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT, $depth + 1)[$depth], $previous);
+        }
+    }
+
+    private static function callerIn(array $trace): ?array
+    {
+        static $isOutside = [];
+        foreach ($trace as $frame) {
+            if (isset($frame['file']) && ($isOutside[$frame['file']] ??= !str_starts_with($frame['file'], __DIR__) && !str_contains($frame['file'], DIRECTORY_SEPARATOR . '_generated' . DIRECTORY_SEPARATOR))) {
+                return $frame;
+            }
+        }
+        return null;
     }
 
     /** @param array<string, mixed> $frame the call of a page object or step object in the file of the test */

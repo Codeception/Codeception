@@ -33,6 +33,9 @@ class Parser
 
     public function parseScenarioOptions(string $code): void
     {
+        if (!str_contains($code, '@')) {
+            return;
+        }
         $comments = array_filter(self::tokenize($code), static fn(\PhpToken $token) => $token->is([T_COMMENT, T_DOC_COMMENT]));
         $this->metadata->setParams(Attributes::fromComment(implode("\n", $comments)));
     }
@@ -132,8 +135,23 @@ class Parser
     /** @return list<string> */
     public static function getClassesFromFile(string $file): array
     {
-        $code = Files::read($file);
+        $code = self::read($file);
         return self::loadedClasses($code, $file) ?? self::tokenizedClasses($code);
+    }
+
+    private static function read(string $file): string
+    {
+        static $last = null, $code = '';
+        if ($last !== $file) {
+            $code = Files::read($file);
+            $last = $file;
+        }
+        return $code;
+    }
+
+    public static function mayHaveTitles(string $file): bool
+    {
+        return str_contains(self::read($file), 'wantTo');
     }
 
     /** @return list<string>|null null if there may be others */

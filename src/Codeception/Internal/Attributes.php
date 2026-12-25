@@ -34,7 +34,9 @@ final class Attributes
     /** @return array<string, list<mixed>> */
     public static function ofMethod(\ReflectionClass $class, string $method): array
     {
-        return array_merge_recursive(self::ofClass($class), self::read($class->getMethod($method)));
+        $ofClass = self::ofClass($class);
+        $own = self::read($class->getMethod($method));
+        return $ofClass && $own ? array_merge_recursive($ofClass, $own) : $ofClass + $own;
     }
 
     public static function ofClass(\ReflectionClass $class): array
@@ -44,8 +46,13 @@ final class Attributes
 
     private static function read(\ReflectionClass|\ReflectionMethod $reflection): array
     {
+        $attributes = $reflection->getAttributes();
+        $comment = $reflection->getDocComment();
+        if (!$attributes && !$comment) {
+            return [];
+        }
         $params = $examples = [];
-        foreach ($reflection->getAttributes() as $attribute) {
+        foreach ($attributes as $attribute) {
             if (!preg_match('~^(?:Codeception\\\\Attribute|PHPUnit\\\\Framework\\\\Attributes)\\\\(\w+)$~', $attribute->getName(), $match)) {
                 continue;
             }
@@ -67,7 +74,6 @@ final class Attributes
         if ($examples) {
             $params['example'] = [...$examples, ...$params['example'] ?? []];
         }
-        $comment = $reflection->getDocComment();
         foreach ($comment ? self::fromComment($comment) : [] as $name => $values) {
             $isAdded = in_array($name, ['group', 'env', 'depends', 'prepare'], true);
             $params[$name] = $isAdded ? [...$params[$name] ?? [], ...$values] : $params[$name] ?? $values;
