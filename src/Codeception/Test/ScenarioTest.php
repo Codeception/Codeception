@@ -20,8 +20,9 @@ abstract class ScenarioTest extends Test implements ScenarioDriven
 
     public function createActor(?string $class = null): ?object
     {
-        $class ??= $this->getMetadata()->getCurrent('actor');
-        $di = $this->getMetadata()->getDi();
+        $metadata = $this->getMetadata();
+        $class ??= $metadata->getCurrent('actor');
+        $di = $metadata->getDi();
         $di->set($this->getScenario());
         return $class ? $di->instantiate($class) : null;
     }

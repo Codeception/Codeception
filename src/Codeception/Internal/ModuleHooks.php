@@ -16,6 +16,7 @@ use Codeception\Step;
 use Codeception\Step\Meta;
 use Codeception\Test\Cest;
 use Codeception\Test\TestCaseWrapper;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 final class ModuleHooks implements EventSubscriberInterface
@@ -112,16 +113,26 @@ final class ModuleHooks implements EventSubscriberInterface
         return !$step instanceof Meta || $step->isSentence;
     }
 
-    public function beforeStep(StepEvent $event): void
+    public function beforeStep(StepEvent $event, string $name, EventDispatcherInterface $dispatcher): void
     {
-        foreach (!self::concernsModules($event->getStep()) ? [] : $this->implementing('_beforeStep') as $module) {
+        $modules = $this->implementing('_beforeStep');
+        if (!$modules) {
+            $dispatcher->removeListener($name, [$this, 'beforeStep']);
+            return;
+        }
+        foreach (self::concernsModules($event->getStep()) ? $modules : [] as $module) {
             $module->_beforeStep($event->getStep());
         }
     }
 
-    public function afterStep(StepEvent $event): void
+    public function afterStep(StepEvent $event, string $name, EventDispatcherInterface $dispatcher): void
     {
-        foreach (!self::concernsModules($event->getStep()) ? [] : array_reverse($this->implementing('_afterStep')) as $module) {
+        $modules = $this->implementing('_afterStep');
+        if (!$modules) {
+            $dispatcher->removeListener($name, [$this, 'afterStep']);
+            return;
+        }
+        foreach (self::concernsModules($event->getStep()) ? array_reverse($modules) : [] as $module) {
             $module->_afterStep($event->getStep());
         }
     }
@@ -129,7 +140,8 @@ final class ModuleHooks implements EventSubscriberInterface
     /** Hooks that clean up are called no matter whether another module fails. */
     private function callAll(string $hook, mixed ...$arguments): void
     {
-        foreach (array_reverse($this->implementing($hook)) as $module) {
+        $modules = $this->implementing($hook);
+        foreach ($modules ? array_reverse($modules) : [] as $module) {
             try {
                 $module->$hook(...$arguments);
             } catch (\Throwable $e) {

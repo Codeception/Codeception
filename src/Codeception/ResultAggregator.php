@@ -87,6 +87,11 @@ class ResultAggregator
         $this->passed[$signature] = ($this->passed[$signature] ?? true) && $hasPassed;
     }
 
+    public function remembersTests(): bool
+    {
+        return $this->passed !== [];
+    }
+
     /** @param string[] $signatures */
     public function forget(array $signatures): void
     {

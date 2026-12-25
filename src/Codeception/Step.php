@@ -121,19 +121,25 @@ abstract class Step implements \Stringable
 
     protected function humanize(string $name): string
     {
+        static $known = [];
+        if (isset($known[$name])) {
+            return $known[$name];
+        }
         $words = mb_strtolower(preg_replace('~(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|_~u', ' ', $name) ?? $name);
-        return preg_replace('~^dont\b~', "don't", $words) ?? $words;
+        return $known[$name] = preg_replace('~^dont\b~', "don't", $words) ?? $words;
     }
 
     public function getArgumentsAsString(int $maxLength = self::DEFAULT_MAX_LENGTH): string
     {
-        $arguments = array_map(self::export(...), array_values($this->arguments));
+        $arguments = [];
+        foreach ($this->arguments as $argument) {
+            $arguments[] = self::export($argument);
+        }
         if ($maxLength === 0) {
             return implode(',', $arguments);
         }
-        $lengths = array_map(mb_strlen(...), $arguments);
         $available = max(0, $maxLength - max(0, count($arguments) - 1));
-        if (array_sum($lengths) > $available) {
+        if (array_sum(array_map(strlen(...), $arguments)) > $available && array_sum($lengths = array_map(mb_strlen(...), $arguments)) > $available) {
             asort($lengths);
             $left = count($lengths);
             foreach ($lengths as $i => $length) {
@@ -188,7 +194,7 @@ abstract class Step implements \Stringable
 
     private static function export(mixed $argument): string
     {
-        $argument = self::simplify($argument);
+        $argument = $argument === null || is_scalar($argument) ? $argument : self::simplify($argument);
         return strtr((string) json_encode($argument, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR), ['\\\\' => '\\'] + (is_string($argument) ? ['\\"' => '"'] : []));
     }
 

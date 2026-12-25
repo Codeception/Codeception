@@ -62,6 +62,11 @@ final class Descriptor
 
     public static function getTestFullName(SelfDescribing $test): string
     {
+        return self::getTestFileName($test) . self::getNameInFile($test);
+    }
+
+    public static function getNameInFile(SelfDescribing $test): string
+    {
         $name = match (true) {
             $test instanceof Cept => '',
             $test instanceof TestInterface => $test->getMetadata()->getName(),
@@ -69,7 +74,7 @@ final class Descriptor
             default => '',
         };
         $index = $test instanceof TestInterface ? $test->getMetadata()->getIndex() : null;
-        return self::getTestFileName($test) . ($name === '' ? '' : ":$name") . match (true) {
+        return ($name === '' ? '' : ":$name") . match (true) {
             $index === null => '',
             is_int($index) => "#$index",
             default => '@' . preg_replace('~\R~', '.', $index),
@@ -78,7 +83,15 @@ final class Descriptor
 
     public static function getTestCaseNameAsString(string $name): string
     {
-        return mb_ucfirst(Cest::humanize(preg_replace('~^test_?(?=[\p{Lu}_])~u', '', $name) ?? $name));
+        return mb_ucfirst(self::humanize(preg_replace('~^test_?(?=[\p{Lu}_])~u', '', $name) ?? $name));
+    }
+
+    public static function humanize(string $method): string
+    {
+        if (!preg_match('~\W~', $method)) {
+            return trim(strtolower(preg_replace('~(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|_~', ' ', $method) ?? $method));
+        }
+        return trim(mb_strtolower(preg_replace('~(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|_~u', ' ', $method) ?? $method));
     }
 
     public static function exampleSuffix(Metadata $metadata): string

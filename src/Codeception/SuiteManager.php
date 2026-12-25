@@ -134,7 +134,7 @@ class SuiteManager
         $tests = $this->suite->getTests();
         foreach ($loader->getTests() as $test) {
             $metadata = $test->getMetadata();
-            if ($this->options->filter?->accepts($test) === false || !$this->matchesEnvironment($test, $environment)) {
+            if ($this->options->filter?->accepts($test) === false || ($metadata->getEnv() && !$this->matchesEnvironment($test, $environment))) {
                 continue;
             }
             $metadata->setGroups($groups ? $groups->groupsForTest($test) : $metadata->getGroups());
@@ -173,7 +173,7 @@ class SuiteManager
     /** @param string[] $groups */
     private function matchesGroups(array $groups): bool
     {
-        return (!$this->options->groups || array_intersect($this->options->groups, $groups)) && !array_intersect($this->options->skipGroups, $groups);
+        return (!$this->options->groups || array_intersect($this->options->groups, $groups)) && (!$this->options->skipGroups || !array_intersect($this->options->skipGroups, $groups));
     }
 
     private function matchesEnvironment(TestInterface $test, ?string $current): bool
@@ -190,7 +190,7 @@ class SuiteManager
                 Notification::warning("Environment $unknown was not configured but used in test", Test\Descriptor::getTestFullName($test));
             }
         }
-        return !$required || ($current !== null && array_any($required, static fn(string $environments) => !array_diff(explode(',', $environments), explode(',', $current))));
+        return $current !== null && array_any($required, static fn(string $environments) => !array_diff(explode(',', $environments), explode(',', $current)));
     }
 
     /** @param (callable(Outcome): void)|null $report */
@@ -221,7 +221,7 @@ class SuiteManager
     {
         $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, (bool) $this->settings['report_useless_tests']);
         $tests = $this->suite->getTests();
-        $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
+        $result->remembersTests() && $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
         $fixtures = new ClassFixtures($tests);
         $memory = new Memory();
         $services = ['di' => $this->di] + $this->services();

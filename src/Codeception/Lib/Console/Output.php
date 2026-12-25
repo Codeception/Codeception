@@ -14,6 +14,9 @@ class Output extends ConsoleOutput
 {
     public bool $ascii = false;
 
+    /** @var array<string, list<string>> */
+    private array $surroundings = [];
+
     /** @return array<string, OutputFormatterStyle> */
     public static function styles(): array
     {
@@ -41,6 +44,11 @@ class Output extends ConsoleOutput
 
     public function line(string $text = '', ?string $style = null): void
     {
+        if (strpbrk($text, "<>\\\0\e") === false) {
+            [$start, $end] = $style === null || $text === '' ? ['', ''] : $this->surroundings[$style . ($this->isDecorated() ? ' decorated' : '')] ??= explode('|', (string) $this->getFormatter()->format("<$style>|</$style>"));
+            $this->writeln($start . $text . $end, self::OUTPUT_RAW);
+            return;
+        }
         $text = OutputFormatter::escape($text);
         $this->writeln($style === null ? $text : "<$style>$text</$style>");
     }

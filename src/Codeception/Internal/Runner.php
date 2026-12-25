@@ -310,7 +310,7 @@ final class Runner
             $manager->isShuffled() && $this->output->line("[Seed] $options->seed");
             $options->shard && $this->output->line('[Shard ' . implode('/', $options->shard) . ']');
             $this->coverage?->startSuite($settings, $manager->getModuleContainer()->all());
-            $this->dispatcher->addSubscriber($this->report);
+            $this->report->listenTo($this->dispatcher);
             try {
                 $manager->run($this->result, function (Outcome $outcome): void {
                     $this->report->printOutcome($outcome);
