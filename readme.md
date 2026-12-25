@@ -54,6 +54,8 @@ Codeception 6 requires PHP 8.4 and PHPUnit 12.5 or 13.5. Modules whose releases 
 composer require --dev "codeception/codeception:6.0.0 as 5.4.0" codeception/module-asserts codeception/module-phpbrowser
 ```
 
+The alias stays at this version, so raise it with each release. The modules asserts, cli, db and filesystem don't need one.
+
 Packages that extend the core itself need a release for version 6, among them wp-browser, Magento's MFTF and Spryker's Testify.
 
 See the [changelog](CHANGELOG-6.x.md) when upgrading.

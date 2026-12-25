@@ -2,6 +2,12 @@
 
 The core has been rewritten from scratch. Projects, modules and extensions of Codeception 5 work as they are, except for:
 
+**How to upgrade:**
+
+1. Stay on Codeception 5.4 and update everything else first: PHP 8.4, PHPUnit 12.5 and Symfony 7.4. Version 5.4 supports all of them, so what fails now has nothing to do with version 6. Most changes in tests come from PHPUnit: version 12 has no `withConsecutive()`, `getMockForAbstractClass()` and `setMethods()` any more, and ignores annotations such as `@before`, `@after` and `@requires` without a word. Use the attributes instead
+2. Then require Codeception 6. The first run builds the classes of the actors again
+3. Look through this list if you have extensions or reporters of your own, code coverage, shards, test cases that extend `PHPUnit\Framework\TestCase` with `#[BeforeClass]`, or scripts that read `_output/failed` or names of tests
+
 **Requirements:**
 
 * PHP 8.4 or later
@@ -37,16 +43,19 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 
 * The file that a suite extends wins over `codeception.yml` and the `.dist.yml` file of the suite. The one that `codeception.yml` extends wins over `codeception.dist.yml` and the default settings
 * A suite that is configured in `codeception.yml` as well as in its own file uses both, and its own file wins
-* Of the options of `run`, only `colors` and `silent` can be set below `settings` in `codeception.yml`, but not `fail-fast`, `groups`, `shard`, `steps` and others
 * `--override` applies to included projects, too
 * Placeholders of params are replaced in values, not in the text of the file: `[%list%]` is one entry, and `80%n%` is a text
 * Patterns of `include` don't expand `{a,b}`, and have to find a project
 * A params file in PHP is read once per run
 * `settings: backup_globals: true` has an effect, and it's off by default
-* `x_*: groups/part_*.txt` calls the group of `part_a.txt` `x_a.txt` instead of `x_part_a.txt`
-* Coverage needs `include`, leaves out `src/A.php` for the pattern `src/*/*.php`, knows no wildcard except for `*`, and covers hidden files. `#[CoversClass]` with a class that doesn't exist causes a warning, and `strict_covers_annotation` has an effect
+* `x_*: groups/part_*.txt` calls the group of `part_a.txt` `x_a.txt` as well as `x_part_a.txt`
+* Without `coverage: include:`, everything except for `vendor` and the tests is covered, and `exclude` has an effect in this case as well. Patterns that match no file cause a warning and empty reports instead of covering everything that is loaded
+* Coverage leaves out `src/A.php` for the pattern `src/*/*.php`, knows no wildcard except for `*`, and covers hidden files. `#[CoversClass]` with a class that doesn't exist causes a warning, and `strict_covers_annotation` has an effect, except for medium and large tests
+* The static analysis of covered files is cached in the directory for temporary files
 * Data of c3 is removed before each suite, so parallel runs need a server each
 * Remote code coverage (`remote: true`) needs PHPUnit 12.5 until c3 supports php-code-coverage 14
+* Test cases in JUnit reports have the attribute `classname`, like those of PHPUnit. Jenkins and GitLab identify tests by it, so their history starts anew once
+* The HTML report shows all reports that modules attach to a test, as links to files or as text, not only `html` and `png`
 * JUnit reports leave out suites without tests, and contain each failure of a test with conditional assertions
 * Full names of tests contain the data set, such as `ACest.php:test#0` or `ATest.php:test@name`: in the output, in `_output/failed` and from `Descriptor::getTestFullName()`
 * Underscores in names of tests are printed as spaces
@@ -57,14 +66,16 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 * `codecept run packages/a/tests` uses the extensions and the output directory of the project it's started in
 * `codecept clean` also empties `_generated`
 * `generate:scenarios` shows expressions as they are written, and each scenario of a feature on its own instead of the whole file for each of them
-* The extension RunProcess tells when a process has terminated with an error
+* The extension RunProcess tells when a process has terminated with an error. Its processes and those of RunBefore don't get the variable `SYMFONY_DOTENV_VARS`, so that Symfony applications respect the values of `params`
 * The width of the output is fixed
-* `codecept dry-run` stops at an action that returns an intersection type, unless `Codeception\Util\Maybe` implements all of it, such as `Countable&Traversable`. It leaves out the code of `$I->execute()`
+* `codecept dry-run` stops at an action that returns an intersection type with a final or readonly class. It leaves out the code of `$I->execute()`
 * `_completion --use-vendor-bin` has no effect
 
 **Behaviour changes: modules and extensions**
 
 * `_inject()` is called on modules without `DependsOnModule` as well
+* `_inject()` and `_before()` of `Codeception\Test\Unit` run before `setUp()`, no matter where it calls `parent::setUp()`
+* Once a test has passed and has been reported, its objects are freed. Listeners of `suite.after` still get all tests, but a new instance of a test case, and names of classes instead of objects from `getArguments()` of steps. Destructors run after each test
 * Helpers are looked up by their namespace, not by the last part of it
 * `Codeception\Subscriber\Console` can't be extended by reporters. Extend `Codeception\Extension` and implement `ConsolePrinter`, like `DotReporter`
 * A helper can't be enabled next to a module of the same name, such as `\Db` and `Db`
@@ -76,7 +87,14 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 * Listeners get a step of a feature itself, instead of an empty comment whose `getMetaStep()` returns it
 * The extensions in `Codeception\Extension` have other methods and parameters, which concerns their subclasses
 * `Metadata::getParam()` returns a list for each name, in lower case
-* `Configuration::suites()` returns a list, and `Suite::getBaseName()` doesn't contain the namespace
+* `Suite::getBaseName()` doesn't contain the namespace
+* `_initialize()` of an extension in `codeception.yml` is called once instead of once more for each suite
+* `Step::getName()` returns the name of the class, such as `Action`, instead of `Step`
+* `Example` is an `ArrayObject`, so `json_encode()` returns its data. `Codeception\Util\Maybe` is an `IteratorAggregate`, without `current()` and `next()`
+* `Codeception\Codecept`, `Codeception\Test\Descriptor` and `Codeception\Attribute\Incomplete` are final
+* Parameters of many public methods have other names, which concerns named arguments
+* Methods that override those of the core have to be compatible with stricter types: `skip()` and `incomplete()` of `Scenario` return `never`, `getScenario()` of `Codeception\Test\Unit` never returns null, `create()` of `ModuleContainer` returns a `Module`, and `retry*` actions have the return type of the action
+* A command of a project that is called `run:Unit` is what `codecept run Unit` executes with symfony/console 8.2. `codecept run -- Unit` runs the suite
 
 **Removed:**
 
@@ -90,5 +108,6 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 * The settings `be_strict_about_changes_to_global_state`, `disallow_test_output` and `lint`, which had no effect
 * Methods and properties that were hardly of use outside of the core: `Module::$storage`, `Extension::$globalConfig`, `Step::$executed`, `Meta::setPrefix()`, `Meta::setTraceInfo()`, `Configuration::applyOverrides()`, `Annotation::raw()`, `Annotation::attribute()`, `Descriptor::getTestDataSetIndex()`, and some of `Output`, `Message` and `HtmlReporter`
 * Classes that only the core used, such as the traits in `Codeception\Test\Feature`, the interfaces `Codeception\Test\Interfaces\Dependent`, `Plain` and `StrictCoverage`, `Codeception\Test\Filter`, `Codeception\Reporter\JUnitReporter` and `PhpUnitReporter`, `Codeception\Step\Skip` and `Incomplete`, `Codeception\Exception\RemoteException`, `Codeception\Lib\PauseShell`, `Codeception\Lib\Console\MessageFactory`, `Codeception\Util\StackTraceFilter` and `Codeception\Coverage\SuiteSubscriber`
+* `Suite::reportUselessTests()`, `collectCodeCoverage()`, `reorderDependencies()` and `initPHPUnitConfiguration()`, `realRun()` and `setEventDispatcher()` of tests, `Cest::executeHook()` and `invoke()`, `Metadata::setBeforeClassMethods()` and similar ones, `Lib\Parser::prepareToRun()`, `ModuleContainer::throwMissingModuleExceptionWithSuggestion()`, protected members of the commands such as `Run::runSuites()`, the constants `STATUS_*` of tests except for `OK`, `FAIL` and `ERROR`, the traits `StaticEventsTrait`, `ActorTrait` and `TemplateHelpersTrait`, and the fourth parameter of `Codeception\Util\Template`
 * The property `isTry` of steps, which custom step decorators used to set
 * The requirements `symfony/finder` and `symfony/css-selector`: add them to the project if it uses them
