@@ -7,6 +7,8 @@ namespace Tests\Unit\Config;
 use Codeception\Internal\Config\Params;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use PHPUnit\Framework\Attributes\TestWith;
+use Symfony\Component\Yaml\Exception\ParseException;
 use Tests\Support\UnitTestCase;
 
 final class ParamsTest extends UnitTestCase
@@ -54,7 +56,10 @@ final class ParamsTest extends UnitTestCase
         yield 'text in double quotes' => ['a: "host %host%, port %port%"', 'host db, port 3306'];
         yield 'block' => ["a: |\n  server: %host%\n  port %port%\n", "server: db\nport 3306\n"];
         yield 'null within a text' => ['a: "x%nothing%"', 'x'];
-        yield 'unknown' => ['a: %unknown%', '%unknown%'];
+        yield 'unknown and quoted' => ["a: ['%unknown%', \"%unknown%\"]", ['%unknown%', '%unknown%']];
+        yield 'unknown within a text' => ['a: php -S %unknown%', 'php -S %unknown%'];
+        yield 'unknown in a block' => ["a: |\n  %unknown%\n  x\n", "%unknown%\nx\n"];
+        yield 'unknown in a comment' => ['a: 1 # %unknown%', 1];
     }
 
     #[DataProvider('yaml')]
@@ -62,6 +67,18 @@ final class ParamsTest extends UnitTestCase
     {
         $params = self::PARAMS + ['number' => '80', 'flag' => 'false', 'list' => '[x, y]', 'none' => 'null', 'password' => '@pass: [word'];
         self::assertSame(['a' => $expected], Params::parseYaml($yaml, $params));
+    }
+
+    #[TestWith(['a: %unknown%'])]
+    #[TestWith(['a: %host.name%'])]
+    #[TestWith(['a: [%host%, %unknown%]'])]
+    #[TestWith(["a:\n  - %unknown%/x"])]
+    public function testRefusesUnquotedPlaceholdersOfUnknownParams(string $yaml): void
+    {
+        self::assertIsArray(Params::parseYaml($yaml, null));
+        $this->expectException(ParseException::class);
+        $this->expectExceptionMessage('The reserved indicator "%" cannot start a plain scalar');
+        Params::parseYaml($yaml, self::PARAMS);
     }
 
     public function testReplacesPlaceholdersInKeys(): void

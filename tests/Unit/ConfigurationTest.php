@@ -31,7 +31,7 @@ final class ConfigurationTest extends UnitTestCase
         self::assertSame([false, true, 'Tester'], [$config['settings']['shuffle'], $config['settings']['colors'], $config['actor_suffix']]);
         self::assertSame([], Configuration::suites());
         $this->load('suites: {2: ~}');
-        self::assertSame(['2'], Configuration::suites());
+        self::assertSame([2 => '2'], Configuration::suites());
     }
 
     public function testReadsNamesOfEarlierVersions(): void
@@ -60,11 +60,12 @@ final class ConfigurationTest extends UnitTestCase
     {
         yield 'syntax' => ['paths: {', 'Error loading Yaml config'];
         yield 'text' => ['paths', 'is invalid'];
-        yield 'parent' => ['extends: missing.yml', 'missing.yml does not exist'];
         yield 'itself as a parent' => ['extends: codeception.yml', 'extends itself'];
         yield 'bootstrap' => ['bootstrap: missing.php', 'missing.php'];
         yield 'constant' => ['a: !php/const UNDEFINED', 'Error loading Yaml config'];
         yield 'params' => ['params: [missing.env]', 'missing.env'];
+        yield 'placeholder without params' => ["namespace: Shop\ndsn: %DSN%", 'at line 2 (near "dsn: %DSN%")'];
+        yield 'placeholder' => ["params: [{HOST: db}]\nhost: %HOST%\ndsn: %DSN%", 'at line 3 (near "dsn: %DSN%")'];
     }
 
     #[DataProvider('mistakes')]
@@ -73,6 +74,15 @@ final class ConfigurationTest extends UnitTestCase
         $this->expectException(ConfigurationException::class);
         $this->expectExceptionMessage($message);
         $this->load($yaml);
+    }
+
+    public function testSuitesNeedTheirParent(): void
+    {
+        $this->write('tests/web.suite.yml', 'extends: missing.yml');
+        $config = $this->load('');
+        $this->expectException(ConfigurationException::class);
+        $this->expectExceptionMessage('missing.yml does not exist');
+        Configuration::suiteSettings('web', $config);
     }
 
     public function testNeedsAFile(): void
@@ -108,6 +118,18 @@ final class ConfigurationTest extends UnitTestCase
         );
     }
 
+    public function testDirectoriesOfTheProjectMayStartWithASlash(): void
+    {
+        $this->write('checks/_data/file');
+        $elsewhere = self::slashes($this->directory()) . '/checks';
+        $this->load("paths: {tests: /checks, data: /checks/_data/, support: $elsewhere, envs: /checks/missing}");
+        $root = self::slashes(realpath($this->directory()));
+        self::assertSame(
+            ["$root/checks/", "$root/checks/_data/", "$elsewhere/", '/checks/missing/'],
+            self::slashes([Configuration::testsDir(), Configuration::dataDir(), Configuration::supportDir(), Configuration::envsDir()]),
+        );
+    }
+
     public function testCreatesTheOutputDirectory(): void
     {
         $this->load('paths: {output: deep/output}');
@@ -124,9 +146,20 @@ final class ConfigurationTest extends UnitTestCase
         foreach (['Web.suite.yml', 'api.suite.dist.yml', 'api.suite.yml', 'notes.yml'] as $file) {
             $this->write("tests/$file");
         }
-        self::assertSame(['inline', 'first', 'Web', 'api'], Configuration::suites());
+        self::assertSame(['inline' => 'inline', 'first' => 'first', 'Web' => 'Web', 'api' => 'api'], Configuration::suites());
         $this->expectExceptionMessage("Suite 'mobile' could not be found");
         Configuration::suiteSettings('mobile', Configuration::config());
+    }
+
+    public function testFindsSuitesAddedLater(): void
+    {
+        $config = $this->load('suites: {inline: {}}');
+        Configuration::suiteSettings('inline', $config);
+        $this->write('tests/late.suite.yml', 'actor: LateTester');
+        self::assertSame('LateTester', Configuration::suiteSettings('late', $config)['actor']);
+        $this->load('suites: {other: {}}');
+        $this->expectExceptionMessage("Suite 'inline' could not be found");
+        Configuration::suiteSettings('inline', $config);
     }
 
     public function testSuitesCombineAllSources(): void
@@ -236,7 +269,7 @@ final class ConfigurationTest extends UnitTestCase
     {
         $this->write('a[b]/tests/web.suite.yml');
         Configuration::config($this->write('a[b]/codeception.yml'));
-        self::assertSame(['web'], Configuration::suites());
+        self::assertSame(['web' => 'web'], Configuration::suites());
     }
 
     public static function merges(): iterable

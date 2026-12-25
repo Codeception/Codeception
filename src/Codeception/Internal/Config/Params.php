@@ -20,10 +20,11 @@ final class Params
         return self::apply($params, $params);
     }
 
-    public static function parseYaml(string $yaml, array $params): mixed
+    public static function parseYaml(string $yaml, ?array $params): mixed
     {
-        $yaml = preg_replace('~(?<![^\s\[{,])(?=%[\w.:-]+%)~', self::UNQUOTED, $yaml) ?? $yaml;
-        return self::apply(Yaml::parse($yaml, Yaml::PARSE_CONSTANT), $params);
+        $isAccepted = static fn(array $match) => $params === null || self::find($match[1], $params, $match) !== $match;
+        $yaml = preg_replace_callback('~(?<![^\s\[{,])%([\w.:-]+)%~', static fn(array $match) => ($isAccepted($match) ? self::UNQUOTED : '') . $match[0], $yaml) ?? $yaml;
+        return self::apply(Yaml::parse($yaml, Yaml::PARSE_CONSTANT), $params ?? []);
     }
 
     public static function apply(mixed $config, array $params): mixed

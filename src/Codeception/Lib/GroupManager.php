@@ -40,8 +40,12 @@ class GroupManager
             array_any($directories, static fn(string $directory) => is_dir(dirname($directory . $source))) || str_contains(dirname($source), '*') || throw new ConfigurationException("Directory of the group files $source does not exist");
             foreach (array_merge(...array_map(static fn(string $directory) => Files::matching($directory, $source), $directories)) as $file) {
                 $prefix = rtrim(basename($source), '*');
-                $name = rtrim((string) $group, '*') . substr(basename($file), strlen(strstr($prefix, '*', true) ?: $prefix));
-                isset($this->patterns[$name]) || $this->addFile($name, $file);
+                $names = [substr(basename($file), strlen(strstr($prefix, '*', true) ?: $prefix)), str_replace(str_replace('*', '', basename($source)), '', basename($file))];
+                // the second one is the name in version 5
+                foreach ($names as $name) {
+                    $name = rtrim((string) $group, '*') . $name;
+                    isset($this->patterns[$name]) || $this->addFile($name, $file);
+                }
             }
         }
     }
@@ -117,7 +121,7 @@ class GroupManager
         // methods and scenarios are matched by the beginning of their names, but data sets by the whole: #1 isn't #10
         $matches = static fn(string $pattern) => str_starts_with($base, $pattern) || trim($pattern) === trim($name)
             || ($test instanceof Gherkin && in_array(mb_strtolower($pattern), [mb_strtolower($base), ':' . mb_strtolower($metadata->getFeature())], true));
-        $matching = array_filter($this->byPath[$file] ?? [], static fn(array $patterns) => array_any($patterns, $matches));
+        $matching = array_filter($this->byPath[$file] ?? [], static fn(array $patterns) => in_array($name, $patterns, true) || array_any($patterns, $matches));
         for ($path = $file; $path !== dirname($path); $path = dirname($path)) {
             $matching += array_filter($this->byPath[dirname($path)] ?? [], static fn(array $patterns) => in_array('', $patterns, true));
         }
