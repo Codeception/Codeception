@@ -233,9 +233,9 @@ final class ReportsCest
     #[Examples('--xml')]
     public function failsWhenAReportCannotBeWritten(CliTester $I, Example $example): void
     {
-        $I->runCodecept('run', 'Unit', 'PrintsTest', $example[0], '/proc/nothing/report');
+        $I->runCodecept('run', 'Unit', 'PrintsTest', $example[0], '../tests/helper.php/report');
         $I->seeFailure();
-        $I->seeInOutput("Can't write the report to /proc/nothing/report");
+        $I->assertMatchesRegularExpression("~Can't write the report to \S+helper\.php/report~", $I->grabOutput());
     }
 
     public function leavesTheOutputToReplacements(CliTester $I): void

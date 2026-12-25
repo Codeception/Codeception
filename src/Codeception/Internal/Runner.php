@@ -83,7 +83,8 @@ final class Runner
         $errorHandler->handle($event = new SuiteEvent(settings: $config['settings']));
         $defects = $this->result->defects();
         try {
-            $this->writeReports($outputDir);
+            $unwritten = $this->writeReports($outputDir);
+            $problem ??= $unwritten;
             $hasResult && $this->dispatcher->dispatch(new PrintResultEvent($this->result), Events::RESULT_PRINT_AFTER);
         } finally {
             $errorHandler->onFinish($event);
@@ -117,15 +118,33 @@ final class Runner
         }
     }
 
-    private function writeReports(string $outputDir): void
+    private function writeReports(string $outputDir): ?\Throwable
     {
-        $this->options->reports && Configuration::outputDir(); // a test may have deleted it
-        $this->coverage?->print($this->output);
-        foreach (array_intersect_key(array_filter($this->options->reports), $this->junit) as $type => $file) {
-            $this->junit[$type]->write(self::absolute($file, $outputDir));
+        $files = array_map(static fn(string $file) => self::absolute($file, $outputDir), array_filter($this->options->reports));
+        $steps = [
+            fn() => $this->options->reports && Configuration::outputDir(), // a test may have deleted it
+            fn() => $this->coverage?->print($this->output),
+        ];
+        foreach (array_intersect_key($files, $this->junit) as $type => $file) {
+            $steps[] = fn() => $this->junit[$type]->write(self::inDirectory($file));
         }
-        $this->html?->afterResult(new PrintResultEvent($this->result));
-        $this->coverage?->report($outputDir, $this->output);
+        $steps[] = fn() => $this->html && self::inDirectory($files['html']) && $this->html->afterResult(new PrintResultEvent($this->result));
+        $steps[] = fn() => $this->coverage?->report($outputDir, $this->output);
+        $problem = null;
+        foreach ($steps as $step) {
+            try {
+                $step();
+            } catch (\Throwable $e) {
+                $problem ??= $e;
+            }
+        }
+        return $problem;
+    }
+
+    private static function inDirectory(string $file): string
+    {
+        is_dir(dirname($file)) || @mkdir(dirname($file), 0o777, true);
+        return $file;
     }
 
     private static function absolute(string $file, string $directory): string
