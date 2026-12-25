@@ -64,7 +64,7 @@ final readonly class Options
     {
         $reports = [];
         foreach (self::REPORTS as $type => $file) {
-            if ($input->getOption($type) !== false) {
+            if ($input->getOption($type) !== []) {
                 $reports[$type] = $input->getOption($type) ?: $file;
             }
         }
@@ -77,9 +77,6 @@ final readonly class Options
         }
         $filter = (string) ($input->getOption('filter') ?? $input->getOption('grep'));
         $failFast = $input->getOption('fail-fast');
-        if (is_string($failFast) && (!ctype_digit($failFast) || (int) $failFast === 0)) {
-            throw new ConfigurationException("--fail-fast takes the number of failures to stop after, got $failFast");
-        }
         $names = static fn(string $option) => array_merge(...array_map(static fn(string $names) => explode(',', $names), $input->getOption($option)));
         return new self(
             target: (string) $input->getArgument('suite'),
@@ -92,10 +89,10 @@ final readonly class Options
             filter: $filter === '' ? null : new Filter($filter),
             shard: $shard === null ? null : [(int) $match[1], (int) $match[2]],
             seed: (int) ($input->getOption('seed') ?? random_int(1, mt_getrandmax())),
-            failFast: $failFast === false ? 0 : (int) ($failFast ?? 1),
+            failFast: $failFast === [] ? 0 : max(0, (int) $failFast ?: 1),
             noRebuild: $input->getOption('no-rebuild'),
             compact: $input->getOption('report'),
-            steps: $input->getOption('steps'),
+            steps: $input->getOption('steps') && !$input->getOption('silent'),
             silent: $input->getOption('silent'),
             noArtifacts: $input->getOption('no-artifacts'),
             interactive: !$input->getOption('no-interaction'),
@@ -118,7 +115,7 @@ final readonly class Options
     public function toArray(array $settings): array
     {
         // extensions check these two with isset()
-        $input = array_filter($this->input, static fn(mixed $value, string $name) => $value || !in_array($name, ['no-ansi', 'no-interaction'], true), ARRAY_FILTER_USE_BOTH);
+        $input = array_filter($this->input, static fn(mixed $value, string $name) => $value !== [] && ($value || !in_array($name, ['no-ansi', 'no-interaction'], true)), ARRAY_FILTER_USE_BOTH);
         return [
             'groups' => $this->groups ?: null,
             'excludeGroups' => $this->skipGroups ?: null,
@@ -132,7 +129,7 @@ final readonly class Options
             'interactive' => $this->interactive,
             'ansi' => !($this->input['no-ansi'] ?? false),
             'coverage' => array_key_exists('coverage', $this->reports),
-        ] + $this->reports + $settings + $input;
+        ] + $this->reports + array_fill_keys(array_keys(self::REPORTS), false) + array_filter($input) + $settings + $input;
     }
 
     public static function overrides(array $values): array

@@ -67,8 +67,8 @@ abstract class Generator extends Command
 
     protected function supportTarget(string $type, string $name, ?string $suite = null): array
     {
-        $path = $suite === null ? $type : "$type/" . ucfirst($suite);
         $config = $suite === null ? $this->getGlobalConfig() : $this->getSuiteConfig($suite);
+        $path = $suite === null ? $type : "$type/" . ucfirst(Runner::findSuite($suite) ?? $suite);
         return $this->target(Configuration::supportDir() . $path, ActorGenerator::supportNamespace($config) . '\\' . strtr($path, '/', '\\'), $name);
     }
 

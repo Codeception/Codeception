@@ -32,6 +32,7 @@ final class GenerateCest
     #[Examples(['g:page', 'Login'], 'tests/Support/Page/Login.php', 'namespace Tests\\Support\\Page;')]
     #[Examples(['generate:pageobject', 'Acceptance', 'Login'], 'tests/Support/Page/Acceptance/Login.php', 'AcceptanceTester $I')]
     #[Examples(['g:page', 'unit', 'User/View'], 'tests/Support/Page/Unit/User/View.php', 'protected $unitTester;')]
+    #[Examples(['g:page', 'ACCEPTANCE', 'Login'], 'tests/Support/Page/Acceptance/Login.php', 'namespace Tests\Support\Page\Acceptance;')]
     #[Examples(['g:page', 'User/View'], 'tests/Support/Page/User/View.php', 'namespace Tests\Support\Page\User;')]
     #[Examples(['g:snapshot', 'Categories'], 'tests/Support/Snapshot/Categories.php', 'extends \Codeception\Snapshot')]
     #[Examples(['g:snapshot', 'Unit', 'Categories'], 'tests/Support/Snapshot/Unit/Categories.php', 'UnitTester $I')]

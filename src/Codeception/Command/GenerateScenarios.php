@@ -7,6 +7,7 @@ namespace Codeception\Command;
 use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Internal\Command;
+use Codeception\Internal\Runner;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\Test\Loader;
@@ -36,6 +37,7 @@ class GenerateScenarios extends Command
         $this->loadConfig($input);
         $suite = $input->getArgument('suite');
         $settings = $this->getSuiteConfig($suite);
+        $suite = Runner::findSuite($suite) ?? $suite;
         [$extension, $header, $footer] = match ($format = $input->getOption('format') ?? 'text') {
             'text' => ['txt', '', ''],
             'html' => ['html', '<html><body>', '</body></html>'],

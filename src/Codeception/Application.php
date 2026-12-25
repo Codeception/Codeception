@@ -171,8 +171,12 @@ class Application extends \Symfony\Component\Console\Application
     protected function doRenderThrowable(\Throwable $e, OutputInterface $output): void
     {
         do {
-            $title = $output->isVerbose() || (!$e instanceof ConfigurationException && !$e instanceof ExceptionInterface) ? '[' . $e::class . '] ' : '';
+            $isExpected = $e instanceof ConfigurationException || $e instanceof ExceptionInterface;
+            $title = $output->isVerbose() || !$isExpected ? '[' . $e::class . '] ' : '';
             $output->writeln("\n<error>$title" . OutputFormatter::escape($e->getMessage()) . '</error>', Output::VERBOSITY_QUIET);
+            if (!$output->isVerbose() && !$isExpected && ($e instanceof \Error || !str_starts_with($e->getFile(), __DIR__))) {
+                $output->writeln(OutputFormatter::escape("in {$e->getFile()}:{$e->getLine()}"), Output::VERBOSITY_QUIET);
+            }
             if ($output->isVerbose()) {
                 $output->writeln("\nException trace:");
                 foreach ([['file' => $e->getFile(), 'line' => $e->getLine()], ...$e->getTrace()] as $frame) {

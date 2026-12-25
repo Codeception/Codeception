@@ -46,13 +46,67 @@ final class ConfigurationCest
     }
 
     #[Examples('--filter=test(', 'Invalid filter `test(`')]
-    #[Examples('--fail-fast=0', '--fail-fast takes the number of failures')]
-    #[Examples('--fail-fast=abc', '--fail-fast takes the number of failures')]
     public function explainsInvalidOptions(CliTester $I, Example $example): void
     {
         $I->runCodecept('run', 'Unit', $example[0]);
         $I->seeFailure();
         $I->seeInOutput($example[1]);
+    }
+
+    #[Examples('steps: true', [], ' I assert true true', 'COMMAND DID NOT')]
+    #[Examples('steps: true', ['--silent'], 'Errors: 1', ' I assert true true')]
+    #[Examples('steps: true', ['--quiet'], '', ' I assert true true')]
+    #[Examples('debug: true', [], '  for the developer', 'COMMAND DID NOT')]
+    #[Examples('debug: true', ['--silent'], 'Errors: 1', 'for the developer')]
+    #[Examples('debug: true', ['--quiet'], '', 'for the developer')]
+    #[Examples('fail-fast: 1', [], 'Tests: 1, ', ': B')]
+    #[Examples('fail-fast: 1', ['-f', '2'], 'Tests: 3, ', 'COMMAND DID NOT')]
+    #[Examples('fail-fast: 2', ['-f'], 'Tests: 1, ', ': B')]
+    #[Examples('fail-fast: 0', [], 'Tests: 3, ', 'COMMAND DID NOT')]
+    #[Examples('shard: 1/3', [], 'Tests: 1, ', ': B')]
+    #[Examples('shard: 1/3', ['--shard', '3/3'], 'OK (1 test', ': A')]
+    #[Examples('report: true', [], 'Codeception Results', '✔')]
+    #[Examples('groups: [b]', [], ': B', ': A')]
+    #[Examples('groups: [b]', ['-g', 'c'], ': C', ': B')]
+    #[Examples('excludeGroups: [b]', [], ': C', ': B')]
+    #[Examples('excludeGroups: [b]', ['-x', 'c'], ': B', ': C')]
+    #[Examples('env: [two]', [], 'Unit (two) Tests', 'Unit Tests')]
+    #[Examples('env: [two]', ['--env', 'one'], 'Unit (one) Tests', 'two')]
+    #[Examples('filter: "b$"', [], ': B', ': A')]
+    #[Examples('filter: "b$"', ['--grep', 'c$'], ': C', ': B')]
+    #[Examples('filter: "b$"', ['Unit'], ': A', 'COMMAND DID NOT')]
+    #[Examples('no-rebuild: true', [], 'UnitTesterActions" not found', '✔')]
+    #[Examples('no-artifacts: false', [], 'page.html', 'COMMAND DID NOT')]
+    #[Examples('no-artifacts: true', [], ': A', 'page.html')]
+    public function readsOptionsOfRunFromTheSettings(CliTester $I, Example $example): void
+    {
+        [$settings, $arguments, $expected, $unexpected] = $example;
+        $I->amInAProject("settings: {{$settings}}\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [Asserts]}, env: {one: {}, two: {}}}}");
+        $I->writeProjectFile('tests/_support/UnitTester.php', '<?php class UnitTester extends Codeception\Actor { use _generated\UnitTesterActions; }');
+        $I->writeProjectFile('tests/Unit/ACest.php', <<<'PHP'
+            <?php class ACest {
+                function a(UnitTester $I, Codeception\Scenario $scenario) {
+                    $I->assertTrue(true);
+                    codecept_debug('for the developer');
+                    $scenario->getMetadata()->addReport('html', 'page.html');
+                    throw new Exception('fails');
+                }
+                /** @group b */ function b(UnitTester $I) { $I->assertTrue(true); }
+                /** @group c */ function c(UnitTester $I) { $I->assertTrue(true); }
+            }
+            PHP);
+        $I->runCodecept('run', ...$arguments);
+        $I->seeInOutput($expected);
+        $I->dontSeeInOutput($unexpected);
+    }
+
+    public function leavesReportsToTheOptionsOfRun(CliTester $I): void
+    {
+        $I->amInAProject("settings: {xml: true, html: true, phpunit-xml: a.xml}\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeSuccess();
+        $I->assertSame([], $I->grabProjectFiles('out/*'));
     }
 
     public function missesNoProject(CliTester $I): void

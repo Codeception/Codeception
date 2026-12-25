@@ -38,6 +38,8 @@ final class GithubReleaseStrategy
             return $bounds[0] && array_all($bounds[0], static fn(string $bound) => match (true) {
                 $bound === '*' => true,
                 (bool) preg_match('~^\^\s*(\d+)(.*)$~', $bound, $match) => version_compare($version, $match[1] . $match[2], '>=') && version_compare($version, (string) ($match[1] + 1), '<'),
+                (bool) preg_match('#^~(((?:\d+\.)*?)(\d+)(?:\.\d+)?)$#', $bound, $match) => version_compare($version, $match[1], '>=') && version_compare($version, $match[2] . ($match[3] + 1), '<'),
+                str_ends_with($bound, '.*') => str_starts_with($version, substr($bound, 0, -1)),
                 (bool) preg_match('~^([<>]=?|!=|=)?\s*([\d.]+)$~', $bound, $match) => version_compare($version, $match[2], $match[1] ?: '='),
                 default => false,
             });

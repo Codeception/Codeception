@@ -53,7 +53,7 @@ final class InspectCest
         $I->runCodecept('g:scenarios', 'Web', '--path', 'doc');
         $I->seeSuccess();
         $I->assertSame("I WANT TO SHOWS THE ANSWER\n\nI am on page \"/\"\nI see \"42\"\n\n", $I->grabProjectFile('doc/Web/Home.shows_The_Answer.txt'));
-        $I->runCodecept('generate:scenarios', 'Web', '--path', 'doc', '--format', 'html');
+        $I->runCodecept('generate:scenarios', 'web', '--path', 'doc', '--format', 'html');
         $I->assertStringContainsString('&quot;42&quot;</span><br/>', $I->grabProjectFile('doc/Web/Home.shows_The_Answer.html'));
     }
 

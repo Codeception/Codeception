@@ -227,7 +227,7 @@ final class Runner
         return [$length ? substr($test, 0, $length) : null, $length < strlen($test) ? substr($test, $length + 1) : null];
     }
 
-    private static function findSuite(string $name): ?string
+    public static function findSuite(string $name): ?string
     {
         $known = Configuration::suites();
         return in_array($name, $known, true) ? $name : array_find($known, static fn(string $suite) => strcasecmp($suite, $name) === 0);
