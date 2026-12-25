@@ -16,6 +16,9 @@ final class Params
     /** @param list<string|array> $sources */
     public static function load(array $sources): array
     {
+        if (!$sources) {
+            return [];
+        }
         $params = array_merge(...array_map(ParamsLoader::load(...), $sources));
         return self::apply($params, $params);
     }
@@ -24,7 +27,7 @@ final class Params
     {
         $isAccepted = static fn(array $match) => $params === null || self::find($match[1], $params, $match) !== $match;
         $yaml = preg_replace_callback('~(?<![^\s\[{,])%([\w.:-]+)%~', static fn(array $match) => ($isAccepted($match) ? self::UNQUOTED : '') . $match[0], $yaml) ?? $yaml;
-        return self::apply(Yaml::parse($yaml, Yaml::PARSE_CONSTANT), $params ?? []);
+        return self::apply(SimpleYaml::parse($yaml) ?? Yaml::parse($yaml, Yaml::PARSE_CONSTANT), $params ?? []);
     }
 
     public static function apply(mixed $config, array $params): mixed
