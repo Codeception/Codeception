@@ -128,6 +128,7 @@ class SuiteManager
             'env' => (string) $environment,
             'modules' => $this->moduleContainer->all(),
         ];
+        $services = $this->services();
         $tests = $this->suite->getTests();
         foreach ($loader->getTests() as $test) {
             $metadata = $test->getMetadata();
@@ -139,7 +140,7 @@ class SuiteManager
                 continue;
             }
             $metadata->setCurrent($current);
-            $metadata->setServices($this->services());
+            $metadata->shareServices($services);
             if (!in_array($test::class, [Test\Cest::class, Test\Cept::class, Test\Gherkin::class], true) && method_exists($test, 'preload')) {
                 $test->preload();
             }
@@ -219,6 +220,7 @@ class SuiteManager
         $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
         $fixtures = new ClassFixtures($tests);
         $memory = new Memory();
+        $services = ['di' => $this->di] + $this->services();
         try {
             foreach ($tests as $test) {
                 if ($result->shouldStop()) {
@@ -227,8 +229,9 @@ class SuiteManager
                 if ($this->suite->backupsGlobals && $test instanceof Test\TestCaseWrapper) {
                     $test->getTestCase()->setBackupGlobals(true);
                 }
-                $outcome = $runner->run($test, $fixtures->before($test), $coverage);
-                $problem = $fixtures->after($test);
+                $isTestCase = $test instanceof Test\TestCaseWrapper;
+                $outcome = $runner->run($test, $isTestCase ? $fixtures->before($test) : null, $coverage);
+                $problem = $isTestCase ? $fixtures->after($test) : null;
                 $isTerminated = $problem instanceof Terminated;
                 if ($problem && !$isTerminated) {
                     $outcome = $outcome->withError($problem);
@@ -238,7 +241,7 @@ class SuiteManager
                 $outcome->problemOfListener && throw $outcome->problemOfListener;
                 $isTerminated && throw $problem;
                 $problem && $this->dispatcher->dispatch(new FailEvent($test, $problem, $outcome->time), Events::TEST_ERROR);
-                $outcome->status === Status::Success && $memory->release($test, $this->services());
+                $outcome->status === Status::Success && $memory->release($test, $services);
             }
         } finally {
             $failure = $fixtures->finish();

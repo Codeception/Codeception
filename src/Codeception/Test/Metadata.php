@@ -26,6 +26,8 @@ class Metadata
 
     private array $services = [];
 
+    private bool $sharesDi = false;
+
     /** @var array<string, mixed> */
     private array $reports = [];
 
@@ -136,7 +138,7 @@ class Metadata
 
     public function setCurrent(array $current): void
     {
-        $this->current = $current + $this->current;
+        $this->current = $this->current ? $current + $this->current : $current;
     }
 
     public function hasService(string $name): bool
@@ -166,12 +168,24 @@ class Metadata
 
     private function service(string $name): mixed
     {
+        if ($this->sharesDi && $name === 'di') {
+            $this->sharesDi = false;
+            $this->services['di'] = clone $this->services['di'];
+        }
         return $this->services[$name] ?? throw new InjectionException("Service $name is not defined and can't be accessed from a test");
     }
 
     public function setServices(array $services): void
     {
         $this->services = $services;
+        $this->sharesDi = false;
+    }
+
+    /** @internal */
+    public function shareServices(array $services): void
+    {
+        $this->services = $services;
+        $this->sharesDi = isset($services['di']);
     }
 
     public function addReport(string $type, mixed $report): void
