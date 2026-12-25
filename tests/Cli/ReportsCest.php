@@ -91,6 +91,7 @@ final class ReportsCest
         $case = static fn(string $name) => $suite->xpath("testcase[@name='$name']")[0];
         $I->assertCount(2, $suite->xpath("testcase[@name='passes']"));
         $I->assertSame(['KindsCest', 'differs', '1'], $attributes($case('differs'), 'class', 'feature', 'assertions'));
+        $I->assertSame(['PrintsTest', 'PrintsTest'], $attributes($case('testPrints'), 'class', 'classname'));
         $I->assertStringEndsWith('tests/Unit/KindsCest.php', strtr((string) $case('differs')['file'], '\\', '/'));
         $failure = strtr((string) $case('differs')->failure, '\\', '/');
         foreach (["KindsCest::differs\nFailed asserting that two arrays are identical.", '--- Expected', "-    'a' => 1", 'tests/Unit/KindsCest.php:5'] as $text) {
@@ -108,6 +109,73 @@ final class ReportsCest
         $I->assertSame('differs', (string) $xml->xpath('//testcase[@name="differs"]')[0]['feature']);
         $I->assertSame(['KindsCest', '8', '2'], $attributes($xml->testsuite->testsuite[0], 'name', 'tests', 'failures'));
         $I->assertSame(['PrintsTest', '1', '0'], $attributes($xml->testsuite->testsuite[1], 'name', 'tests', 'failures'));
+    }
+
+    public function namesClassesLikePhpUnit(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/Shop/BuyCest.php', '<?php namespace Tests\Shop; class BuyCest { function buys() {} }');
+        $I->writeProjectFile('tests/Unit/Shop/SellTest.php', '<?php namespace Tests\Shop; class SellTest extends \Codeception\Test\Unit { function testSells() { $this->assertTrue(true); } }');
+        $I->writeProjectFile('tests/Unit/Shop/LeaveCept.php', '<?php $I = new UnitTester($scenario);');
+        $I->writeProjectFile('tests/Unit/Shop/enter.feature', "Feature: Shop\n Scenario: enters");
+        $I->runCodecept('run', 'Unit', 'Shop', '--xml', '--phpunit-xml', '-o', 'settings: strict_xml: true');
+        foreach (['report.xml', 'phpunit-report.xml'] as $file) {
+            $names = [];
+            foreach (simplexml_load_string($I->grabProjectFile("out/$file"))->xpath('//testcase') as $case) {
+                $names[(string) $case['name']] = (string) ($case['classname'] ?? 'none');
+            }
+            ksort($names);
+            $I->assertSame(['Leave' => 'none', 'Shop: enters' => 'none', 'buys' => 'Tests.Shop.BuyCest', 'testSells' => 'Tests.Shop.SellTest'], $names);
+        }
+    }
+
+    public function showsReportsThatAreNoFiles(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/RestCest.php', <<<'PHP'
+            <?php class RestCest {
+                function fails(Codeception\Scenario $scenario) {
+                    foreach (['body' => '{"error":"no <user>"}', 'list' => ['a' => 1], 'none' => null, 'binary' => "\xFF<b>"] as $type => $report) {
+                        $scenario->getMetadata()->addReport($type, $report);
+                    }
+                    throw new Exception('failed');
+                }
+                function passes() {}
+            }
+            PHP);
+        $I->runCodecept('run', 'Unit', 'RestCest', '--html');
+        $I->seeInOutput('Tests: 2, Assertions: 0, Errors: 1');
+        $I->seeInOutput("Body: {\"error\":\"no <user>\"}\nList: {\"a\":1}\nNone: null\nBinary: \xFF<b>");
+        $page = \Dom\HTMLDocument::createFromString($I->grabProjectFile('out/report.html'), LIBXML_NOERROR);
+        $I->assertSame('{"error":"no <user>"}', $page->querySelectorAll('.scenarioError pre')[1]->textContent);
+        $I->assertCount(1, $page->querySelectorAll('.scenarioError a'), 'only the page that the module adds is a file');
+    }
+
+    public function keepsWhatTestsPrintInATerminal(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/EchoCest.php', <<<'PHP'
+            <?php class EchoCest {
+                function silent() {}
+                function line() { echo 'awesome'; }
+                function lines() { echo "one\ntwo\n"; }
+                function soft(UnitTester $I) { $I->canSeeValue(1, 2); echo 'awesome'; }
+                function renamed(Codeception\Scenario $scenario) { $scenario->setFeature('new'); echo 'awesome'; }
+            }
+            PHP);
+        $I->runCodeceptInATerminal('run', 'Unit', 'EchoCest', '-o', 'settings: report_useless_tests: false');
+        $output = preg_replace(['~\e\[[\d;]*m~', '~0\.\d\ds~'], ['', '0.00s'], $I->grabOutput());
+        foreach (
+            [
+                "\e[?7l- EchoCest: Silent (-.--s) \e[?7h\r✔ EchoCest: Silent (0.00s)\n",
+                "\e[?7l- EchoCest: Line (-.--s) \e[?7hawesome\r✔ EchoCest: Line (0.00s)\n",
+                "\e[?7l- EchoCest: Lines (-.--s) \e[?7hone\ntwo\n\r✔ EchoCest: Lines (0.00s)\n",
+                "\e[?7l- EchoCest: Soft (-.--s) \e[?7hawesome\r\e[4@✖ EchoCest: Soft [F] (0.00s)\n",
+                "\e[?7l- EchoCest: Renamed (-.--s) \e[?7hawesome\r\e[4P✔ EchoCest: New (0.00s)\n",
+            ] as $text
+        ) {
+            $I->assertStringContainsString($text, $output);
+        }
+        $I->runCodecept('run', 'Unit', 'EchoCest', '--colors');
+        $I->dontSeeInOutput('-.--');
+        $I->dontSeeInOutput("\r");
     }
 
     public function leavesOutWhatIsNotPartOfTheSchema(CliTester $I): void

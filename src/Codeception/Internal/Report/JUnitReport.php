@@ -26,6 +26,7 @@ final class JUnitReport
     {
         $test = $outcome->test;
         $fields = $test instanceof Reported ? $test->getReportFields() : ['name' => $test->toString()];
+        $fields += isset($fields['class']) ? ['classname' => strtr($fields['class'], '\\', '.')] : [];
         $file = $test->getMetadata()->getFilename();
         $class = $this->byClass ? $fields['class'] ?? ($test instanceof Gherkin ? $test->getFeature() : $test->getMetadata()->getName()) : '';
         $this->suites[$outcome->suite][$this->byClass ? "$file:$class" : ''][] = [

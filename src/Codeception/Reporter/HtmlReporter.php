@@ -158,8 +158,14 @@ class HtmlReporter implements EventSubscriberInterface
         foreach ($this->fails as $fail) {
             $details .= '<pre>' . htmlspecialchars(trim(ConsoleReport::describe($fail))) . "</pre>\n";
         }
-        foreach ($test->getMetadata()->getReports() as $type => $path) {
-            $file = htmlspecialchars(strtr(PathResolver::getRelativeDir($path, dirname($this->options['html'])), DIRECTORY_SEPARATOR, '/'));
+        foreach ($test->getMetadata()->getReports() as $type => $report) {
+            $report = ConsoleReport::textOf($report);
+            $address = $this->addressOf($report);
+            if ($address === null) {
+                $details .= '<div>' . htmlspecialchars("$type:") . '<pre>' . htmlspecialchars($report) . "</pre></div>\n";
+                continue;
+            }
+            $file = htmlspecialchars($address);
             $details .= match ($type) {
                 'html' => "<div>See <a href='$file' target='_blank'>HTML snapshot</a> of a failed page</div>\n",
                 'png' => "<div><img src=\"$file\" alt=\"Failed page\" width=\"100%\"></div>\n",
@@ -183,6 +189,21 @@ class HtmlReporter implements EventSubscriberInterface
             </tr>
 
             HTML;
+    }
+
+    private function addressOf(string $report): ?string
+    {
+        if (preg_match('~^(?:data:|\w+://)\S*$~iD', $report)) {
+            return $report;
+        }
+        $directory = dirname($this->options['html']);
+        $path = match (true) {
+            strlen($report) > PHP_MAXPATHLEN || preg_match('~[\x00-\x1F]~', $report) => null,
+            PathResolver::isPathAbsolute($report), @is_file("$directory/$report") => $report,
+            @is_file(codecept_absolute_path($report)) => codecept_absolute_path($report),
+            default => null,
+        };
+        return $path === null ? null : strtr(PathResolver::getRelativeDir($path, $directory), [DIRECTORY_SEPARATOR => '/', '%' => '%25', '#' => '%23', '?' => '%3F']);
     }
 
     /** @param Step[] $steps */

@@ -13,6 +13,7 @@ use Codeception\Internal\Outcome;
 use Codeception\Internal\Status;
 use Codeception\Lib\Console\Colorizer;
 use Codeception\Lib\Console\DiffFactory;
+use Codeception\Lib\Console\Message;
 use Codeception\Lib\Console\Output;
 use Codeception\Lib\Notification;
 use Codeception\ResultAggregator;
@@ -45,6 +46,8 @@ final class ConsoleReport implements EventSubscriberInterface
     private readonly int|float $start;
 
     private ?Meta $metaStep = null;
+
+    private int $titleWidth = 0;
 
     public function __construct(private readonly Output $output, private readonly Options $options = new Options())
     {
@@ -83,8 +86,11 @@ final class ConsoleReport implements EventSubscriberInterface
     {
         $test = $event->getTest();
         if (!$this->isDetailed($test)) {
-            // without wrapping, as only one line is erased afterwards
-            $this->isInteractive && !$this->isReplaced && !$this->options->silent && $this->output->write("\e[?7l- " . self::title($test) . "\e[?7h");
+            if ($this->isInteractive && !$this->isReplaced && !$this->options->silent) {
+                $this->titleWidth = new Message(self::title($test) . ' (0.00s)')->getLength();
+                // without wrapping, as only one line is replaced
+                $this->output->write("\e[?7l- " . self::title($test) . " (-.--s) \e[?7h");
+            }
             return;
         }
         $this->metaStep = null;
@@ -139,8 +145,13 @@ final class ConsoleReport implements EventSubscriberInterface
         }
         $soft = $outcome->softFailures();
         $mark = $soft ? ' ' . ($soft > 1 ? "{$soft}x" : '') . '[F]' : '';
-        $this->isInteractive && $this->output->write("\r\e[2K");
-        $this->output->writeln("<$style>{$outcome->status->symbol($this->output->ascii)}</$style> " . self::title($outcome->test) . $mark . sprintf(' (%.2fs)', $outcome->time));
+        $line = self::title($outcome->test) . $mark . sprintf(' (%.2fs)', $outcome->time);
+        if ($this->isInteractive) {
+            // inserts or deletes characters in front of what the test has printed
+            $missing = new Message($line)->getLength() - $this->titleWidth;
+            $this->output->write("\r" . ($missing === 0 ? '' : "\e[" . abs($missing) . ($missing > 0 ? '@' : 'P')));
+        }
+        $this->output->writeln("<$style>{$outcome->status->symbol($this->output->ascii)}</$style> $line");
     }
 
     public function finish(ResultAggregator $result): void
@@ -202,7 +213,7 @@ final class ConsoleReport implements EventSubscriberInterface
         $comparison = $fail instanceof ExpectationFailedException ? $fail->getComparisonFailure() : null;
         if ($comparison && $diff = new DiffFactory()->createDiff($comparison)) {
             $this->output->line('- Expected | + Actual');
-            $this->output->writeln(new Colorizer()->colorize(OutputFormatter::escape(rtrim($diff))));
+            $this->output->writeln(new Colorizer()->colorize(rtrim($diff)));
         }
         if ($status->isDefect() || $status === Status::Useless) {
             $this->printSteps($steps, $failed);
@@ -266,9 +277,16 @@ final class ConsoleReport implements EventSubscriberInterface
     {
         $reports = $test->getMetadata()->getReports();
         $reports && $this->output->line("\nArtifacts:\n");
-        foreach ($reports as $type => $path) {
-            $this->output->line(ucfirst((string) $type) . ": $path");
+        foreach ($reports as $type => $report) {
+            $this->output->line(ucfirst((string) $type) . ': ' . self::textOf($report));
         }
+    }
+
+    public static function textOf(mixed $report): string
+    {
+        return is_string($report) || $report instanceof \Stringable
+            ? (string) $report
+            : (string) json_encode($report, JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     /** @return list<array{file: string, line: int}> */
@@ -327,6 +345,8 @@ final class ConsoleReport implements EventSubscriberInterface
 
     private static function duration(float $seconds): string
     {
-        return sprintf('%02d:%06.3f', intdiv((int) $seconds, 60), fmod($seconds, 60));
+        $ms = (int) round($seconds * 1000);
+        $hours = $ms < 3_600_000 ? '' : sprintf('%02d:', intdiv($ms, 3_600_000));
+        return $hours . sprintf('%02d:%02d.%03d', intdiv($ms, 60_000) % 60, intdiv($ms, 1000) % 60, $ms % 1000);
     }
 }
