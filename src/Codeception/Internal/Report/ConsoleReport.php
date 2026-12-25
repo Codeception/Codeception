@@ -174,7 +174,7 @@ final class ConsoleReport implements EventSubscriberInterface
 
     private function printNotifications(): void
     {
-        foreach ($this->options->silent ? [] : Notification::all() as $message) {
+        foreach ($this->options->silent || !class_exists(Notification::class, false) ? [] : Notification::all() as $message) {
             $this->output->line($message, 'pending');
         }
     }

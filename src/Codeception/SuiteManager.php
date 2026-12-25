@@ -108,6 +108,7 @@ class SuiteManager
                 return;
             }
             is_file($file) || throw new ConfigurationException("Bootstrap file $file can't be loaded");
+            Application::loadConsole();
             require_once $file;
         }
     }
@@ -119,7 +120,8 @@ class SuiteManager
         mt_srand($this->options->seed);
         $loader->loadTests($path);
         mt_srand();
-        $groups = new GroupManager(array_replace(Configuration::config()['groups'], $this->settings['groups']));
+        $groups = array_replace(Configuration::config()['groups'], $this->settings['groups']);
+        $groups = $groups ? new GroupManager($groups) : null;
         $environment = $this->settings['current_environment'];
         $current = [
             'actor' => $this->actor,
@@ -135,7 +137,7 @@ class SuiteManager
             if ($this->options->filter?->accepts($test) === false || !$this->matchesEnvironment($test, $environment)) {
                 continue;
             }
-            $metadata->setGroups($groups->groupsForTest($test));
+            $metadata->setGroups($groups ? $groups->groupsForTest($test) : $metadata->getGroups());
             if (!$this->matchesGroups($metadata->getGroups())) {
                 continue;
             }
@@ -146,7 +148,9 @@ class SuiteManager
             }
             $tests[] = $test;
         }
-        $tests = TestOrder::resolveDependencies($tests);
+        if (array_any($tests, static fn(TestInterface $test) => $test->getMetadata()->getDependencies() !== [])) {
+            $tests = TestOrder::resolveDependencies($tests);
+        }
         if ($this->options->shard) {
             $tests = TestOrder::shard($tests, ...$this->options->shard);
         }
@@ -194,7 +198,7 @@ class SuiteManager
     {
         $errorHandler = new Subscriber\ErrorHandler();
         $errorHandler->handle($event = new SuiteEvent($this->suite, $this->settings));
-        $this->hooks->coverage = RemoteCoverage::create($this->moduleContainer, $this->settings, $coverage);
+        $this->hooks->coverage = $coverage === null ? null : RemoteCoverage::create($this->moduleContainer, $this->settings, $coverage);
         $failure = null;
         try {
             $this->dispatcher->dispatch($event, Events::SUITE_BEFORE);

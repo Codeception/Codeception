@@ -126,6 +126,7 @@ class Configuration
         if ($config['bootstrap']) {
             $bootstrap = codecept_is_path_absolute($config['bootstrap']) ? $config['bootstrap'] : self::testsDir() . $config['bootstrap'];
             is_file($bootstrap) || throw new ConfigurationException("Bootstrap file $bootstrap can't be loaded");
+            Application::loadConsole();
             require_once $bootstrap;
         }
         self::$config['include'] = array_map(codecept_relative_path(...), self::includes());

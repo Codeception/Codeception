@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Test;
 
+use Codeception\Internal\Helpers;
 use Codeception\Internal\PhpUnit;
 use Codeception\Internal\TestCaseMethods;
 use Codeception\Test\TestCaseWrapper;
@@ -35,6 +36,17 @@ final class PhpUnitTest extends UnitTestCase
     public function testKnowsWherePhpunitKeepsTheDescription(): void
     {
         self::assertSame(TestMethod::class, new \ReflectionProperty(TestCase::class, 'testValueObjectForEvents')->getType()?->getName());
+    }
+
+    public function testCreatesHelpersOfTheConsoleWhenTheyAreNeeded(): void
+    {
+        $names = ['formatter', 'debug_formatter', 'process', 'question'];
+        $helpers = new Helpers();
+        self::assertSame(array_fill(0, 4, true), array_map($helpers->has(...), $names));
+        $helpers->skipDefaultsOnce();
+        self::assertSame([], iterator_to_array($helpers));
+        self::assertSame($names, array_keys(iterator_to_array($helpers)));
+        self::assertSame($helpers->get('question'), $helpers->get('question'));
     }
 
     public function testFindsMethodsOfTestCases(): void

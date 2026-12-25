@@ -84,6 +84,32 @@ final class ParserTest extends UnitTestCase
         self::assertSame($expected, Parser::getClassesFromFile($this->write('classes.php', $code)));
     }
 
+    public static function loadedFiles(): iterable
+    {
+        yield 'usual notation' => ["\n\nnamespace X\\Y;\n\nclass %1\$sA\n{\n}\n\nabstract class %1\$sB extends %1\$sA2 {}\nclass %1\$sA2 {}\n", ['X\Y\%sA', 'X\Y\%sB', 'X\Y\%sA2']];
+        yield 'text at the beginning of a line' => ["\nclass %1\$sC\n{\n    const A = '\nclass %1\$sD {}\n';\n}\n/*\nclass %1\$sE {}\n*/\n", ['%sC']];
+        yield 'another declaration in a line' => ["\nclass %1\$sF {} class %1\$sG {}\n", ['%sF', '%sG']];
+        yield 'braces' => ["\nnamespace X {\nclass %1\$sH {}\n}\nnamespace Y {\nclass %1\$sH {}\n}\n", ['X\%sH', 'Y\%sH']];
+        yield 'condition' => ["\nif (true) {\n    class %1\$sI {}\n} else {\n    class %1\$sJ {}\n}\n", ['%sI', '%sJ']];
+        yield 'comments between words' => ["\nclass /* a */ %1\$sK {}\nclass // b\n%1\$sL {}\nfinal\nclass\n%1\$sM {}\n", ['%sK', '%sL', '%sM']];
+        yield 'attribute' => ["\n#[A] final class %1\$sN {}\n#[A]\nfinal readonly class %1\$sO {}\n", ['%sN', '%sO']];
+        yield 'anonymous ones' => ["\nclass %1\$sP { function a() { return [new class extends %1\$sP {}, new class {}, new class implements Countable { function count(): int { return 1; } }]; } }\n", ['%sP']];
+        yield 'line breaks of Windows' => ["\r\nnamespace Z;\r\n\r\nclass %1\$sQ\r\n{\r\n}\r\n", ['Z\%sQ']];
+        yield 'operator' => ["\nnamespace Z;\nclass %1\$sR\n{\n    const A = namespace\\B::class;\n}\n", ['Z\%sR']];
+    }
+
+    /** @param string[] $expected */
+    #[DataProvider('loadedFiles')]
+    public function testFindsClassesOfLoadedFiles(string $code, array $expected): void
+    {
+        $prefix = 'Known' . bin2hex(random_bytes(4));
+        $file = $this->write("$prefix.php", '<?php' . sprintf($code, $prefix));
+        $expected = array_map(static fn(string $name) => sprintf($name, $prefix), $expected);
+        self::assertSame($expected, Parser::getClassesFromFile($file));
+        Parser::load($file);
+        self::assertSame($expected, Parser::getClassesFromFile($file));
+    }
+
     public function testTellsWhichFileIsMissing(): void
     {
         $this->expectExceptionObject(new ConfigurationException("File MissingCest.php isn't readable, please check its permissions"));

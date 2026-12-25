@@ -47,6 +47,17 @@ final class TestFormatsCest
         $I->dontSeeInOutput('BTest: B');
     }
 
+    public function loadsContextsWithoutFeatures(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {gherkin: {contexts: {path: contexts}}}}');
+        $I->writeProjectFile('contexts/Broken.php', '<?php class {');
+        $I->willAutoload('Broken', 'contexts/Broken.php');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeFailure();
+        $I->seeInOutput('ParseError');
+    }
+
     public function runsCestsWithMagicMethods(CliTester $I): void
     {
         $I->writeProjectFile('tests/Unit/MagicCest.php', '<?php class MagicCest { function __call($n, $a) { throw new Exception($n); } function passes() {} }');

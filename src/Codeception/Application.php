@@ -6,12 +6,18 @@ namespace Codeception;
 
 use Codeception\Command as Commands;
 use Codeception\Exception\ConfigurationException;
+use Codeception\Internal\Helpers;
 use Codeception\Lib\Console\Output;
 use Composer\InstalledVersions;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Command\CompleteCommand;
+use Symfony\Component\Console\Command\DumpCompletionCommand;
+use Symfony\Component\Console\Command\HelpCommand;
+use Symfony\Component\Console\Command\ListCommand;
 use Symfony\Component\Console\CommandLoader\FactoryCommandLoader;
 use Symfony\Component\Console\Exception\ExceptionInterface;
 use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Helper\HelperSet;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Console\Input\InputInterface;
@@ -56,13 +62,41 @@ class Application extends \Symfony\Component\Console\Application
     {
         parent::__construct('Codeception', Codecept::VERSION);
         $this->setCatchErrors();
-        $factories = [];
+        $factories = [
+            'help' => static fn() => new HelpCommand(),
+            'list' => static fn() => new ListCommand(),
+            '_complete' => static fn() => new CompleteCommand(),
+            'completion' => static fn() => new DumpCompletionCommand(),
+        ];
         foreach (self::COMMANDS as $names => $class) {
             foreach (array_filter(explode('|', $names)) as $name) {
                 $factories[$name] = static fn() => new $class($names);
             }
         }
         $this->setCommandLoader(new FactoryCommandLoader($factories));
+    }
+
+    protected function getDefaultCommands(): array
+    {
+        return [];
+    }
+
+    protected function getDefaultHelperSet(): HelperSet
+    {
+        return new Helpers();
+    }
+
+    protected function doRunCommand(Command $command, InputInterface $input, OutputInterface $output): int
+    {
+        $helpers = $command->getHelperSet();
+        $helpers instanceof Helpers && $helpers->skipDefaultsOnce();
+        return parent::doRunCommand($command, $input, $output);
+    }
+
+    /** Must run before bootstrap files, which may bring another version of symfony/console. */
+    public static function loadConsole(): void
+    {
+        array_map(class_exists(...), [HelpCommand::class, ListCommand::class, CompleteCommand::class, DumpCompletionCommand::class, ...Helpers::DEFAULTS]);
     }
 
     public function registerCustomCommands(?string $config = null): void
@@ -109,7 +143,7 @@ class Application extends \Symfony\Component\Console\Application
                 exit(125);
             }
         });
-        $this->has('list'); // loads our symfony/console before the bootstrap file can bring another version
+        \Phar::running() !== '' && self::loadConsole();
         try {
             ($config !== null || Configuration::exists()) && $this->registerCustomCommands($config);
             return true;

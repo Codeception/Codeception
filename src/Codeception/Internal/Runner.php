@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Codeception\Internal;
 
+use Codeception\Application;
 use Codeception\Configuration;
 use Codeception\Event\PrintResultEvent;
 use Codeception\Event\SuiteEvent;
@@ -53,6 +54,7 @@ final class Runner
     public function run(): ResultAggregator
     {
         if ($this->options->bootstrap) {
+            Application::loadConsole();
             require_once realpath($this->options->bootstrap) ?: throw new ConfigurationException("Bootstrap file {$this->options->bootstrap} can't be loaded");
         }
         $config = Configuration::config();
@@ -85,7 +87,7 @@ final class Runner
         try {
             $unwritten = $this->writeReports($outputDir);
             $problem ??= $unwritten;
-            $hasResult && $this->dispatcher->dispatch(new PrintResultEvent($this->result), Events::RESULT_PRINT_AFTER);
+            $hasResult && $this->dispatcher->hasListeners(Events::RESULT_PRINT_AFTER) && $this->dispatcher->dispatch(new PrintResultEvent($this->result), Events::RESULT_PRINT_AFTER);
         } finally {
             $errorHandler->onFinish($event);
         }
@@ -108,7 +110,9 @@ final class Runner
 
     private function prepareReports(string $outputDir, bool $isStrict): void
     {
-        $this->coverage = Coverage::create($this->options->reports, $this->output);
+        if (array_any(array_keys($this->options->reports), static fn(string $type) => str_starts_with($type, 'coverage'))) {
+            $this->coverage = Coverage::create($this->options->reports, $this->output);
+        }
         if (isset($this->options->reports['html'])) {
             $this->html = new HtmlReporter(['html' => self::absolute($this->options->reports['html'], $outputDir)], $this->output);
             $this->dispatcher->addSubscriber($this->html);
