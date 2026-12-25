@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Util;
 
+use Codeception\Attribute\Examples;
+use Codeception\Attribute\Skip;
 use Codeception\Util\Annotation;
 use Codeception\Util\Shared\Namespaces;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -42,6 +44,27 @@ final class AnnotationTest extends UnitTestCase
         self::assertSame('int', $method->fetch('return'));
         self::assertSame(['$a', '$b'], $method->fetchAll('param'));
         self::assertNull(Annotation::forMethod(Annotated::class, 'plain')->fetch('return'));
+    }
+
+    public function testReadsNamesOfReporters(): void
+    {
+        $method = Annotation::forMethod(Annotated::class, 'reported');
+        self::assertSame(['77', '1', ['5', '6']], [$method->fetch('tr-case'), $method->fetch('acme.id'), $method->fetchAll('tl-case')]);
+        self::assertSame([null, []], [$method->fetch('author'), $method->fetchAll('case')]);
+    }
+
+    public function testKnowsAttributesWithoutArguments(): void
+    {
+        $method = Annotation::forMethod(Annotated::class, 'skipped');
+        self::assertSame(['', [], null], [$method->fetch('skip'), $method->fetchAll('skip'), $method->fetch('incomplete')]);
+    }
+
+    public function testReadsRowsOfExamples(): void
+    {
+        self::assertSame([['a', 1]], Annotation::forMethod(Annotated::class, 'row')->fetchAll('example'));
+        self::assertSame('a', Annotation::forMethod(Annotated::class, 'row')->fetch('example'));
+        self::assertSame([['a', 1], ['name' => 'b']], Annotation::forMethod(Annotated::class, 'rows')->fetchAll('examples'));
+        self::assertSame([['a'], ['b']], Annotation::forMethod(Annotated::class, 'list')->fetchAll('example'));
     }
 
     #[TestWith([\Countable::class])]
@@ -89,6 +112,38 @@ class Annotated
     }
 
     public function plain()
+    {
+    }
+
+    /**
+     * @authors ann, bob
+     * @tr-case 77
+     * @tl-case 5
+     * @tl-case 6
+     * @acme.id 1
+     */
+    public function reported()
+    {
+    }
+
+    #[Skip]
+    public function skipped()
+    {
+    }
+
+    #[Examples('a', 1)]
+    public function row()
+    {
+    }
+
+    #[Examples('a', 1)]
+    #[Examples(name: 'b')]
+    public function rows()
+    {
+    }
+
+    #[Examples(['a'], ['b'])]
+    public function list()
     {
     }
 }

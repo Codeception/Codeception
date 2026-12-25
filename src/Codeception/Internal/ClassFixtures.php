@@ -63,11 +63,18 @@ final class ClassFixtures
 
     private static function call(\ReflectionClass $class, string $method, string $attribute): ?\Throwable
     {
-        $marked = array_filter($class->getMethods(), static fn(\ReflectionMethod $reflection) => $reflection->name !== $method && !in_array($reflection->class, [Assert::class, TestCase::class], true) && (
-            $reflection->getAttributes("PHPUnit\\Framework\\Attributes\\$attribute")
-            || $reflection->getAttributes("Codeception\\Attribute\\$attribute")
-            || preg_match("~@$attribute\\b~i", (string) $reflection->getDocComment())
-        ));
+        $marked = [];
+        foreach ($class->getMethods() as $reflection) {
+            if ($reflection->class === Assert::class || $reflection->class === TestCase::class || $reflection->name === $method) {
+                continue;
+            }
+            $isMarked = $reflection->getAttributes("PHPUnit\\Framework\\Attributes\\$attribute")
+                || $reflection->getAttributes("Codeception\\Attribute\\$attribute")
+                || preg_match("~@$attribute\\b~i", (string) $reflection->getDocComment());
+            if ($isMarked) {
+                $marked[] = $reflection;
+            }
+        }
         // like PHPUnit: by priority, then parents are set up first and torn down last
         $isSetUp = $attribute === 'BeforeClass';
         $rank = static function (\ReflectionMethod $reflection) use ($class, $method, $attribute, $isSetUp): array {

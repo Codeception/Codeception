@@ -38,15 +38,26 @@ class Gherkin implements LoaderInterface
         $contexts = $settings['gherkin']['contexts'] ?? [];
         $contexts['default'] = (array) ($contexts['default'] ?? []) ?: array_filter([ActorGenerator::actorClass($settings)]);
         if (isset($contexts['path'])) {
-            $directory = rtrim(codecept_absolute_path($contexts['path']), '/\\') . '/';
-            foreach (Files::matching($directory, '*.php', '*/*.php', '*/*/*.php') as $file) {
-                $class = trim(($contexts['namespace_prefix'] ?? '') . '\\' . strtr(substr($file, strlen($directory), -4), '/', '\\'), '\\');
+            $directory = rtrim(codecept_absolute_path($contexts['path']), '/\\');
+            foreach (self::phpFilesIn($directory) as $file) {
+                $class = trim(($contexts['namespace_prefix'] ?? '') . '\\' . strtr(substr($file, strlen($directory) + 1, -4), '/', '\\'), '\\');
                 if (class_exists($class) && new \ReflectionClass($class)->isInstantiable()) {
                     $contexts['default'][] = $class;
                 }
             }
         }
         $this->contexts = $contexts;
+    }
+
+    /** Level by level, as the last context wins. */
+    private static function phpFilesIn(string $directory): array
+    {
+        $files = [];
+        for ($directories = [$directory]; $directories; $directories = array_filter($paths, static fn(string $path) => is_dir($path) && is_readable($path) && !Files::isLoop($path))) {
+            $paths = array_merge(...array_map(static fn(string $directory) => Files::matching("$directory/", '*'), $directories));
+            array_push($files, ...array_filter($paths, static fn(string $path) => str_ends_with($path, '.php')));
+        }
+        return $files;
     }
 
     public function getPattern(): string

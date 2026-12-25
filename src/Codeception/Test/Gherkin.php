@@ -17,9 +17,6 @@ use Codeception\Util\ReflectionHelper;
 
 class Gherkin extends ScenarioTest
 {
-    /** @var array<int, array<string, array{class-string, string, list<string|PyStringNode>}>> */
-    private array $matches = [];
-
     /** @param array<string, array{class-string, string}> $steps */
     public function __construct(
         private readonly FeatureNode $featureNode,
@@ -117,20 +114,29 @@ class Gherkin extends ScenarioTest
     /** @return array<string, array{class-string, string, list<string|PyStringNode>}> */
     private function match(StepNode $step): array
     {
-        if (isset($this->matches[$id = spl_object_id($step)])) {
-            return $this->matches[$id];
+        static $contexts = [], $known = [];
+        $context = array_search($this->steps, $contexts, true);
+        if ($context === false) {
+            $contexts[] = $this->steps;
+            $context = array_key_last($contexts);
         }
-        $matches = [];
+        $matches = $known[$context][$text = self::textOf($step)] ??= $this->definitionsOf($text);
         $strings = array_values(array_filter($step->getArguments(), static fn(ArgumentInterface $argument) => $argument instanceof PyStringNode));
-        $text = self::textOf($step);
+        foreach ($strings ? array_keys($matches) : [] as $regex) {
+            array_splice($matches[$regex][2], -count($strings), count($strings), $strings);
+        }
+        return $matches;
+    }
+
+    private function definitionsOf(string $text): array
+    {
+        $matches = [];
         foreach ($this->steps as $regex => [$class, $method]) {
             if (preg_match($regex, $text, $arguments)) {
-                $arguments = array_slice(array_filter($arguments, is_int(...), ARRAY_FILTER_USE_KEY), 1);
-                $strings && array_splice($arguments, -count($strings), count($strings), $strings);
-                $matches[$regex] = [$class, $method, $arguments];
+                $matches[$regex] = [$class, $method, array_slice(array_filter($arguments, is_int(...), ARRAY_FILTER_USE_KEY), 1)];
             }
         }
-        return $this->matches[$id] = $matches;
+        return $matches;
     }
 
     public function getFeature(): string

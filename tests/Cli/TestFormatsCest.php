@@ -380,16 +380,38 @@ final class TestFormatsCest
     public function namesTheFileThatCannotBeLoaded(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {}}');
-        foreach (['class ACest extends Missing {}' => 'Class "Missing" not found', 'throw new Exception("no database");' => 'no database'] as $code => $message) {
+        $I->writeProjectFile('tests/Unit/broken.php', '<?php nonsense(');
+        $I->writeProjectFile('tests/Unit/database.php', "<?php\nthrow new PDOException('no database');");
+        $messages = [
+            'class ACest extends Missing {}' => ' on line 1' . "\n" . '[Error] Class "Missing" not found',
+            'throw new LogicException("no database", 7);' => " on line 1\n[LogicException] no database",
+            'class ACest {' => " on line 1\nUnclosed '{'",
+            'class ACest { function __construct() { throw new LogicException("no database", 7); } function a() {} }' => "\n[LogicException] no database",
+            'class ACest { #[PHPUnit\Framework\Attributes\TestWithJson("[1, 2")] function a() {} }' => "\n[JsonException] Syntax error",
+        ];
+        foreach ($messages as $code => $message) {
             $I->writeProjectFile('tests/Unit/ACest.php', "<?php $code");
             $I->runCodecept('run');
             $I->seeFailure();
-            $I->seeInOutput("tests/Unit/ACest.php' on line 1\n$message");
+            $I->seeInOutput("tests/Unit/ACest.php'$message");
         }
-        $I->writeProjectFile('tests/Unit/broken.php', '<?php nonsense(');
-        $I->writeProjectFile('tests/Unit/ACest.php', '<?php require "broken.php";');
+        foreach (['broken' => ["Unclosed '('", 1], 'database' => ['[PDOException] no database', 2]] as $file => [$message, $line]) {
+            $I->writeProjectFile('tests/Unit/ACest.php', "<?php require '$file.php';");
+            $I->runCodecept('run');
+            $I->seeFailure();
+            $I->seeInOutput("tests/Unit/ACest.php'\n$message");
+            $I->seeInOutput("tests/Unit/$file.php:$line\n");
+        }
+    }
+
+    public function tellsWhichMethodAroundATestIsMissing(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { #[Codeception\Attribute\Before("logn")] function a() {} #[Codeception\Attribute\After("clean")] function b() {} }');
         $I->runCodecept('run');
-        $I->seeInOutput("tests/Unit/broken.php' on line 1");
+        $I->seeFailure();
+        $I->seeInOutput('Method logn() of #[Before] or #[After] does not exist in ACest');
+        $I->seeInOutput('Method clean() of #[Before] or #[After] does not exist in ACest');
     }
 
     public function skipsTestsWithoutData(CliTester $I): void

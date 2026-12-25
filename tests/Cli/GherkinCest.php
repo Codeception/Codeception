@@ -42,6 +42,25 @@ final class GherkinCest
         $I->assertSame(['Cart: Books', 'Cart'], [(string) $case['name'], (string) $case['feature']]);
     }
 
+    public function findsContextsAtAnyDepth(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Features: {gherkin: {contexts: {path: tests/Steps, namespace_prefix: Steps}}}}');
+        $I->willPrepend('<?php spl_autoload_register(static fn(string $class) => is_file($file = getcwd() . "/tests/" . strtr($class, "\\\\", "/") . ".php") && require $file);');
+        $feature = '';
+        foreach (['', 'A', 'A/B', 'A/B/C', 'A/B/C/D'] as $depth => $directory) {
+            $namespace = rtrim('Steps\\' . strtr($directory, '/', '\\'), '\\');
+            $I->writeProjectFile("tests/Steps/$directory/Context.php", "<?php namespace $namespace; class Context { /** @Given depth $depth */ function own() {} /** @Given I am here */ function here() { echo '[$depth]'; } }");
+            $feature .= "\n  Given depth $depth";
+        }
+        $I->linkProjectFile('tests/Steps/A', 'tests/Steps/A/B/Again');
+        $I->writeProjectFile('tests/Features/a.feature', "Feature: A\n Scenario: B$feature\n  And I am here");
+        $I->runCodecept('run');
+        $I->seeInOutput('[4]');
+        $I->seeInOutput('OK (1 test');
+        $I->runCodecept('run', '-v', '-o', 'suites: {Features: {gherkin: {contexts: {path: missing}}}}');
+        $I->seeInOutput('Step definition for `depth 0` not found in contexts');
+    }
+
     public function selectsContextsByTagsOfTables(CliTester $I): void
     {
         $I->amInAProject('suites: {Features: {actor: null, gherkin: {contexts: {default: [Usual], role: {buyer: [Usual]}, tag: {special: [Special]}}}, bootstrap: ../contexts.php}}');
@@ -73,6 +92,18 @@ final class GherkinCest
         $I->runCodecept('run');
         $I->seeInOutput('[one line]');
         $I->seeInOutput("[First line\nSecond line]");
+    }
+
+    public function keepsEqualStepsOfSuitesApart(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../classes.php\nsuites: {A: {gherkin: {contexts: {default: [Prints]}}}, B: {gherkin: {contexts: {default: [Shouts]}}}, C: {gherkin: {contexts: {default: [Prints]}}}}");
+        $I->writeProjectFile('classes.php', '<?php class Prints { /** @Given I print :text */ function prints($text) { echo "[$text]"; } } class Shouts { /** @Given I print :text */ function shouts($text) { echo "[$text!]"; } }');
+        foreach (['A', 'B', 'C'] as $suite) {
+            $text = static fn(string $text) => " Given I print\n   \"\"\"\n   $text\n   \"\"\"\n";
+            $I->writeProjectFile("tests/$suite/a.feature", "Feature: A\n Scenario: B\n {$text('one')} {$text('two')}  Given I print \"\"\n Scenario: C\n {$text('three')}");
+        }
+        $I->runCodecept('run');
+        $I->assertSame(['[one][two][][three]', '[one!][two!][!][three!]', '[one][two][][three]'], array_map(static fn(string $suite) => implode('', preg_match_all('~\[\w*!?\]~', $suite, $match) ? $match[0] : []), array_slice(explode(' Tests (', $I->grabOutput()), 1)));
     }
 
     public function showsStepsThatNeedText(CliTester $I): void

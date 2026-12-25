@@ -6,7 +6,10 @@ namespace Codeception\Test;
 
 use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
+use Codeception\Exception\InvalidTestException;
+use Codeception\Exception\TestParseException;
 use Codeception\Internal\Files;
+use Codeception\Internal\Terminated;
 use Codeception\Test\Loader\LoaderInterface;
 
 class Loader
@@ -52,7 +55,13 @@ class Loader
     {
         $format = array_find($this->formats, static fn(LoaderInterface $format) => preg_match($format->getPattern(), $file) === 1)
             ?? throw new ConfigurationException("Test format of `$file` is not supported, its name must end with Cest.php, Test.php, Cept.php or .feature");
-        $format->loadTests($file);
+        try {
+            $format->loadTests($file);
+        } catch (Terminated | ConfigurationException | InvalidTestException | TestParseException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            throw new TestParseException($file, '[' . $e::class . "] {$e->getMessage()}", previous: $e);
+        }
     }
 
     private function locate(string $path): string
@@ -77,15 +86,10 @@ class Loader
         $foreign = [Configuration::projectDir() . 'vendor', Configuration::projectDir() . 'node_modules'];
         $iterator = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
             new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::FOLLOW_SYMLINKS | \FilesystemIterator::CURRENT_AS_PATHNAME),
-            static fn(string $path, string $key, \RecursiveDirectoryIterator $it) => basename($path)[0] !== '.' && ($it->hasChildren() ? !in_array($path, $foreign, true) && !self::isLoop($path) : is_file($path) && $isTest($path)),
+            static fn(string $path, string $key, \RecursiveDirectoryIterator $it) => basename($path)[0] !== '.' && ($it->hasChildren() ? !in_array($path, $foreign, true) && !Files::isLoop($path) : is_file($path) && $isTest($path)),
         ));
         $files = iterator_to_array($iterator, false);
         sort($files);
         array_map($this->loadFile(...), $files);
-    }
-
-    private static function isLoop(string $directory): bool
-    {
-        return is_link($directory) && ($target = realpath($directory)) && ($parent = realpath(dirname($directory))) && str_starts_with(Files::unify($parent), Files::unify($target));
     }
 }

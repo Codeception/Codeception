@@ -6,6 +6,7 @@ namespace Codeception\Test;
 
 use Codeception\Example;
 use Codeception\Exception\ConfigurationException;
+use Codeception\Exception\InvalidTestException;
 use Codeception\Internal\Attributes;
 use Codeception\Lib\Parser;
 use Codeception\Util\ReflectionHelper;
@@ -73,6 +74,7 @@ class Cest extends ScenarioTest
 
     private function callWithHooks(string $method, ?object $I): void
     {
+        method_exists($this->testInstance, $method) || throw new InvalidTestException("Method $method() of #[Before] or #[After] does not exist in " . $this->testInstance::class);
         $hooks = $method === $this->testMethod ? $this->getMetadata()->getParam() : Attributes::ofMethod(new \ReflectionClass($this->testInstance), $method);
         foreach ($hooks['before'] ?? [] as $hook) {
             $this->callWithHooks($hook, $I);

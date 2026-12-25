@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Codeception\Util;
 
+use Codeception\Attribute\Examples;
 use Codeception\Exception\InvalidTestException;
 
 class Annotation
@@ -34,17 +35,28 @@ class Annotation
 
     public function fetch(string $annotation): ?string
     {
-        $value = $this->fetchAll($annotation)[0] ?? null;
+        $values = $this->fetchAll($annotation);
+        $value = $values[0] ?? ($this->attributesNamed($annotation) ? '' : null);
+        $value = is_array($value) ? reset($value) : $value;
         return $value === null ? null : (string) $value;
     }
 
     public function fetchAll(string $annotation): array
     {
+        $attributes = $this->attributesNamed($annotation);
+        if (!$attributes) {
+            return self::fetchAnnotationsFromDocblock($annotation, (string) $this->item->getDocComment());
+        }
+        $arguments = array_map(static fn(\ReflectionAttribute $attribute) => $attribute->getArguments(), $attributes);
+        // a single attribute that only contains arrays is a list of rows
+        $areRows = $attributes[0]->getName() === Examples::class && !(count($arguments) === 1 && array_is_list($arguments[0]) && array_all($arguments[0], static fn(mixed $argument) => is_array($argument)));
+        return $areRows ? $arguments : array_merge(...$arguments);
+    }
+
+    private function attributesNamed(string $annotation): array
+    {
         $name = 'Codeception\Attribute\\' . ($annotation === 'example' ? 'Examples' : ucfirst($annotation));
-        $attributes = array_filter($this->attributes(), static fn(\ReflectionAttribute $attribute) => strcasecmp($attribute->getName(), $name) === 0);
-        return $attributes
-            ? array_merge(...array_map(static fn(\ReflectionAttribute $attribute) => $attribute->getArguments(), array_values($attributes)))
-            : self::fetchAnnotationsFromDocblock($annotation, (string) $this->item->getDocComment());
+        return array_values(array_filter($this->attributes(), static fn(\ReflectionAttribute $attribute) => strcasecmp($attribute->getName(), $name) === 0));
     }
 
     /** @return \ReflectionAttribute[] */
@@ -56,18 +68,23 @@ class Annotation
     /** @return string[] */
     public static function fetchAnnotationsFromDocblock(string $annotation, string $docblock): array
     {
-        return self::fetchAllAnnotationsFromDocblock($docblock)[$annotation] ?? [];
+        return array_column(self::matches(preg_quote($annotation, '~') . '(?!\w)', $docblock), 2);
     }
 
     /** @return array<string, string[]> */
     public static function fetchAllAnnotationsFromDocblock(string $docblock): array
     {
-        preg_match_all('~(?:^|\*|//|\#|\h)\h*@(\w+)\b\h*(.*?)\h*(?:\*/)?\h*\r?$~m', $docblock, $matches, PREG_SET_ORDER);
         $annotations = [];
-        foreach ($matches as [, $name, $value]) {
+        foreach (self::matches('\w+\b', $docblock) as [, $name, $value]) {
             $annotations[$name][] = $value;
         }
         return $annotations;
+    }
+
+    private static function matches(string $name, string $docblock): array
+    {
+        preg_match_all("~(?:^|\*|//|\#|\h)\h*@($name)\h*(.*?)\h*(?:\*/)?\h*\r?$~m", $docblock, $matches, PREG_SET_ORDER);
+        return $matches;
     }
 
     public static function arrayValue(string $annotation): array
