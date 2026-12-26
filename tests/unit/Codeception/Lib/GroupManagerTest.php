@@ -158,6 +158,99 @@ class GroupManagerTest extends \Codeception\Test\Unit
         new GroupManager(['important' => 'tests/data/group_manager_test/missing_directory']);
     }
 
+    public function testDirectoryDoesNotMatchSiblingWithSamePrefix()
+    {
+        $root = sys_get_temp_dir() . '/' . uniqid('groups', true);
+        $files = [$root . '/api/UserTest.php', $root . '/api_old/UserTest.php'];
+        foreach ($files as $file) {
+            mkdir(dirname($file), 0777, true);
+            touch($file);
+        }
+
+        try {
+            $this->manager = new GroupManager(['important' => [$root . '/api']]);
+            [$test1, $test2] = array_map(function (string $file): TestCaseWrapper {
+                $test = $this->makeTestCase('');
+                $test->getMetadata()->setFilename($file);
+                return $test;
+            }, $files);
+
+            $this->assertContains('important', $this->manager->groupsForTest($test1));
+            $this->assertNotContains('important', $this->manager->groupsForTest($test2));
+        } finally {
+            foreach ($files as $file) {
+                unlink($file);
+                rmdir(dirname($file));
+            }
+            rmdir($root);
+        }
+    }
+
+    public function testTestNameDoesNotMatchLongerTestName()
+    {
+        $this->manager = new GroupManager(['important' => ['tests/data/group_manager_test/UserTest.php:testName']]);
+        $test1 = $this->makeTestCase('tests/data/group_manager_test/UserTest.php', 'testName');
+        $test2 = $this->makeTestCase('tests/data/group_manager_test/UserTest.php', 'testNameIsTaken');
+        $this->assertContains('important', $this->manager->groupsForTest($test1));
+        $this->assertNotContains('important', $this->manager->groupsForTest($test2));
+    }
+
+    public function testScenarioOutlineTitleMatchesEveryExample()
+    {
+        $feature = tempnam(sys_get_temp_dir(), 'outline');
+        file_put_contents($feature, <<<FEATURE
+Feature: Refunds
+  Scenario Outline: Refund item
+    Given I have <item>
+
+    Examples:
+      | item   |
+      | kettle |
+      | oven   |
+
+  Scenario: Refund item twice
+    Given I have a kettle
+FEATURE);
+
+        try {
+            $this->manager = new GroupManager(['important' => [$feature . ':Refund item']]);
+            $loader = new GherkinLoader();
+            $loader->loadTests($feature);
+            [$kettle, $oven, $twice] = $loader->getTests();
+
+            $this->assertContains('important', $this->manager->groupsForTest($kettle));
+            $this->assertContains('important', $this->manager->groupsForTest($oven));
+            $this->assertNotContains('important', $this->manager->groupsForTest($twice));
+        } finally {
+            unlink($feature);
+        }
+    }
+
+    public function testScenarioTitleWithColonMatches()
+    {
+        $feature = tempnam(sys_get_temp_dir(), 'colon');
+        file_put_contents($feature, <<<FEATURE
+Feature: Login
+  Scenario: Login: valid: user
+    Given I have a kettle
+
+  Scenario: Login: wrong password
+    Given I have a kettle
+FEATURE);
+
+        try {
+            $this->manager = new GroupManager(['important' => [$feature . ':Login: valid: user']]);
+            $loader = new GherkinLoader();
+            $loader->loadTests($feature);
+            [$valid, $wrong] = $loader->getTests();
+
+            $this->assertContains('important', $this->manager->groupsForTest($valid));
+            $this->assertNotContains('important', $this->manager->groupsForTest($wrong));
+        } finally {
+            unlink($feature);
+        }
+    }
+
     protected function makeTestCase(string $file, string $name = ''): TestCaseWrapper
     {
         $testcase = new TestCaseWrapper(clone $this);

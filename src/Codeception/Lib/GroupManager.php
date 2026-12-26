@@ -111,12 +111,12 @@ class GroupManager
             if ($file[0] === '/' && count($pathParts) > 1) {
                 // Take segment before first :
                 $this->checkIfFileExists($pathParts[0], $group);
-                return sprintf('%s:%s', realpath($pathParts[0]), $pathParts[1]);
+                return sprintf('%s:%s', realpath($pathParts[0]), implode(':', array_slice($pathParts, 1)));
             } elseif (count($pathParts) > 2) {
                 // On Windows take segment before second :
                 $fullPath = $pathParts[0] . ':' . $pathParts[1];
                 $this->checkIfFileExists($fullPath, $group);
-                return sprintf('%s:%s', realpath($fullPath), $pathParts[2]);
+                return sprintf('%s:%s', realpath($fullPath), implode(':', array_slice($pathParts, 2)));
             }
 
             $this->checkIfFileExists($file, $group);
@@ -129,7 +129,7 @@ class GroupManager
 
         $dirtyPath = $this->rootDir . $pathParts[0];
         $this->checkIfFileExists($dirtyPath, $group);
-        return sprintf('%s:%s', realpath($dirtyPath), $pathParts[1]);
+        return sprintf('%s:%s', realpath($dirtyPath), implode(':', array_slice($pathParts, 1)));
     }
 
     private function checkIfFileExists(string $path, string $group): void
@@ -141,14 +141,14 @@ class GroupManager
 
     public function groupsForTest(Test $test): array
     {
-        $filename = realpath($test->getFileName());
+        $filename = (string)realpath($test->getFileName());
         $testName = $test->getName();
         $groups = $test->getMetadata()->getGroups();
 
         foreach ($this->testsInGroups as $group => $tests) {
             /** @var string[] $tests */
             foreach ($tests as $testPattern) {
-                if ($filename == $testPattern || str_starts_with($filename . ':' . $testName, $testPattern)) {
+                if ($this->matchesPattern($test, $filename, $testName, $testPattern)) {
                     $groups[] = $group;
                 }
                 if (
@@ -161,5 +161,19 @@ class GroupManager
         }
 
         return array_unique($groups);
+    }
+
+    /**
+     * A pattern is a directory, a file or a `file:testName` pair, and has to match it as a whole.
+     */
+    private function matchesPattern(Test $test, string $filename, string $testName, string $pattern): bool
+    {
+        $fullName = $filename . ':' . $testName;
+
+        return $filename === $pattern
+            || str_starts_with($filename, $pattern . DIRECTORY_SEPARATOR)
+            || $fullName === $pattern
+            // examples of a scenario outline are named `title | values`
+            || ($test instanceof Gherkin && str_starts_with($fullName, $pattern . ' | '));
     }
 }
