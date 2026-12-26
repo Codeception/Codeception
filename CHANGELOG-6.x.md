@@ -18,6 +18,8 @@
 **Fixed:**
 
 * Modules that set `$requiredFields` after the constructor of `Module` has run can be enabled without settings, as in Codeception 5
+* `getPhpCode()` of steps respects the given length for the whole code instead of only for the arguments, as in Codeception 5
+* `getLength()` and `width()` of a console message without an output don't count the tags of styles, as in Codeception 5
 
 #### 6.0.0-RC1
 

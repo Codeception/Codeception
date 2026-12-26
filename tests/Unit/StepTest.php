@@ -120,6 +120,15 @@ final class StepTest extends UnitTestCase
         self::assertSame($expected, $step->getPhpCode(Step::DEFAULT_MAX_LENGTH));
     }
 
+    #[TestWith([['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'], 30, '$I->fillField("aaaaaaaaaa...")'])]
+    #[TestWith([['a', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'c'], 40, '$I->fillField("a","bbbbbbbbbbbb...","c")'])]
+    public function testLimitsTheWholeCode(array $arguments, int $length, string $expected): void
+    {
+        $code = new Action('fillField', $arguments)->getPhpCode($length);
+        self::assertSame($expected, $code);
+        self::assertSame($length, mb_strlen($code));
+    }
+
     public static function html(): iterable
     {
         yield 'action' => [new Action('see', ['<b>']), 'I see <span style="color: #732E81">&quot;&lt;b&gt;&quot;</span>'];

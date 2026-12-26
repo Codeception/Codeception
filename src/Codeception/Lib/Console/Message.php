@@ -56,7 +56,7 @@ class Message implements \Stringable
 
     public function getLength(bool $includeTags = false): int
     {
-        return Helper::width($includeTags ? $this->message : Helper::removeDecoration($this->output?->getFormatter() ?? new OutputFormatter(), $this->message));
+        return Helper::width($includeTags ? $this->message : Helper::removeDecoration($this->output?->getFormatter() ?? new OutputFormatter(false, Output::styles()), $this->message));
     }
 
     public function write(int $verbosity = Output::VERBOSITY_NORMAL): void

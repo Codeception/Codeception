@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Lib;
 
+use Codeception\Lib\Console\Message;
 use Codeception\Lib\Console\Output;
 use Codeception\Step\Action;
 use Codeception\Step\Argument\PasswordArgument;
@@ -48,6 +49,13 @@ final class OutputTest extends UnitTestCase
         $output->message('%s of %d', 'one', 2)->writeln();
         $output->message('100%')->writeln();
         self::assertSame("  two\n  lines\n  array:1 [\n    \"a\" => null\n  ]\ncareful\none of 2\n100%\n", $this->written());
+    }
+
+    public function testStylesOfAMessageHaveNoWidth(): void
+    {
+        $message = new Message('abc')->style('ok');
+        self::assertSame([3, 12], [$message->getLength(), $message->getLength(true)]);
+        self::assertSame('<ok>abc</ok>..', (string) $message->width(5, '.'));
     }
 
     #[TestWith([Output::VERBOSITY_VERBOSE, false])]

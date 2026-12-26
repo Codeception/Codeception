@@ -168,7 +168,8 @@ abstract class Step implements \Stringable
 
     public function getPhpCode(int $maxLength): string
     {
-        return "\$I->{$this->getAction()}({$this->getArgumentsAsString($maxLength)})";
+        $call = "\$I->{$this->getAction()}(";
+        return $call . $this->getArgumentsAsString(max(1, $maxLength - mb_strlen($call) - 1)) . ')';
     }
 
     public function __toString(): string
