@@ -18,6 +18,8 @@ class Scenario
 
     private array $metaCall = [];
 
+    private string|false|null $fileOfMethod = null;
+
     public function __construct(private TestInterface $test)
     {
     }
@@ -63,16 +65,17 @@ class Scenario
             $step->setMetaStep($previous instanceof Meta ? $previous : $previous?->getMetaStep());
             return;
         }
-        $files = [$test];
-        if ($this->test instanceof Test\Cest) {
-            $files[] = new \ReflectionMethod($this->test->getTestInstance(), $this->test->getTestMethod())->getFileName();
-        }
+        $files = [$test, $this->fileOfMethod ??= $this->test instanceof Test\Cest ? new \ReflectionMethod($this->test->getTestInstance(), $this->test->getTestMethod())->getFileName() : $test];
         if (in_array($caller['file'] ?? null, $files, true)) {
             return;
         }
-        $depth = array_find_key(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS), static fn(array $frame) => in_array($frame['file'] ?? null, $files, true));
-        if ($depth !== null) {
-            $this->setMetaStep($step, debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT, $depth + 1)[$depth], $previous);
+        foreach ([8, 0] as $limit) {
+            foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, $limit) as $depth => $frame) {
+                if (in_array($frame['file'] ?? null, $files, true)) {
+                    $this->setMetaStep($step, debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT, $depth + 1)[$depth], $previous);
+                    return;
+                }
+            }
         }
     }
 
