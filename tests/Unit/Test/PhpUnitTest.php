@@ -11,12 +11,16 @@ use Codeception\Test\TestCaseWrapper;
 use Codeception\Test\Unit;
 use PHPUnit\Event\Code\TestMethod;
 use PHPUnit\Event\Code\TestMethodBuilder;
+use PHPUnit\Event\Facade;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\PostCondition;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
+use PHPUnit\TextUI\Configuration\Configuration;
+use PHPUnit\TextUI\Configuration\Registry;
 use Tests\Support\UnitTestCase;
 
 final class PhpUnitTest extends UnitTestCase
@@ -36,6 +40,32 @@ final class PhpUnitTest extends UnitTestCase
     public function testKnowsWherePhpunitKeepsTheDescription(): void
     {
         self::assertSame(TestMethod::class, new \ReflectionProperty(TestCase::class, 'testValueObjectForEvents')->getType()?->getName());
+    }
+
+    public function testBuildsTheConfigurationWhenItIsNeeded(): void
+    {
+        $registry = new \ReflectionClass(Registry::class);
+        $original = Registry::get();
+        $class = new \ReflectionClass(Configuration::class);
+        $facades = array_map(static fn(string $name) => new \ReflectionClass($name), [Facade::class, DeprecationCollector::class]);
+        $states = array_map(static fn(\ReflectionClass $facade) => $facade->getStaticProperties(), $facades);
+        $emitter = $facades[0]->hasProperty('emitter') ? new \ReflectionProperty(Facade::class, 'emitter') : null;
+        $events = Facade::emitter();
+        try {
+            PhpUnit::prepare();
+            $configuration = Registry::get();
+            self::assertTrue($class->isUninitializedLazyObject($configuration));
+            $registry->setStaticPropertyValue('instance', $original);
+            self::assertFalse($configuration->backupGlobals());
+            self::assertFalse($class->isUninitializedLazyObject($configuration));
+            self::assertSame($original, Registry::get());
+        } finally {
+            $registry->setStaticPropertyValue('instance', $original);
+            foreach ($facades as $i => $facade) {
+                array_map($facade->setStaticPropertyValue(...), array_keys($states[$i]), $states[$i]);
+            }
+            $emitter?->setValue($states[0]['instance'], $events);
+        }
     }
 
     public function testCreatesHelpersOfTheConsoleWhenTheyAreNeeded(): void

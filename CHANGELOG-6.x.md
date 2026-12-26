@@ -6,6 +6,7 @@
 * Test cases of PHPUnit are created when they are run instead of when they are loaded, so they hold less memory, data sets less than half
 * PHPUnit doesn't write out the title and data of each test for events that nothing receives
 * Classes that a run doesn't need are not loaded, and events are only created if there are listeners
+* The configuration of PHPUnit is built when something reads it, so runs without test cases of PHPUnit start faster
 
 **Behaviour changes:**
 
