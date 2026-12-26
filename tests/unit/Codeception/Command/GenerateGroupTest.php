@@ -24,7 +24,7 @@ class GenerateGroupTest extends BaseCommandRunner
         $generated = $this->log[0];
         $this->assertSame(\Codeception\Configuration::supportDir() . 'Group/Core.php', $generated['filename']);
         $this->assertStringContainsString('namespace Group;', $generated['content']);
-        $this->assertStringContainsString('class Core', $generated['content']);
+        $this->assertStringContainsString('class Core extends \Codeception\GroupObject', $generated['content']);
         $this->assertStringContainsString('public function _before', $generated['content']);
         $this->assertStringContainsString('public function _after', $generated['content']);
         $this->assertStringContainsString('static $group = \'core\'', $generated['content']);
