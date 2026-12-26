@@ -30,6 +30,8 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 1. Stay on Codeception 5.4 and update everything else first: PHP 8.4, PHPUnit 12.5 and Symfony 7.4. Version 5.4 supports all of them, so what fails now has nothing to do with version 6. Most changes in tests come from PHPUnit: version 12 has no `withConsecutive()`, `getMockForAbstractClass()` and `setMethods()` any more, and ignores annotations such as `@before`, `@after` and `@requires` without a word. Use the attributes instead
 2. Then require Codeception 6. The first run builds the classes of the actors again
 3. Look through this list if you have extensions or reporters of your own, code coverage, shards, test cases that extend `PHPUnit\Framework\TestCase` with `#[BeforeClass]`, or scripts that read `_output/failed` or names of tests
+4. If a base class prepares something in `setUp()` that `_before()` of its subclasses needs, rename this method to `_setUp()` and call `parent::_setUp()` in it. `_before()` runs before `setUp()` now, and nothing tells that the order has changed. `_setUp()` keeps the order of version 5, and works with both versions
+5. If a helper, an extension or a base class of tests could not be found, its namespace doesn't match its directory. Add the namespace to `autoload-dev` in `composer.json`, such as `"psr-4": {"tests\\codeception\\": "tests/codeception/"}`, and run `composer dump-autoload`
 
 **Requirements:**
 
