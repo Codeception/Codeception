@@ -109,7 +109,6 @@ class HooksTest extends TestCase
     {
     }
 
-    #[Before]
     private function hidden(): void
     {
     }
