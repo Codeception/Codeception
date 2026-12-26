@@ -266,6 +266,24 @@ class DataProviderTest extends Unit
         $this->assertSame($expectedResult, $result);
     }
 
+    public function testExecutesDataProviderOverriddenInChildClass()
+    {
+        require_once codecept_data_dir('data_provider/OverriddenDataProviderTest.php');
+        $method = new ReflectionMethod(OverriddenDataProviderTest::class, 'testOverriddenDataProvider');
+        $result = DataProvider::getDataForMethod($method, new ReflectionClass(OverriddenDataProviderTest::class));
+
+        $this->assertSame(['child' => ['child']], $result);
+    }
+
+    public function testExecutesPrivateDataProviderInheritedFromParentClass()
+    {
+        require_once codecept_data_dir('data_provider/OverriddenDataProviderTest.php');
+        $method = new ReflectionMethod(OverriddenDataProviderTest::class, 'testInheritedDataProvider');
+        $result = DataProvider::getDataForMethod($method, new ReflectionClass(OverriddenDataProviderTest::class));
+
+        $this->assertSame(['parent' => ['parent']], $result);
+    }
+
     public function testDataProviderReceivesActor()
     {
         require_once codecept_data_dir('data_provider/DataProviderReceivesActorTest.php');
