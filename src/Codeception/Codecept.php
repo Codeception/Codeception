@@ -6,5 +6,5 @@ namespace Codeception;
 
 final class Codecept
 {
-    public const string VERSION = '6.0.0-RC1';
+    public const string VERSION = '6.0.0-RC2';
 }

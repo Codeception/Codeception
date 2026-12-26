@@ -1,4 +1,4 @@
-#### Unreleased
+#### 6.0.0-RC2
 
 **Faster and with less memory**, without a setting for it:
 
