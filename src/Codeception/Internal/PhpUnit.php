@@ -7,6 +7,7 @@ namespace Codeception\Internal;
 use PHPUnit\Event\Code\TestDox;
 use PHPUnit\Event\Code\TestDoxBuilder;
 use PHPUnit\Event\Code\TestMethod;
+use PHPUnit\Event\Facade;
 use PHPUnit\Event\TestData\DataFromDataProvider;
 use PHPUnit\Event\TestData\DataFromTestDependency;
 use PHPUnit\Event\TestData\TestDataCollection;
@@ -16,6 +17,11 @@ use PHPUnit\Metadata\Api\Requirements;
 use PHPUnit\Metadata\Parser\Registry as MetadataRegistry;
 use PHPUnit\Runner\DeprecationCollector\Collector;
 use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
+use PHPUnit\TextUI\CliArguments\Builder;
+use PHPUnit\TextUI\Configuration\Configuration;
+use PHPUnit\TextUI\Configuration\Merger;
+use PHPUnit\TextUI\Configuration\Registry;
+use PHPUnit\TextUI\XmlConfiguration\DefaultConfiguration;
 
 final class PhpUnit
 {
@@ -23,17 +29,21 @@ final class PhpUnit
     public static function prepare(): void
     {
         self::silence();
-        // versions before 13.4 don't take the emitter, and PHP ignores surplus arguments
-        \PHPUnit\TextUI\Configuration\Registry::init(
-            new \PHPUnit\TextUI\CliArguments\Builder(\PHPUnit\Event\Facade::emitter())->fromParameters([]),
-            \PHPUnit\TextUI\XmlConfiguration\DefaultConfiguration::create(),
-            \PHPUnit\Event\Facade::emitter(),
-        );
+        $registry = new \ReflectionClass(Registry::class);
+        $emitter = Facade::emitter();
+        $sources = static fn() => [new Builder($emitter)->fromParameters([]), DefaultConfiguration::create()];
+        if (!$registry->hasProperty('instance')) {
+            // versions before 13.4 don't take the emitter, and PHP ignores surplus arguments
+            Registry::init(...[...$sources(), $emitter]);
+            return;
+        }
+        $configuration = new \ReflectionClass(Configuration::class)->newLazyProxy(static fn() => new Merger($emitter)->merge(...$sources()));
+        $registry->setStaticPropertyValue('instance', $configuration);
     }
 
     private static function silence(): void
     {
-        $facade = new \ReflectionClass(\PHPUnit\Event\Facade::class);
+        $facade = new \ReflectionClass(Facade::class);
         if ($facade->hasProperty('emitter')) {
             $methods = array_map(
                 static fn(\ReflectionMethod $method) => "public function $method->name(...\$_): {$method->getReturnType()} {}",
@@ -84,7 +94,7 @@ final class PhpUnit
 
     public static function skipUnlessRequirementsAreMet(\ReflectionClass $class, \ReflectionMethod $method): void
     {
-        $missing = new Requirements(\PHPUnit\Event\Facade::emitter())->requirementsNotSatisfiedFor($class->name, $method->name);
+        $missing = new Requirements(Facade::emitter())->requirementsNotSatisfiedFor($class->name, $method->name);
         $missing && throw new SkippedWithMessageException(implode("\n", $missing));
     }
 
