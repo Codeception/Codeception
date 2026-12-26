@@ -87,7 +87,8 @@ class ModuleContainer
         $class = self::resolveClass($name);
         $short = self::shortName($class);
         $settings = $this->settings($name);
-        if (!isset($this->modules[$short])) {
+        $isNew = !isset($this->modules[$short]);
+        if ($isNew) {
             /** @var Module $module */
             $module = new $class($this, $settings || $active ? $settings : null);
             $this->modules[$short] = $module;
@@ -105,7 +106,7 @@ class ModuleContainer
         }
         if ($active && !isset($this->active[$short])) {
             $this->active[$short] = $module;
-            $settings || $module->_setConfig([]); // it may have been created without, as a dependency
+            $isNew || $settings || $module->_setConfig([]); // it was created without, as a dependency
             foreach (self::actionsOf($module) as $action => $method) {
                 $this->actions[$action] = $short;
             }

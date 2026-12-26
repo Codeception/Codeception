@@ -15,6 +15,10 @@
 * A listener that adds a copy of a test case to a suite gets a test with a state of its own, instead of one that shares the test case and the injector
 * Test cases that aren't run, such as those of other groups, are never created, so their destructors don't run either
 
+**Fixed:**
+
+* Modules that set `$requiredFields` after the constructor of `Module` has run can be enabled without settings, as in Codeception 5
+
 #### 6.0.0-RC1
 
 The core has been rewritten from scratch. Projects, modules and extensions of Codeception 5 work as they are, except for:

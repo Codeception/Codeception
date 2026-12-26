@@ -159,6 +159,11 @@ final class ModuleContainerTest extends UnitTestCase
         self::container()->create(NeedsOneHelper::class);
     }
 
+    public function testDoesntValidateSettingsAgainAfterTheConstructor(): void
+    {
+        self::assertInstanceOf(LateRequirementsHelper::class, self::container()->create(LateRequirementsHelper::class));
+    }
+
     public function testNeedsFieldsOfModulesThatWereDependenciesBefore(): void
     {
         $container = self::container();
@@ -270,6 +275,15 @@ class ConfiguredHelper extends Module
     protected function onReconfigure()
     {
         $this->reconfigured++;
+    }
+}
+
+class LateRequirementsHelper extends Module
+{
+    public function __construct(ModuleContainer $moduleContainer, ?array $config = null)
+    {
+        parent::__construct($moduleContainer, $config);
+        $this->requiredFields = ['url'];
     }
 }
 
