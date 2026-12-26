@@ -7,6 +7,8 @@
 * PHPUnit doesn't write out the title and data of each test for events that nothing receives
 * Classes that a run doesn't need are not loaded, and events are only created if there are listeners
 * The configuration of PHPUnit is built when something reads it, so runs without test cases of PHPUnit start faster
+* Steps in page objects and step objects need about a fifth less time, as their calls are found without the whole backtrace
+* Steps of Gherkin are only compared with definitions that start with the same words
 
 **Behaviour changes:**
 

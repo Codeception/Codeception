@@ -17,7 +17,7 @@ use Codeception\Util\ReflectionHelper;
 
 class Gherkin extends ScenarioTest
 {
-    /** @param array<string, array{class-string, string}> $steps */
+    /** @param array<string, array{0: class-string, 1: string, 2?: string}> $steps */
     public function __construct(
         private readonly FeatureNode $featureNode,
         private readonly ScenarioNode $scenarioNode,
@@ -114,13 +114,13 @@ class Gherkin extends ScenarioTest
     /** @return array<string, array{class-string, string, list<string|PyStringNode>}> */
     private function match(StepNode $step): array
     {
-        static $contexts = [], $known = [];
+        static $contexts = [], $known = [], $leadingWords = [];
         $context = array_search($this->steps, $contexts, true);
         if ($context === false) {
             $contexts[] = $this->steps;
             $context = array_key_last($contexts);
         }
-        $matches = $known[$context][$text = self::textOf($step)] ??= $this->definitionsOf($text);
+        $matches = $known[$context][$text = self::textOf($step)] ??= $this->definitionsOf($text, $leadingWords[$context] ??= array_map(static fn(array $definition) => self::leadingWordsOf($definition[2] ?? ''), $this->steps));
         $strings = array_values(array_filter($step->getArguments(), static fn(ArgumentInterface $argument) => $argument instanceof PyStringNode));
         foreach ($strings ? array_keys($matches) : [] as $regex) {
             array_splice($matches[$regex][2], -count($strings), count($strings), $strings);
@@ -128,11 +128,16 @@ class Gherkin extends ScenarioTest
         return $matches;
     }
 
-    private function definitionsOf(string $text): array
+    private static function leadingWordsOf(string $pattern): string
+    {
+        return preg_match('~^(?:[a-z0-9_]+ )+~i', $pattern, $match) ? $match[0] : '';
+    }
+
+    private function definitionsOf(string $text, array $leadingWords): array
     {
         $matches = [];
         foreach ($this->steps as $regex => [$class, $method]) {
-            if (preg_match($regex, $text, $arguments)) {
+            if (str_starts_with($text, $leadingWords[$regex]) && preg_match($regex, $text, $arguments)) {
                 $matches[$regex] = [$class, $method, array_slice(array_filter($arguments, is_int(...), ARRAY_FILTER_USE_KEY), 1)];
             }
         }

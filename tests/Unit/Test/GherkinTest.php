@@ -43,6 +43,10 @@ final class GherkinTest extends UnitTestCase
         yield 'optional word' => ['I see (a) shop', 'I see a shop', []];
         yield 'optional ending in use' => ['I have :num cow(s)', 'I have 2 cows', ['2']];
         yield 'alternatives' => ['I click/press :button', 'I press "OK"', ['OK']];
+        yield 'alternatives at the beginning' => ['click/press :button', 'press "OK"', ['OK']];
+        yield 'alternatives with an underscore' => ['I_a/b', 'b', []];
+        yield 'alternatives with an umlaut' => ['I aö/b', 'I b', []];
+        yield 'optional word at the beginning' => ['(I) pay', 'I pay', []];
         yield 'no alternative' => ['I click/press :button', 'I touch "OK"', null];
         yield 'special characters' => ['is it #1 (really)?', 'is it #1 (really)?', []];
         yield 'address' => ['I open http://a/b', 'I open http://a/b', []];
@@ -58,6 +62,21 @@ final class GherkinTest extends UnitTestCase
         $isMatch = preg_match(new Loader()->makePlaceholderPattern($pattern), $step, $match);
         self::assertSame($expected === null ? 0 : 1, $isMatch);
         $isMatch && self::assertSame($expected, array_slice($match, 1));
+        $leadingWords = new \ReflectionMethod(Gherkin::class, 'leadingWordsOf')->invoke(null, $pattern);
+        $isMatch && self::assertStringStartsWith("|$leadingWords", "|$step");
+    }
+
+    #[TestWith(['I have :num books', 'I have '])]
+    #[TestWith(['I have 5 books', 'I have 5 '])]
+    #[TestWith(['I click/press :button', 'I '])]
+    #[TestWith(['I have item(s) here', 'I have '])]
+    #[TestWith(['A_b/c', ''])]
+    #[TestWith([':num books', ''])]
+    #[TestWith(['/^I have (.+)$/', ''])]
+    #[TestWith(['', ''])]
+    public function testFindsLeadingWordsOfPatterns(string $pattern, string $expected): void
+    {
+        self::assertSame($expected, new \ReflectionMethod(Gherkin::class, 'leadingWordsOf')->invoke(null, $pattern));
     }
 
     /** @return Gherkin[] */

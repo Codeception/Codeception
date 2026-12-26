@@ -71,6 +71,21 @@ final class ScenarioTest extends UnitTestCase
         self::assertSame($first->getMetaStep(), $second->getMetaStep());
     }
 
+    #[TestWith([1])]
+    #[TestWith([20])]
+    public function testFindsCallsOfPagesAtAnyDepth(int $depth): void
+    {
+        $scenario = $this->scenario();
+        $scenario->getMetadata()->setFilename(__FILE__);
+        $page = new (require $this->write('DeepPage.php', '<?php return new class {
+            function open($scenario, int $depth) { $depth ? $this->open($scenario, $depth - 1) : $scenario->runStep(new Codeception\Step\Comment("x")); }
+        };'));
+        $page->open($scenario, $depth);
+        [$step] = $scenario->getSteps();
+        self::assertSame(['open', $scenario, $depth], [$step->getMetaStep()?->getAction(), ...$step->getMetaStep()?->getArguments() ?? []]);
+        self::assertStringEndsWith('DeepPage.php', (string) $step->getFilePath());
+    }
+
     public function testRecordsFailures(): void
     {
         $scenario = $this->scenario();
