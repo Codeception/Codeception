@@ -1,3 +1,11 @@
+#### Unreleased
+
+**Fixed:**
+
+* `#[IgnoreDeprecations]` of PHPUnit works in test cases: these deprecations are neither reported nor thrown by `convert_deprecations_to_exceptions`
+* `#[WithoutErrorHandler]` of PHPUnit works in test cases: warnings and notices don't become exceptions in these tests
+* Static methods of test cases are tests again, as in Codeception 5 and PHPUnit. RC1 and RC2 left them out without a word
+
 #### 6.0.0-RC2
 
 **Faster and with less memory**, without a setting for it:
@@ -45,7 +53,7 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 
 * `codecept run Unit,Typo` fails when one of the suites doesn't exist, instead of running the others
 * A class named `*Test` that has tests, but doesn't extend a test case, stops the run with an explanation
-* Attributes of PHPUnit, such as `#[DataProvider]`, `#[Group]`, `#[TestWith]`, `#[DependsOnClass]` and `#[BackupGlobals]`, and the annotation `@test` work with PHPUnit 13 as well, so more tests may run. Those for its runner don't, such as `#[RunInSeparateProcess]`, `#[Repeat]`, `#[Retry]`, `#[IgnoreDeprecations]` and `#[WithoutErrorHandler]`
+* Attributes of PHPUnit, such as `#[DataProvider]`, `#[Group]`, `#[TestWith]`, `#[DependsOnClass]` and `#[BackupGlobals]`, and the annotation `@test` work with PHPUnit 13 as well, so more tests may run. Those for its runner don't, such as `#[RunInSeparateProcess]`, `#[Repeat]` and `#[Retry]`
 * A unit test that takes arguments is an error if its data provider returns nothing. Data providers can be overridden in subclasses, and an exception in one tells which it was
 * Public static methods of a Cest are no tests, so that they can be data providers
 * A test case that depends on a test which doesn't exist is an error instead of skipped, and all data sets of a test have to pass for the ones that depend on it

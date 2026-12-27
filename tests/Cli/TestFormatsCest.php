@@ -303,6 +303,86 @@ final class TestFormatsCest
         $I->seeInOutput('Tests: 2, Assertions: 2, Failures: 1.');
     }
 
+    public function ignoresDeprecationsThatATestCaseIgnores(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile('tests/Unit/ATest.php', <<<'PHP'
+            <?php
+            use PHPUnit\Framework\Attributes as P;
+            class ATest extends PHPUnit\Framework\TestCase {
+                private function deprecate(string ...$messages) { foreach ($messages as $message) { trigger_error($message, E_USER_DEPRECATED); } $this->assertTrue(true); }
+                #[P\IgnoreDeprecations] function testAll() { $this->deprecate('hidden 1'); }
+                #[P\IgnoreDeprecations('^hidden|2{2}$')] function testSome() { $this->deprecate('hidden 2', 'not shown 22'); }
+                #[P\IgnoreDeprecations] function testExpected() { $this->expectUserDeprecationMessage('hidden 3'); $this->deprecate('hidden 3'); }
+            }
+            PHP);
+        $I->writeProjectFile('tests/Unit/BTest.php', <<<'PHP'
+            <?php
+            #[PHPUnit\Framework\Attributes\IgnoreDeprecations]
+            class BTest extends PHPUnit\Framework\TestCase {
+                static function setUpBeforeClass(): void { trigger_error('hidden 4', E_USER_DEPRECATED); }
+                protected function setUp(): void { trigger_error('hidden 5', E_USER_DEPRECATED); }
+                #[PHPUnit\Framework\Attributes\IgnoreDeprecations('other')] function testClass() { trigger_error('hidden 6', E_USER_DEPRECATED); $this->assertTrue(true); }
+            }
+            PHP);
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (4 tests, 5 assertions)');
+        $I->dontSeeInOutput('DEPRECATION');
+        $I->runCodecept('run', '-o', 'settings: convert_deprecations_to_exceptions: true');
+        $I->seeInOutput('OK (4 tests, 5 assertions)');
+    }
+
+    public function reportsDeprecationsThatATestCaseDoesNotIgnore(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', <<<'PHP'
+            private function deprecate($message) { trigger_error($message, E_USER_DEPRECATED); $this->assertTrue(true); }
+            #[PHPUnit\Framework\Attributes\IgnoreDeprecations('known')] function testOther() { $this->deprecate('shown 1'); }
+            function testAfterwards() { $this->deprecate('shown 2'); }
+            /** @ignoreDeprecations */ function testAnnotation() { $this->deprecate('shown 3'); }
+            PHP);
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (3 tests, 3 assertions)');
+        foreach ([1, 2, 3] as $number) {
+            $I->seeInOutput("DEPRECATION: shown $number");
+        }
+    }
+
+    public function leavesErrorsToTestCasesWithoutErrorHandler(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', <<<'PHP'
+            private static function handler() { $handler = set_error_handler(null); restore_error_handler(); return $handler; }
+            #[PHPUnit\Framework\Attributes\WithoutErrorHandler] function testWithout() {
+                $this->assertNull(self::handler());
+                ini_set('display_errors', '0');
+                trigger_error('careful', E_USER_WARNING);
+                $this->assertSame('careful', error_get_last()['message']);
+            }
+            function testAfterwards() { $this->assertNotNull(self::handler()); trigger_error('reported', E_USER_WARNING); }
+            PHP);
+        $I->runCodecept('run');
+        $I->seeInOutput('Tests: 2, Assertions: 3, Errors: 1.');
+        $I->seeInOutput('[Codeception\Exception\Warning] reported');
+    }
+
+    public function keepsHandlersThatWereThereBefore(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {bootstrap: ../bootstrap.php}}');
+        $I->writeProjectFile('tests/bootstrap.php', '<?php set_error_handler(function ($level, $message) { echo "[handled $message]"; return true; });');
+        $I->writeTest('ATest', '#[PHPUnit\Framework\Attributes\WithoutErrorHandler] function testA() { $this->expectOutputString("[handled it]"); trigger_error("it", E_USER_WARNING); }');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (1 test, 1 assertion)');
+    }
+
+    public function runsStaticMethodsOfTestCases(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'static function testA() { self::assertTrue(true); } #[PHPUnit\Framework\Attributes\Test, PHPUnit\Framework\Attributes\TestWith([1])] static function marked($x) { self::assertSame(1, $x); } static function other() {}');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (2 tests, 2 assertions)');
+    }
+
     public function tellsThatMethodsOfTheClassHaveToBeStatic(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {}}');

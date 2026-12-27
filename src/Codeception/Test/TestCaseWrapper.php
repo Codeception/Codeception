@@ -7,6 +7,7 @@ namespace Codeception\Test;
 use Codeception\Internal\Attributes;
 use Codeception\Internal\PhpUnit;
 use Codeception\Scenario;
+use Codeception\Subscriber\ErrorHandler;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\TestInterface;
 use PHPUnit\Framework\AssertionFailedError;
@@ -159,7 +160,7 @@ class TestCaseWrapper extends Test
         $dependencies = $this->getMetadata()->getDependencies();
         $dependencies && $case->setDependencyInput($this->resultsOf($dependencies));
         $this->configureBackups($case);
-        PhpUnit::run($case);
+        ErrorHandler::run($this->getMetadata()->getParam(), static fn() => PhpUnit::run($case));
         self::$results[$this->getSignature()] = $case->result();
         // PHPUnit doesn't throw exceptions of the types that a test registers as failures
         $case->status()->isFailure() && throw new AssertionFailedError($case->status()->message());

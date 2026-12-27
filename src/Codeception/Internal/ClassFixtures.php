@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Codeception\Internal;
 
+use Codeception\Subscriber\ErrorHandler;
 use Codeception\Test\TestCaseWrapper;
 use Codeception\TestInterface;
 use PHPUnit\Framework\TestCase;
@@ -91,10 +92,12 @@ final class ClassFixtures
         $methods = $isSetUp ? [...array_reverse($marked), $own] : [$own, ...$marked];
         usort($methods, static fn(\ReflectionMethod $a, \ReflectionMethod $b) => $rank($a) <=> $rank($b));
         try {
-            foreach ($methods as $reflection) {
-                $isSetUp && PhpUnit::skipUnlessRequirementsAreMet(new \ReflectionClass($class), $reflection);
-                $reflection->invoke(null);
-            }
+            ErrorHandler::run(Attributes::ofClass(new \ReflectionClass($class)), static function () use ($methods, $class, $isSetUp): void {
+                foreach ($methods as $reflection) {
+                    $isSetUp && PhpUnit::skipUnlessRequirementsAreMet(new \ReflectionClass($class), $reflection);
+                    $reflection->invoke(null);
+                }
+            });
             return null;
         } catch (\Throwable $e) {
             return $e;
