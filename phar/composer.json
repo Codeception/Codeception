@@ -4,6 +4,7 @@
     "description": "Dependencies bundled into codecept.phar, see build.sh",
     "license": "MIT",
     "require": {
+        "behat/gherkin": "^4.19",
         "codeception/module-amqp": "*",
         "codeception/module-apc": "*",
         "codeception/module-asserts": "*",

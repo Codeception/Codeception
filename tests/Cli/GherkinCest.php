@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Cli;
 
 use Tests\Support\CliTester;
+use Tests\Support\Helper\Codecept;
 
 final class GherkinCest
 {
@@ -22,6 +23,25 @@ final class GherkinCest
     {
         $I->runCodecept('run', 'Features', '-v');
         $I->seeInOutput("Step definition for `I pay with a cheque` not found in contexts\nRun gherkin:snippets to define missing steps\n");
+    }
+
+    public function isOptional(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}, Features: {}}');
+        $I->willPrepend('<?php (require ' . var_export(codecept_root_dir('vendor/autoload.php'), true) . ')->setPsr4("Behat\\\\Gherkin\\\\", []);');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('generate:feature', 'Features', 'login');
+        $I->seeSuccess();
+        $I->seeInOutput('It needs behat/gherkin');
+        $I->seeInOutput("\n  composer require --dev behat/gherkin\n");
+        $I->runCodecept('run', 'Unit');
+        $I->seeInOutput('OK (1 test, 1 assertion)');
+        foreach ([['run', 'Features'], ['dry-run', 'Features'], ['gherkin:snippets', 'Features'], ['run']] as $arguments) {
+            $I->runCodecept(...$arguments);
+            $I->seeFailure();
+            $I->seeInOutput("tests/Features/login.feature needs behat/gherkin, which Codeception 6 no longer installs. Run:\n");
+            $I->seeInOutput("  composer require --dev behat/gherkin\n");
+        }
     }
 
     public function treatsTagsAsGroups(CliTester $I): void
