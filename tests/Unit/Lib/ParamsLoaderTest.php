@@ -117,6 +117,20 @@ final class ParamsLoaderTest extends UnitTestCase
         self::assertSame('changed', $params['PROCESS_VARIABLE']);
     }
 
+    #[RunInSeparateProcess]
+    public function testKnowsVariablesThatAFileReplaces(): void
+    {
+        eval('namespace Dotenv\Repository; class RepositoryBuilder { static function createWithDefaultAdapters() { return new self(); } function make() { return $this; } }');
+        eval('namespace Dotenv; class Dotenv { static function create($repository, $path, $name) { $file = new self(); $file->values = parse_ini_file("$path/$name"); return $file; } public $values; function load() { $_SERVER = $this->values + $_SERVER; return $this->values; } }');
+        $_SERVER['STAGE'] = 'real';
+        self::assertSame(['STAGE' => 'file', 'OTHER' => 'one'], ParamsLoader::load($this->write('.env', "STAGE=file\nOTHER=one")));
+        $params = ParamsLoader::load('env');
+        self::assertSame(['real', 'one'], [$params['STAGE'], $params['OTHER']]);
+        ParamsLoader::load($this->write('.env.next', "STAGE=next\nOTHER=two"));
+        $params = ParamsLoader::load('env');
+        self::assertSame(['real', 'two'], [$params['STAGE'], $params['OTHER']]);
+    }
+
     public function testReadsPhpOnlyOnce(): void
     {
         $file = $this->write('params.php', '<?php function defined_with_the_params() {} return ["a" => 1];');
