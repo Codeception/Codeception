@@ -73,6 +73,28 @@ EOF;
         ], Annotation::fetchAllAnnotationsFromDocblock($docblock));
     }
 
+    public function testAnnotationNameIsMatchedAsWhole()
+    {
+        $docblock = <<<EOF
+/**
+ * Sends a mail to john@example.com
+ *
+ * @beforeClass
+ * @author Jane <jane@example.com>
+ * @example ["foo"]
+ */
+EOF;
+
+        $this->assertSame([], Annotation::fetchAnnotationsFromDocblock('before', $docblock));
+        $this->assertSame([''], Annotation::fetchAnnotationsFromDocblock('beforeClass', $docblock));
+        $this->assertSame(['["foo"]'], Annotation::fetchAnnotationsFromDocblock('example', $docblock));
+        $this->assertSame([
+            'beforeClass' => [''],
+            'author' => ['Jane <jane@example.com>'],
+            'example' => ['["foo"]'],
+        ], Annotation::fetchAllAnnotationsFromDocblock($docblock));
+    }
+
     public function testValueToSupportJson()
     {
         $values = Annotation::arrayValue('{ "code": "200", "user": "davert", "email": "davert@gmail.com" }');
