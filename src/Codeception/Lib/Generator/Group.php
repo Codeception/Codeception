@@ -59,7 +59,7 @@ EOF;
             ->place('class', ucfirst($this->name))
             ->place('name', $this->name)
             ->place('namespace', $this->namespace)
-            ->place('groupName', strtolower($this->name))
+            ->place('groupName', $this->name)
             ->produce();
     }
 }
