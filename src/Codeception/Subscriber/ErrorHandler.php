@@ -14,6 +14,8 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 class ErrorHandler implements EventSubscriberInterface
 {
+    private static ?self $active = null;
+
     private bool $throwDeprecations = false;
 
     private int $level = E_ALL & ~E_DEPRECATED;
@@ -21,6 +23,14 @@ class ErrorHandler implements EventSubscriberInterface
     private ?int $previousLevel = null;
 
     private ?\Closure $bridge = null;
+
+    private ?\Closure $handler = null;
+
+    /** @var callable|null */
+    private $handlerBeforeSuite;
+
+    /** @var list<string|null> */
+    private array $ignoredPatterns = [];
 
     public static function getSubscribedEvents(): array
     {
@@ -32,6 +42,8 @@ class ErrorHandler implements EventSubscriberInterface
         $this->level = self::errorLevel(($event->getSettings()['error_level'] ?? null) ?: E_ALL & ~E_DEPRECATED);
         $this->previousLevel = error_reporting($this->level);
         $this->throwDeprecations = (bool) ($event->getSettings()['convert_deprecations_to_exceptions'] ?? false);
+        $this->handlerBeforeSuite = set_error_handler(null);
+        restore_error_handler();
         $mode = getenv('SYMFONY_DEPRECATIONS_HELPER');
         $isBridged = false;
         if ($mode !== 'disabled' && class_exists(DeprecationErrorHandler::class)) {
@@ -42,14 +54,50 @@ class ErrorHandler implements EventSubscriberInterface
             DeprecationErrorHandler::register($mode);
             $isBridged = true;
         }
-        $previous = set_error_handler($this->errorHandler(...));
+        $this->handler = $this->errorHandler(...);
+        $previous = set_error_handler($this->handler);
+        self::$active = $this;
         $this->bridge = $isBridged && $previous ? $previous(...) : null;
     }
 
     public function onFinish(SuiteEvent $event): void
     {
+        self::$active = null;
         restore_error_handler();
         error_reporting($this->previousLevel);
+    }
+
+    public static function run(array $params, \Closure $code): void
+    {
+        $ignored = array_column(array_filter($params['ignoredeprecations'] ?? [], is_array(...)), 0);
+        $isOff = in_array(true, $params['withouterrorhandler'] ?? [], true);
+        if (!self::$active || (!$ignored && !$isOff)) {
+            $code();
+            return;
+        }
+        $handler = self::$active;
+        $handler->ignoredPatterns = $ignored;
+        $isReplaced = $isOff && $handler->stepAside();
+        try {
+            $code();
+        } finally {
+            $isReplaced && restore_error_handler();
+            $handler->ignoredPatterns = [];
+        }
+    }
+
+    private function stepAside(): bool
+    {
+        if (set_error_handler($this->handlerBeforeSuite) === $this->handler) {
+            return true;
+        }
+        restore_error_handler();
+        return false;
+    }
+
+    private function ignores(string $message): bool
+    {
+        return array_any($this->ignoredPatterns, static fn(?string $pattern) => $pattern === null || preg_match('{' . $pattern . '}', $message));
     }
 
     public function errorHandler(int $level, string $message, string $file, int $line): bool
@@ -59,6 +107,9 @@ class ErrorHandler implements EventSubscriberInterface
         }
         $level === E_USER_DEPRECATED && PhpUnit::addDeprecation($message);
         $isDeprecation = (bool) ($level & (E_DEPRECATED | E_USER_DEPRECATED));
+        if ($isDeprecation && $this->ignoredPatterns && $this->ignores($message)) {
+            return true;
+        }
         if (!(($isDeprecation ? $this->level : $this->level & error_reporting()) & $level)) {
             return false;
         }

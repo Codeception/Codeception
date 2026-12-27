@@ -73,7 +73,7 @@ class Unit implements LoaderInterface
 
     public static function isTest(\ReflectionMethod $method): bool
     {
-        return $method->isPublic() && !$method->isStatic() && !$method->isAbstract() && (
+        return $method->isPublic() && !$method->isAbstract() && (
             str_starts_with($method->name, 'test')
             || $method->getAttributes(\PHPUnit\Framework\Attributes\Test::class)
             || preg_match('~\*\h*@test\b~', (string) $method->getDocComment())

@@ -97,6 +97,8 @@ final class Attributes
             'dependsexternalusingdeepclone' => ['clone ' . self::values('dependsexternal', $arguments)[0]],
             'dependsexternalusingshallowclone' => ['shallow clone ' . self::values('dependsexternal', $arguments)[0]],
             'small', 'medium', 'large' => [$attribute],
+            'ignoredeprecations' => [[$values[0] ?? null]],
+            'withouterrorhandler' => [true],
             'skip', 'incomplete' => [$values[0] ?? ''],
             default => array_merge(...array_map(static fn(mixed $value) => is_array($value) ? array_values($value) : [$value], $values)),
         };
