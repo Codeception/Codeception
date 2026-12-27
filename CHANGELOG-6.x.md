@@ -14,6 +14,7 @@
 
 **Behaviour changes:**
 
+* Tests that depend on each other in a circle are errors ([#5318](https://github.com/Codeception/Codeception/issues/5318))
 * `ACest.php:show` in a group file and in `_output/failed` no longer selects `showAll` as well, if there is a test called `show`. Other beginnings of names work as before ([#6724](https://github.com/Codeception/Codeception/issues/6724))
 * `params: [.env, env]` prefers the variables of the environment with vlucas/phpdotenv as well, as it does with symfony/dotenv. For the values of the file, use `[env, .env]` ([#6923](https://github.com/Codeception/Codeception/issues/6923))
 * `expectUserDeprecationMessage()` only counts deprecations after `setUp()` and `_before()`, as in PHPUnit

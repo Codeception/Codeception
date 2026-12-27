@@ -116,6 +116,20 @@ final class ResultsCest
         $I->seeInOutput('This test depends on testTypo, which does not exist');
     }
 
+    #[Examples('#[C\Depends("testA")] function testA() {}', ['itself'], 'Tests: 1, Assertions: 0, Errors: 1.')]
+    #[Examples('#[C\Depends("testB")] function testA() {} #[C\Depends("testA")] function testB() {}', ['itself, through ATest:testA', 'itself, through ATest:testB'], 'Tests: 2, Assertions: 0, Errors: 2.')]
+    #[Examples('#[C\Depends("testC")] function testA() {} #[C\Depends("testA")] function testB() {} #[C\Depends("testB")] function testC() {} #[C\Depends("testA")] function testD() {}', ['itself, through ATest:testC, ATest:testB', 'depends on ATest:testA to pass'], 'Tests: 4, Assertions: 0, Errors: 3, Skipped: 1.')]
+    public function failsIfATestDependsOnItself(CliTester $I, Example $example): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', $example[0]);
+        $I->runCodecept('run', '-v');
+        $I->seeFailure();
+        foreach ([...$example[1], $example[2]] as $text) {
+            $I->seeInOutput($text);
+        }
+    }
+
     #[Examples('register_shutdown_function(fn() => exit(0)); exit(0);')]
     #[Examples('eval("class Broken implements Countable {}");')]
     public function keepsTheExitCodeOfAnEndedProcess(CliTester $I, Example $example): void

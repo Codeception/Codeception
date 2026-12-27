@@ -21,12 +21,14 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 
 final readonly class TestRunner
 {
+    /** @param array<string, string[]> $cycles */
     public function __construct(
         private EventDispatcher $dispatcher,
         private ModuleHooks $hooks,
         private string $suite,
         private ResultAggregator $result,
         private bool $reportUseless = false,
+        private array $cycles = [],
     ) {
     }
 
@@ -140,6 +142,9 @@ final readonly class TestRunner
 
     private function unmetDependency(TestInterface $test): ?\Throwable
     {
+        if (($others = $this->cycles[Descriptor::getTestSignature($test)] ?? null) !== null) {
+            return new InvalidTestException('This test depends on itself' . ($others ? ', through ' . implode(', ', $others) : ''));
+        }
         $name = array_find(TestOrder::dependenciesOf($test), fn(string $name) => !$this->result->hasPassed($name));
         if ($name === null) {
             return null;
