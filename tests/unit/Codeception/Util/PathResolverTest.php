@@ -49,6 +49,9 @@ final class PathResolverTest extends Unit
             ['/my/proj/path/some/file/in/my/proj.txt',           '/my/proj/path/foobar/',        '/',  '../some/file/in/my/proj.txt'],
             // ensure trailing DIRECTORY_SEPERATOR maintained
             ['/my/proj/path/some/dir/in/my/proj/',               '/my/proj/path/foobar',         '/',  '../some/dir/in/my/proj/'],
+            // Directories named "0"
+            ['/my/proj/0/file.txt',                              '/my/proj/path',                '/',  '../0/file.txt'],
+            ['/my/proj/path/file.txt',                           '/my/proj/0/path',              '/',  '../../path/file.txt'],
             // Windows style paths:
             // projectDir() with & without trailing directory seperator: actual subdir
             ['C:\\my\\proj\\path\\some\\file\\in\\my\\proj.txt', 'C:\\my\\proj\\path\\',         '\\', 'some\\file\\in\\my\\proj.txt'],
