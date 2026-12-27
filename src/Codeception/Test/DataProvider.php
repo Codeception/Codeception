@@ -6,8 +6,10 @@ namespace Codeception\Test;
 
 use Codeception\Actor;
 use Codeception\Attribute\ExampleRow;
+use Codeception\Attribute\Examples;
 use Codeception\Exception\InvalidTestException;
 use Codeception\Exception\TestParseException;
+use Codeception\Lib\Notification;
 use Codeception\Util\Annotation;
 use Codeception\Util\ReflectionHelper;
 use ReflectionClass;
@@ -24,6 +26,13 @@ class DataProvider
         $testClassName = $testClass->getName();
         $methodName    = $method->getName();
         $annotation    = Annotation::forMethod($testClassName, $methodName);
+
+        if ($method->getAttributes(Examples::class) !== []) {
+            Notification::deprecate(
+                '#[Examples] attribute is deprecated, use #[ExampleRow] instead',
+                "{$method->getFileName()}:{$method->getStartLine()}"
+            );
+        }
 
         $data        = [];
         $rawExamples = $annotation->fetchAll('example');
