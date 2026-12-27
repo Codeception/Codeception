@@ -17,7 +17,7 @@ use function ucfirst;
 /**
  * Creates empty GroupObject - extension which handles all group events.
  *
- * * `codecept g:group Admin`
+ * * `codecept g:groupobject admin`
  */
 #[AsCommand(
     name: 'generate:groupobject',
@@ -30,7 +30,7 @@ class GenerateGroup extends Command
 
     protected function configure(): void
     {
-        $this->addArgument('group', InputArgument::REQUIRED, 'Group class name');
+        $this->addArgument('group', InputArgument::REQUIRED, 'Group name, as used in #[Group] / @group (the class name is derived from it)');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
