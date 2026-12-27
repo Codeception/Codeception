@@ -8,8 +8,13 @@
 * New exceptions for modules and helpers that shouldn't depend on PHPUnit: `Codeception\Exception\Failure`, `Skipped` and `Incomplete`. If PHPUnit is installed, it recognizes them as its own
 * The core uses 11 instead of 21 classes that PHPUnit marks as internal, and almost all of them in one place, so that a new version of PHPUnit is less likely to break it
 
+**For formats and frameworks:**
+
+* A format whose tests extend `TestCaseWrapper` can run them again with a new test case, given to `renew()`, and tells with `isNextTo()` which names are those of other tests, so that `-g failed` doesn't run tests whose names only start the same
+
 **Behaviour changes:**
 
+* `ACest.php:show` in a group file and in `_output/failed` no longer selects `showAll` as well, if there is a test called `show`. Other beginnings of names work as before ([#6724](https://github.com/Codeception/Codeception/issues/6724))
 * `expectUserDeprecationMessage()` only counts deprecations after `setUp()` and `_before()`, as in PHPUnit
 * Missing keys of examples and snapshots that differ throw `Codeception\Exception\Failure` instead of the exception of PHPUnit that it extends, which JUnit reports show as their `type`
 * A Codeception that is started inside of a run of PHPUnit doesn't replace the configuration of this run

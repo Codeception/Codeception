@@ -32,7 +32,7 @@ final readonly class Outcome
 
     public function softFailures(): int
     {
-        return count($this->test->getMetadata()->softFailures);
+        return count(array_filter($this->test->getMetadata()->softFailures, static fn(\Throwable $fail) => Status::of($fail)->isDefect()));
     }
 
     public function getFail(): ?\Throwable
