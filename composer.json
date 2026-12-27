@@ -21,7 +21,6 @@
     "require": {
         "php": "^8.4",
         "ext-mbstring": "*",
-        "behat/gherkin": "^4.19",
         "codeception/lib-asserts": "^3.2",
         "codeception/stub": "^4.3",
         "phpunit/php-code-coverage": "^12.5 || ^14.6",
@@ -33,6 +32,7 @@
         "symfony/yaml": "^7.4 || ^8.1"
     },
     "require-dev": {
+        "behat/gherkin": "^4.19",
         "codeception/c3": "^2.9",
         "codeception/module-asserts": "^3.3",
         "codeception/module-phpbrowser": "^4.1",
@@ -41,6 +41,7 @@
         "symfony/dotenv": "^7.4 || ^8.1"
     },
     "conflict": {
+        "behat/gherkin": "<4.19",
         "codeception/lib-innerbrowser": "<3.1.3",
         "codeception/module-filesystem": "<3.0",
         "codeception/module-phpbrowser": "<2.5",
@@ -51,6 +52,7 @@
     "suggest": {
         "ext-pcntl": "To report the results of an interrupted run",
         "ext-pcov": "To collect code coverage",
+        "behat/gherkin": "To run .feature files, required for tests written in Gherkin",
         "codeception/verify": "BDD-style assertions",
         "monolog/monolog": "For the Logger extension",
         "symfony/dotenv": "To load params from .env files, as an alternative to vlucas/phpdotenv",

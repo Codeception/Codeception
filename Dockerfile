@@ -43,6 +43,7 @@ RUN --mount=type=bind,target=/tmp/codeception \
     composer config repositories.codeception "{\"type\": \"path\", \"url\": \"/tmp/codeception\", \"options\": {\"symlink\": false, \"versions\": {\"codeception/codeception\": \"${version}\"}}}"; \
     composer require --no-update \
         "codeception/codeception:${version} as 5.4.0" \
+        behat/gherkin \
         codeception/module-apc \
         codeception/module-asserts \
         codeception/module-cli \

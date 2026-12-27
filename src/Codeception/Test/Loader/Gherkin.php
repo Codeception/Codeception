@@ -60,6 +60,17 @@ class Gherkin implements LoaderInterface
         return $files;
     }
 
+    public static function isAvailable(): bool
+    {
+        return class_exists(Parser::class);
+    }
+
+    public static function howToInstall(string $file): string
+    {
+        return "$file needs behat/gherkin, which Codeception 6 no longer installs. Run:
+  composer require --dev behat/gherkin";
+    }
+
     public function getPattern(): string
     {
         return '~\.feature$~';
@@ -67,6 +78,7 @@ class Gherkin implements LoaderInterface
 
     public function loadTests(string $filename): void
     {
+        self::isAvailable() || throw new ConfigurationException(self::howToInstall(codecept_relative_path($filename)));
         $this->parser ??= new Parser(new Lexer(new CucumberDialectProvider()), GherkinCompatibilityMode::GHERKIN_42);
         try {
             $feature = $this->parser->parse(Files::read($filename), $filename);
