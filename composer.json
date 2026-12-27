@@ -24,7 +24,7 @@
         "codeception/lib-asserts": "^3.2",
         "codeception/stub": "^4.3",
         "phpunit/php-code-coverage": "^12.5 || ^14.6",
-        "phpunit/phpunit": "^12.5.49 || ^13.5.3",
+        "phpunit/phpunit": "^12.5.49 || ^13.4.7",
         "psy/psysh": "^0.12.19",
         "symfony/console": "^7.4.22 || ^8.1.10",
         "symfony/event-dispatcher": "^7.4 || ^8.1",

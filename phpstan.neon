@@ -38,3 +38,11 @@ parameters:
     reportWrongPhpDocTypeInVarTag: true
     additionalConstructors:
         - Codeception\Extension::_initialize
+
+    # DeepCopy comes with PHPUnit 13.4 only, and DeepCloner with all others
+    ignoreErrors:
+        -
+            identifier: class.notFound
+            path: src/Codeception/Internal/PhpUnit.php
+            message: '~DeepCopy\\DeepCopy|DeepCloner~'
+            reportUnmatched: false
