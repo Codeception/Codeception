@@ -10,7 +10,9 @@
 
 **For formats and frameworks:**
 
+* A test format that implements `Codeception\Test\Loader\ClaimsFiles` is asked for each file before the built-in ones, so that it can share names of files such as `*Test.php` with them. Other formats still come after the built-in ones
 * A format whose tests extend `TestCaseWrapper` can run them again with a new test case, given to `renew()`, and tells with `isNextTo()` which names are those of other tests, so that `-g failed` doesn't run tests whose names only start the same
+* PHPUnit 13.4.7 is accepted again, so that frameworks and tools which are bound to a version of PHPUnit can be installed next to Codeception
 
 **Behaviour changes:**
 
@@ -70,7 +72,7 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 **Requirements:**
 
 * PHP 8.4 or later
-* PHPUnit 12.5 or 13.5 and later
+* PHPUnit 12.5 or 13.4.7 and later
 * Symfony components 7.4 or 8.1 and later. The module for Lumen doesn't support them
 * Modules whose releases only accept Codeception 5 need an alias in `composer.json` of the project: `"codeception/codeception": "6.0.0-RC1 as 5.4.0"`. Raise the version with each release
 * Packages that extend the core itself need a release for version 6, among them wp-browser, Magento's MFTF and Spryker's Testify

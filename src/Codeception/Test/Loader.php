@@ -10,6 +10,7 @@ use Codeception\Exception\InvalidTestException;
 use Codeception\Exception\TestParseException;
 use Codeception\Internal\Files;
 use Codeception\Internal\Terminated;
+use Codeception\Test\Loader\ClaimsFiles;
 use Codeception\Test\Loader\LoaderInterface;
 
 class Loader
@@ -71,6 +72,9 @@ class Loader
 
     private function formatOf(string $file): ?LoaderInterface
     {
+        if ($claiming = array_find($this->formats, static fn(LoaderInterface $format) => $format instanceof ClaimsFiles && $format->claims($file))) {
+            return $claiming;
+        }
         foreach (self::FORMATS as $i => $ending) {
             if (str_ends_with($file, $ending)) {
                 return $this->formats[$i] ??= match ($ending) {

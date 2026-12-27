@@ -7,6 +7,7 @@ namespace Tests\Unit\Test;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Loader;
+use Codeception\Test\Loader\ClaimsFiles;
 use Codeception\Test\Loader\LoaderInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -45,6 +46,40 @@ final class LoaderTest extends UnitTestCase
         $this->expectException(ConfigurationException::class);
         $this->expectExceptionMessage('notes.txt` is not supported');
         new Loader(['path' => $this->directory() . '/'])->loadTest('notes.txt');
+    }
+
+    public function testAsksFormatsThatClaimFilesBeforeTheBuiltInOnes(): void
+    {
+        $this->write('claimed/ScriptTest.php', '<?php // script');
+        $this->write('claimed/VatTest.php', '<?php class LoaderVatTest extends PHPUnit\Framework\TestCase { function testVat() {} }');
+        $format = new class implements ClaimsFiles {
+            /** @var string[] */
+            public static array $loaded = [];
+
+            public function claims(string $filename): bool
+            {
+                return str_ends_with($filename, 'Test.php') && str_contains((string) file_get_contents($filename), '// script');
+            }
+
+            public function getPattern(): string
+            {
+                return '~\.script$~';
+            }
+
+            public function loadTests(string $filename): void
+            {
+                self::$loaded[] = basename($filename);
+            }
+
+            public function getTests(): array
+            {
+                return [];
+            }
+        };
+        $loader = new Loader(['path' => $this->directory() . '/claimed', 'formats' => [$format::class]]);
+        $loader->loadTests();
+        self::assertSame(['ScriptTest.php'], $format::$loaded);
+        self::assertSame(['LoaderVatTest:testVat'], array_map(Descriptor::getTestSignature(...), $loader->getTests()));
     }
 
     #[TestWith([new Loader\Cept(), 'MissingCept.php'])]

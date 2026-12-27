@@ -8,6 +8,7 @@ use Codeception\Exception\Failure;
 use Codeception\Exception\Incomplete;
 use Codeception\Exception\Skipped;
 use Codeception\Util\ReflectionHelper;
+use DeepCopy\DeepCopy;
 use PHPUnit\Event\Emitter;
 use PHPUnit\Event\Facade;
 use PHPUnit\Event\Test\Finished;
@@ -194,7 +195,7 @@ final class PhpUnit
 
     public static function deepClone(mixed $value): mixed
     {
-        return DeepCloner::clone($value);
+        return class_exists(DeepCloner::class) ? DeepCloner::clone($value) : new DeepCopy()->copy($value);
     }
 
     /** Only the error handler of PHPUnit tells the test cases about deprecations, which they may expect. */
