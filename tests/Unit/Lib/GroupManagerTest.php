@@ -10,6 +10,7 @@ use Codeception\Lib\GroupManager;
 use Codeception\Test\Cest;
 use Codeception\Test\Loader\Gherkin;
 use Codeception\Test\Test;
+use Codeception\Test\TestCaseWrapper;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\UnitTestCase;
 
@@ -48,6 +49,45 @@ final class GroupManagerTest extends UnitTestCase
     {
         $manager = new GroupManager(['shop' => [self::FILE . $name]]);
         self::assertSame($isMember, in_array('shop', $manager->groupsForTest(self::cest($index)), true));
+    }
+
+    #[TestWith([':buys', ['buys']])]
+    #[TestWith([':buy', ['buys', 'buysBooks']])]
+    #[TestWith([':buysB', ['buysBooks']])]
+    #[TestWith([':buysBook', ['buysBooks']])]
+    public function testPrefersTheTestOfThatName(string $name, array $expected): void
+    {
+        $manager = new GroupManager(['shop' => [self::FILE . $name]]);
+        $isMember = static fn(string $method) => in_array('shop', $manager->groupsForTest(new Cest(new GroupedCest(), $method, __FILE__)), true);
+        self::assertSame($expected, array_values(array_filter(['buys', 'buysBooks'], $isMember)));
+    }
+
+    #[TestWith(['Login', [true, false]])]
+    #[TestWith(['Log', [true, true]])]
+    public function testPrefersTheScenarioOfThatName(string $name, array $expected): void
+    {
+        $file = $this->write('a.feature', "Feature: A\n Scenario: Login\n Scenario: Login with a wrong password\n");
+        $loader = new Gherkin();
+        $loader->loadTests($file);
+        $manager = new GroupManager(['shop' => ["$file:$name"]]);
+        self::assertSame($expected, array_map(static fn(Test $test) => $manager->groupsForTest($test) === ['shop'], $loader->getTests()));
+    }
+
+    public function testAsksTestsOfOtherFormatsForTheirNames(): void
+    {
+        $create = static function (string $name): TestCaseWrapper {
+            $test = new class (new self('grouped')) extends TestCaseWrapper {
+                public function isNextTo(string $name): bool
+                {
+                    return in_array($name, ['it sells', 'it sells books'], true);
+                }
+            };
+            $test->getMetadata()->setName($name);
+            return $test;
+        };
+        $manager = new GroupManager(['failed' => [self::FILE . ':it sells'], 'other' => [self::FILE . ':it se']]);
+        self::assertSame(['unit', 'failed', 'other'], $manager->groupsForTest($create('it sells')));
+        self::assertSame(['unit', 'other'], $manager->groupsForTest($create('it sells books')));
     }
 
     public function testMatchesScenarios(): void
@@ -108,6 +148,14 @@ final class GroupManagerTest extends UnitTestCase
 final class GroupedCest
 {
     public function buys(): void
+    {
+    }
+
+    public function buysBooks(): void
+    {
+    }
+
+    public static function buysBook(): void
     {
     }
 }

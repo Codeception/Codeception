@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Codeception\Lib;
 
+use Behat\Gherkin\Node\ScenarioInterface;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Internal\Attributes;
 use Codeception\Internal\Config\Projects;
 use Codeception\Internal\Files;
+use Codeception\Test\Cest;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Gherkin;
+use Codeception\Test\Loader\Unit;
+use Codeception\Test\TestCaseWrapper;
 use Codeception\TestInterface;
 use PHPUnit\Framework\TestCase;
 
@@ -104,6 +108,19 @@ class GroupManager
         return array_filter($this->patterns);
     }
 
+    private static function isTestNextTo(TestInterface|TestCase $test, string $name): bool
+    {
+        if ($test instanceof Gherkin) {
+            return array_any($test->getFeatureNode()->getScenarios(), static fn(ScenarioInterface $scenario) => $scenario->getTitle() === $name);
+        }
+        if ($test instanceof TestCaseWrapper) {
+            return $test->isNextTo($name);
+        }
+        $class = $test instanceof Cest ? $test->getTestInstance()::class : $test::class;
+        $method = method_exists($class, $name) ? new \ReflectionMethod($class, $name) : null;
+        return $method !== null && $method->name === $name && ($test instanceof Cest ? $method->isPublic() && !$method->isStatic() : Unit::isTest($method));
+    }
+
     /** @return string[] */
     public function groupsForTest(TestInterface|\PHPUnit\Framework\Test $test): array
     {
@@ -123,7 +140,7 @@ class GroupManager
         $metadata = $test instanceof TestInterface ? $test->getMetadata() : null;
         $base = $metadata?->getIndex() === null ? $name : ':' . strtr($metadata->getName(), '\\', '/');
         // methods and scenarios are matched by the beginning of their names, but data sets by the whole: #1 isn't #10
-        $matches = static fn(string $pattern) => str_starts_with($base, $pattern) || trim($pattern) === trim($name)
+        $matches = static fn(string $pattern) => (str_starts_with($base, $pattern) && ($base === $pattern || !self::isTestNextTo($test, substr($pattern, 1)))) || trim($pattern) === trim($name)
             || ($test instanceof Gherkin && in_array(mb_strtolower($pattern), [mb_strtolower($base), ':' . mb_strtolower($test->getMetadata()->getFeature())], true));
         $matching = array_filter($this->byPath[$file], static fn(array $patterns) => in_array($name, $patterns, true) || array_any($patterns, $matches));
         return array_values(array_unique([...$groups, ...array_map(strval(...), array_keys($matching)), ...$ofDirectories]));

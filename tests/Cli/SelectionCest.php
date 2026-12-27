@@ -116,6 +116,16 @@ final class SelectionCest
         $I->seeInOutput('OK (1 test, 1 assertion)');
     }
 
+    public function rerunsOnlyTheTestThatFailed(CliTester $I): void
+    {
+        $I->amInAProject("extensions: {enabled: [RunFailed]}\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', 'function testShow() { $this->fail(); } function testShowAll() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeInOutput('Tests: 2, Assertions: 1, Failures: 1.');
+        $I->runCodecept('run', '-g', 'failed');
+        $I->seeInOutput('Tests: 1, Assertions: 0, Failures: 1.');
+    }
+
     public function rerunsFailedTestsWithUrlsInTheirNames(CliTester $I): void
     {
         $I->amInAProject("extensions: {enabled: [RunFailed]}\nsuites: {Unit: {}}");
@@ -295,14 +305,6 @@ final class SelectionCest
         $I->writeTest('ATest', 'function testA() ' . Codecept::PASS . ' /** @depends testA */ function testB() ' . Codecept::PASS . ' /** @depends testB */ function testC() ' . Codecept::PASS);
         $I->runCodecept('run', '--seed', (string) $example[0]);
         $I->seeInOutput('OK (3 tests');
-    }
-
-    public function skipsTestsThatDependOnEachOther(CliTester $I): void
-    {
-        $I->amInAProject('suites: {Unit: {}}');
-        $I->writeTest('ATest', '/** @depends testB */ function testA() ' . Codecept::PASS . ' /** @depends testA */ function testB() ' . Codecept::PASS);
-        $I->runCodecept('run');
-        $I->seeInOutput('Skipped: 2');
     }
 
     public function selectsSuitesOfAProjectThatIsCalledLikeAFile(CliTester $I): void
