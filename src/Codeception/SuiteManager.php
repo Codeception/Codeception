@@ -225,8 +225,8 @@ class SuiteManager
             $reportsUseless = false;
             Notification::warning("'report_useless_tests' has no effect, as only PHPUnit counts assertions", '');
         }
-        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, $reportsUseless);
         $tests = $this->suite->getTests();
+        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, $reportsUseless, TestOrder::cycles($tests));
         $result->remembersTests() && $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
         $fixtures = new ClassFixtures($tests);
         $memory = new Memory();
