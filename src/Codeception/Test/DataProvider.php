@@ -20,7 +20,7 @@ class DataProvider
 {
     public static function getDataForMethod(ReflectionMethod $method, ?ReflectionClass $class = null, ?Actor $I = null): ?iterable
     {
-        $testClass     = self::getTestClass($method, $class);
+        $testClass     = $class ?? $method->getDeclaringClass();
         $testClassName = $testClass->getName();
         $methodName    = $method->getName();
         $annotation    = Annotation::forMethod($testClassName, $methodName);
@@ -113,16 +113,5 @@ class DataProvider
             $testClassName,
             $testMethodName
         ));
-    }
-
-    private static function getTestClass(ReflectionMethod $method, ?ReflectionClass $class): ReflectionClass
-    {
-        $declaringClass = $method->getDeclaringClass();
-
-        return $declaringClass->isAbstract()
-        && $class instanceof ReflectionClass
-        && $declaringClass->getName() !== $class->getName()
-            ? $class
-            : $declaringClass;
     }
 }
