@@ -31,7 +31,7 @@ use \Codeception\Event\TestEvent;
  * To use this group extension, include it to "extensions" option of global Codeception config.
  */
 
-class {{class}} extends \Codeception\Platform\Group
+class {{class}} extends \Codeception\GroupObject
 {
     public static \$group = '{{groupName}}';
 
