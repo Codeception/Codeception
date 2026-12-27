@@ -180,7 +180,7 @@ class Run extends Command
             ->addOption('silent', null, InputOption::VALUE_NONE, 'Only outputs suite names and final results')
             ->addOption('steps', null, InputOption::VALUE_NONE, 'Show steps in output')
             ->addOption('debug', 'd', InputOption::VALUE_NONE, 'Show debug and scenario output')
-            ->addOption('shard', null, InputOption::VALUE_REQUIRED, 'Execute subset of tests to run tests on different machine. To split tests on 3 machines to run with shards: 1/3, 2/3, 3/3')
+            ->addOption('shard', null, InputOption::VALUE_REQUIRED, 'Execute subset of tests to run tests on different machine. To split tests on 3 machines to run with shards: 1/3, 2/3, 3/3. Dependencies from other shards are added unless they are filtered out')
             ->addOption('filter', null, InputOption::VALUE_REQUIRED, 'Filter tests by name')
             ->addOption('grep', null, InputOption::VALUE_REQUIRED, 'Filter tests by name (alias to --filter)')
             ->addOption('bootstrap', null, InputOption::VALUE_OPTIONAL, 'Execute custom PHP script before running tests. Path can be absolute or relative to current working directory', false)

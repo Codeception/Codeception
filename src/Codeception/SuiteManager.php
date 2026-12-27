@@ -11,6 +11,7 @@ use Codeception\Lib\ModuleContainer;
 use Codeception\Lib\Notification;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Filter;
+use Codeception\Test\Interfaces\Dependent;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\Test\Loader;
 use Codeception\Test\Test;
@@ -84,7 +85,55 @@ class SuiteManager
         foreach ($tests as $test) {
             $this->addToSuite($test);
         }
+        if (isset($this->settings['shard'])) {
+            $this->addDependenciesFromOtherShards($loader, $tests);
+        }
         $this->suite->reorderDependencies();
+    }
+
+    /**
+     * A test is skipped unless the tests it depends on pass in the same run,
+     * so they have to be added to each shard that needs them.
+     *
+     * @param Test[] $shardTests
+     */
+    private function addDependenciesFromOtherShards(Loader $loader, array $shardTests): void
+    {
+        $shardIds   = array_flip(array_map(spl_object_id(...), $shardTests));
+        $positions  = [];
+        $otherTests = [];
+        foreach ($loader->getTestsOfAllShards() as $test) {
+            $positions[spl_object_id($test)] = count($positions);
+            if (!isset($shardIds[spl_object_id($test)])) {
+                $otherTests[Descriptor::getTestSignature($test)][] = $test;
+            }
+        }
+
+        $testCount = $this->suite->getTestCount();
+        // the suite grows while its tests are visited, so dependencies of dependencies are added too
+        for ($i = 0; $i < $this->suite->getTestCount(); $i++) {
+            $test = $this->suite->getTests()[$i];
+            foreach ($test instanceof Dependent ? $test->fetchDependencies() : [] as $signature) {
+                foreach ($otherTests[$signature] ?? [] as $dependency) {
+                    $this->addToSuite($dependency);
+                }
+                unset($otherTests[$signature]);
+            }
+        }
+
+        if ($this->suite->getTestCount() === $testCount) {
+            return;
+        }
+
+        $tests = $this->suite->getTests();
+        if ($this->settings['shuffle']) {
+            shuffle($tests);
+        } else {
+            // tests added to the suite before this call stay first
+            $position = static fn(Test $test): int => $positions[spl_object_id($test)] ?? -1;
+            usort($tests, static fn(Test $a, Test $b): int => $position($a) <=> $position($b));
+        }
+        $this->suite->setTests($tests);
     }
 
     protected function addToSuite(Test $test): void

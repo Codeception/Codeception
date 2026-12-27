@@ -93,6 +93,14 @@ class Loader
         return $chunks[$current - 1] ?? [];
     }
 
+    /**
+     * @return Test[] tests of all shards, in the order they were loaded
+     */
+    public function getTestsOfAllShards(): array
+    {
+        return $this->tests;
+    }
+
     private function splitTestsIntoChunks(int $chunks): array
     {
         if ($this->tests === []) {

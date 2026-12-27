@@ -43,6 +43,11 @@ class Suite
      */
     private array $tests = [];
 
+    /**
+     * @var array<int, true> IDs of the tests already visited by getDependencies()
+     */
+    private array $visited = [];
+
     public function __construct(private readonly EventDispatcher $dispatcher, private readonly string $name = '')
     {
     }
@@ -135,6 +140,7 @@ class Suite
 
     public function reorderDependencies(): void
     {
+        $this->visited = [];
         $tests = [];
         foreach ($this->tests as $test) {
             $tests = array_merge($tests, $this->getDependencies($test));
@@ -157,6 +163,11 @@ class Suite
         if (!$test instanceof Dependent) {
             return [$test];
         }
+        if (isset($this->visited[spl_object_id($test)])) {
+            // added before, or part of a circular dependency
+            return [];
+        }
+        $this->visited[spl_object_id($test)] = true;
         $tests = [];
         foreach ($test->fetchDependencies() as $requiredTestName) {
             $required = $this->findMatchedTest($requiredTestName);
@@ -227,6 +238,14 @@ class Suite
     public function getTests(): array
     {
         return $this->tests;
+    }
+
+    /**
+     * @param Test[] $tests
+     */
+    public function setTests(array $tests): void
+    {
+        $this->tests = $tests;
     }
 
     public function getTestCount(): int
