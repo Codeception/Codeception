@@ -15,6 +15,7 @@
 **Behaviour changes:**
 
 * `ACest.php:show` in a group file and in `_output/failed` no longer selects `showAll` as well, if there is a test called `show`. Other beginnings of names work as before ([#6724](https://github.com/Codeception/Codeception/issues/6724))
+* `params: [.env, env]` prefers the variables of the environment with vlucas/phpdotenv as well, as it does with symfony/dotenv. For the values of the file, use `[env, .env]` ([#6923](https://github.com/Codeception/Codeception/issues/6923))
 * `expectUserDeprecationMessage()` only counts deprecations after `setUp()` and `_before()`, as in PHPUnit
 * Missing keys of examples and snapshots that differ throw `Codeception\Exception\Failure` instead of the exception of PHPUnit that it extends, which JUnit reports show as their `type`
 * A Codeception that is started inside of a run of PHPUnit doesn't replace the configuration of this run

@@ -15,13 +15,19 @@ class ParamsLoader
     /** @var array<string, mixed> values by file, as a file that declares functions can't be loaded again */
     private static array $php = [];
 
+    /** @var array<string, mixed> */
+    private static array $replaced = [];
+
+    /** @var array<string, mixed> */
+    private static array $added = [];
+
     public static function load(string|array $source): array
     {
         if (is_array($source)) {
             return $source;
         }
         if ($source === 'env' || $source === 'environment') {
-            return array_filter($_SERVER, is_scalar(...)) + $_ENV + getenv();
+            return self::$replaced + self::environment();
         }
         $file = codecept_absolute_path($source);
         is_file($file) || throw new ConfigurationException("Params file $file can't be found");
@@ -73,7 +79,21 @@ class ParamsLoader
         };
     }
 
+    private static function environment(): array
+    {
+        return array_filter($_SERVER, is_scalar(...)) + $_ENV + getenv();
+    }
+
     private static function loadDotenv(string $file): array
+    {
+        $before = self::environment();
+        $values = self::readDotenv($file);
+        self::$replaced += array_diff_key(array_intersect_key($before, $values), self::$added);
+        self::$added += array_diff_key($values, $before);
+        return $values;
+    }
+
+    private static function readDotenv(string $file): array
     {
         if (class_exists(\Dotenv\Dotenv::class) && class_exists(RepositoryBuilder::class) && is_callable([RepositoryBuilder::class, 'createWithDefaultAdapters'])) {
             return \Dotenv\Dotenv::create(RepositoryBuilder::createWithDefaultAdapters()->make(), dirname($file), basename($file))->load();
