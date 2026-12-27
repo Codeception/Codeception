@@ -11,7 +11,6 @@ use Codeception\Internal\Files;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Gherkin;
 use Codeception\TestInterface;
-use PHPUnit\Framework\SelfDescribing;
 use PHPUnit\Framework\TestCase;
 
 class GroupManager
@@ -106,14 +105,14 @@ class GroupManager
     }
 
     /** @return string[] */
-    public function groupsForTest(\PHPUnit\Framework\Test $test): array
+    public function groupsForTest(TestInterface|\PHPUnit\Framework\Test $test): array
     {
         $groups = match (true) {
             $test instanceof TestInterface => $test->getMetadata()->getGroups(),
             $test instanceof TestCase => array_values(array_unique(Attributes::ofMethod(new \ReflectionClass($test), $test->name())['group'] ?? [])),
             default => [],
         };
-        if (!$this->patterns || !$test instanceof SelfDescribing) {
+        if (!$this->patterns || (!$test instanceof TestInterface && !$test instanceof TestCase)) {
             return $groups;
         }
         [$file, $ofDirectories] = $this->locate($test);
@@ -125,13 +124,13 @@ class GroupManager
         $base = $metadata?->getIndex() === null ? $name : ':' . strtr($metadata->getName(), '\\', '/');
         // methods and scenarios are matched by the beginning of their names, but data sets by the whole: #1 isn't #10
         $matches = static fn(string $pattern) => str_starts_with($base, $pattern) || trim($pattern) === trim($name)
-            || ($test instanceof Gherkin && in_array(mb_strtolower($pattern), [mb_strtolower($base), ':' . mb_strtolower($metadata->getFeature())], true));
+            || ($test instanceof Gherkin && in_array(mb_strtolower($pattern), [mb_strtolower($base), ':' . mb_strtolower($test->getMetadata()->getFeature())], true));
         $matching = array_filter($this->byPath[$file], static fn(array $patterns) => in_array($name, $patterns, true) || array_any($patterns, $matches));
         return array_values(array_unique([...$groups, ...array_map(strval(...), array_keys($matching)), ...$ofDirectories]));
     }
 
     /** @return array{string, list<string>} */
-    private function locate(SelfDescribing $test): array
+    private function locate(TestInterface|TestCase $test): array
     {
         $given = $test instanceof TestInterface ? $test->getMetadata()->getFilename() : $test::class;
         if (!isset($this->files[$given])) {

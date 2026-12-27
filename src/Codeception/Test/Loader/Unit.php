@@ -11,7 +11,6 @@ use Codeception\Internal\TestCaseMethods;
 use Codeception\Lib\Parser;
 use Codeception\Test\DataProvider;
 use Codeception\Test\TestCaseWrapper;
-use PHPUnit\Framework\SkippedWithMessageException;
 use PHPUnit\Framework\TestCase;
 
 class Unit implements LoaderInterface
@@ -57,9 +56,7 @@ class Unit implements LoaderInterface
 
     private static function dataFor(\ReflectionMethod $method, \ReflectionClass $class): ?array
     {
-        try {
-            PhpUnit::skipUnlessRequirementsAreMet($class, $method);
-        } catch (SkippedWithMessageException) {
+        if (!PhpUnit::meetsRequirements($class, $method)) {
             return null; // the test skips itself, but its data may not be available
         }
         return DataProvider::getDataForMethod($method, $class);

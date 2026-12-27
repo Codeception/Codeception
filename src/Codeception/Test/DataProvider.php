@@ -54,7 +54,7 @@ class DataProvider
     {
         $object = match (true) {
             $provider->isStatic() => null,
-            $class->isSubclassOf(\PHPUnit\Framework\TestCase::class) => $class->newInstance($provider->name),
+            is_subclass_of($class->name, \PHPUnit\Framework\TestCase::class) => $class->newInstance($provider->name),
             (bool) $class->getConstructor()?->getNumberOfRequiredParameters() => $class->newInstanceWithoutConstructor(),
             default => $class->newInstance(),
         };

@@ -43,7 +43,7 @@ final readonly class Inspector
         if ($path === null && !in_array(strtolower($suite), array_map(strtolower(...), Configuration::suites()), true)) {
             [$suite, $path] = self::locate($suite, $config);
         }
-        ini_set('memory_limit', (string) $config['settings']['memory_limit']);
+        Runner::limitMemory($config['settings']['memory_limit']);
         $this->settings = Configuration::suiteSettings(Runner::suiteNamed($suite), $config);
         $this->path = $path;
     }
@@ -89,6 +89,7 @@ final readonly class Inspector
             return;
         }
         $this->output->line('Add these methods to ' . ActorGenerator::actorClass($this->settings) . ", or to any other context:\n");
+        $reaction = PhpUnit::isInstalled() ? '\PHPUnit\Framework\Assert::markTestIncomplete' : 'throw new \Codeception\Exception\Incomplete';
         $names = [];
         foreach ($snippets as $pattern => [$type, $parameters]) {
             $name = self::methodName($pattern);
@@ -101,7 +102,7 @@ final readonly class Inspector
                     #[\\Codeception\\Attribute\\$type($literal)]
                     public function $name($signature)
                     {
-                        \\PHPUnit\\Framework\\Assert::markTestIncomplete($message);
+                        $reaction($message);
                     }
 
                 PHP);

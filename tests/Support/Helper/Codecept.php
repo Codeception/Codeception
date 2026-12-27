@@ -85,6 +85,17 @@ final class Codecept extends Module
         $this->phpOptions = ['-d', "auto_prepend_file=$this->project/prepend.php"];
     }
 
+    public function haveNoPhpUnit(): void
+    {
+        $autoload = var_export(dirname(__DIR__, 3) . '/vendor/autoload.php', true);
+        $this->willPrepend(<<<PHP
+            <?php (function () {
+                \$isKept = static fn(string \$class) => !preg_match('~^(PHPUnit|SebastianBergmann\\\\\\\\(Comparator|Diff|Exporter|GlobalState|Invoker|Type))\\\\\\\\~', \$class);
+                \$this->classMap = array_filter(\$this->classMap, \$isKept, ARRAY_FILTER_USE_KEY);
+            })->call(require $autoload);
+            PHP);
+    }
+
     public function haveProgram(string $name, string $code): void
     {
         $this->writeProjectFile("bin/$name.php", "<?php $code");

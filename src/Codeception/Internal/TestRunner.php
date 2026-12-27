@@ -17,9 +17,6 @@ use Codeception\Test\Test;
 use Codeception\Test\TestCaseWrapper;
 use Codeception\TestInterface;
 use PHPUnit\Framework\Assert;
-use PHPUnit\Framework\AssertionFailedError;
-use PHPUnit\Runner\DeprecationCollector\Collector;
-use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
 final readonly class TestRunner
@@ -50,9 +47,8 @@ final readonly class TestRunner
             $this->fire(Events::TEST_BEFORE, $test);
             self::failIfBlocked($metadata);
             $test instanceof Test || throw new InvalidTestException($test::class . " can't be executed, as it doesn't extend " . Test::class);
-            Assert::resetCount();
-            $collector = DeprecationCollector::collector();
-            $collector instanceof Collector && $collector->testPrepared();
+            PhpUnit::resetAssertions();
+            PhpUnit::forgetDeprecations();
             $start = hrtime(true);
             try {
                 $coverage?->start($test);
@@ -63,7 +59,7 @@ final readonly class TestRunner
             }
         } catch (\Throwable $thrown) {
             // PHPUnit counts a call of `fail()`, which doesn't assert anything
-            if ($thrown instanceof AssertionFailedError && ($thrown->getTrace()[0]['class'] ?? '') === Assert::class && $thrown->getTrace()[0]['function'] === 'fail') {
+            if (PhpUnit::isFailedAssertion($thrown) && ($thrown->getTrace()[0]['class'] ?? '') === Assert::class && $thrown->getTrace()[0]['function'] === 'fail') {
                 $assertions--;
             }
         }
@@ -104,8 +100,8 @@ final readonly class TestRunner
     {
         if ($metadata->isBlocked()) {
             throw $metadata->getSkip() !== null
-                ? new \PHPUnit\Framework\SkippedWithMessageException($metadata->getSkip())
-                : new \PHPUnit\Framework\IncompleteTestError((string) $metadata->getIncomplete());
+                ? PhpUnit::skipped($metadata->getSkip())
+                : PhpUnit::incomplete((string) $metadata->getIncomplete());
         }
     }
 
@@ -151,6 +147,6 @@ final readonly class TestRunner
         [$class, $method] = explode(':', str_contains($name, ':') ? $name : TestOrder::className($test) . ":$name");
         return $test instanceof TestCaseWrapper && $method !== 'class' && class_exists($class) && !method_exists($class, $method)
             ? new InvalidTestException("This test depends on $name, which does not exist")
-            : new \PHPUnit\Framework\SkippedWithMessageException("This test depends on $name to pass");
+            : PhpUnit::skipped("This test depends on $name to pass");
     }
 }

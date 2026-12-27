@@ -14,6 +14,7 @@ use Codeception\Internal\Memory;
 use Codeception\Internal\ModuleHooks;
 use Codeception\Internal\Options;
 use Codeception\Internal\Outcome;
+use Codeception\Internal\PhpUnit;
 use Codeception\Internal\RemoteCoverage;
 use Codeception\Internal\Status;
 use Codeception\Internal\Terminated;
@@ -219,7 +220,12 @@ class SuiteManager
 
     private function runTests(ResultAggregator $result, ?callable $report, ?Coverage $coverage): void
     {
-        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, (bool) $this->settings['report_useless_tests']);
+        $reportsUseless = (bool) $this->settings['report_useless_tests'];
+        if ($reportsUseless && !PhpUnit::isInstalled()) {
+            $reportsUseless = false;
+            Notification::warning("'report_useless_tests' has no effect, as only PHPUnit counts assertions", '');
+        }
+        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, $reportsUseless);
         $tests = $this->suite->getTests();
         $result->remembersTests() && $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
         $fixtures = new ClassFixtures($tests);

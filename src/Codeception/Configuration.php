@@ -39,7 +39,7 @@ class Configuration
             'backup_globals' => false,
             'convert_deprecations_to_exceptions' => false,
             'error_level' => 'E_ALL & ~E_DEPRECATED',
-            'memory_limit' => '1024M',
+            'memory_limit' => null,
         ],
     ];
 

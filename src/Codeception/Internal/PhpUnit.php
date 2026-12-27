@@ -4,103 +4,205 @@ declare(strict_types=1);
 
 namespace Codeception\Internal;
 
-use PHPUnit\Event\Code\TestDox;
-use PHPUnit\Event\Code\TestDoxBuilder;
-use PHPUnit\Event\Code\TestMethod;
+use Codeception\Exception\Failure;
+use Codeception\Exception\Incomplete;
+use Codeception\Exception\Skipped;
+use Codeception\Util\ReflectionHelper;
+use PHPUnit\Event\Emitter;
 use PHPUnit\Event\Facade;
-use PHPUnit\Event\TestData\DataFromDataProvider;
-use PHPUnit\Event\TestData\DataFromTestDependency;
-use PHPUnit\Event\TestData\TestDataCollection;
-use PHPUnit\Framework\SkippedWithMessageException;
+use PHPUnit\Event\Test\Finished;
+use PHPUnit\Framework\Assert;
+use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\IncompleteTest;
+use PHPUnit\Framework\SkippedTest;
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Metadata\Api\CodeCoverage;
 use PHPUnit\Metadata\Api\Requirements;
-use PHPUnit\Metadata\Parser\Registry as MetadataRegistry;
 use PHPUnit\Runner\DeprecationCollector\Collector;
 use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
-use PHPUnit\TextUI\CliArguments\Builder;
-use PHPUnit\TextUI\Configuration\Configuration;
-use PHPUnit\TextUI\Configuration\Merger;
+use PHPUnit\Runner\Version;
+use PHPUnit\TextUI\Configuration\Builder;
 use PHPUnit\TextUI\Configuration\Registry;
-use PHPUnit\TextUI\XmlConfiguration\DefaultConfiguration;
+use PHPUnit\Util\DeepCloner;
 
 final class PhpUnit
 {
+    private static ?Emitter $emitter = null;
+
+    public static function isInstalled(): bool
+    {
+        static $isInstalled = null;
+        return $isInstalled ??= class_exists(Version::class);
+    }
+
+    public static function assertions(): int
+    {
+        return self::isInstalled() ? Assert::getCount() : 0;
+    }
+
+    public static function resetAssertions(): void
+    {
+        self::isInstalled() && Assert::resetCount();
+    }
+
+    public static function version(): string
+    {
+        return self::isInstalled() ? Version::id() : '';
+    }
+
+    public static function withInstallHint(string $message): string
+    {
+        return !self::isInstalled() && preg_match('~"PHPUnit\\\\~', $message) ? "$message\nInstall phpunit/phpunit, which this code needs" : $message;
+    }
+
     /** Assertions and test cases of PHPUnit rely on its configuration. */
     public static function prepare(): void
     {
-        self::silence();
-        $registry = new \ReflectionClass(Registry::class);
-        $emitter = Facade::emitter();
-        $sources = static fn() => [new Builder($emitter)->fromParameters([]), DefaultConfiguration::create()];
-        if (!$registry->hasProperty('instance')) {
-            // versions before 13.4 don't take the emitter, and PHP ignores surplus arguments
-            Registry::init(...[...$sources(), $emitter]);
+        if (!self::isInstalled() || self::isConfigured()) {
             return;
         }
-        $configuration = new \ReflectionClass(Configuration::class)->newLazyProxy(static fn() => new Merger($emitter)->merge(...$sources()));
-        $registry->setStaticPropertyValue('instance', $configuration);
+        new Builder()->build(['--no-configuration']);
+        DeprecationCollector::init();
+        self::$emitter = Facade::emitter();
+        // a sealed facade rejects the subscribers of bootstrap files, but unsealed events pile up
+        PhpUnitAccelerator::start() || Facade::instance()->seal();
     }
 
-    private static function silence(): void
+    private static function isConfigured(): bool
     {
-        $facade = new \ReflectionClass(Facade::class);
-        if ($facade->hasProperty('emitter')) {
-            $methods = array_map(
-                static fn(\ReflectionMethod $method) => "public function $method->name(...\$_): {$method->getReturnType()} {}",
-                new \ReflectionClass(\PHPUnit\Event\Emitter::class)->getMethods(),
-            );
-            $emitter = eval('return new class implements \PHPUnit\Event\Emitter {' . implode('', $methods) . '};');
-            // the constructors load the classes of all events
-            $instance = $facade->getStaticPropertyValue('instance') ?? $facade->newInstanceWithoutConstructor();
-            $facade->getProperty('emitter')->setValue($instance, $emitter);
-            $facade->setStaticPropertyValue('instance', $instance);
-            new \ReflectionProperty(DeprecationCollector::class, 'collector')->setValue(null, new \ReflectionClass(Collector::class)->newInstanceWithoutConstructor());
+        try {
+            Registry::get();
+            return true;
+        } catch (\Error) {
+            return false;
         }
     }
 
-    /** Sets the description that PHPUnit would create for its events, which nothing receives. */
+    public static function forgetDeprecations(): void
+    {
+        if (!self::isInstalled()) {
+            return;
+        }
+        $collector = DeprecationCollector::collector();
+        $collector instanceof Collector && $collector->testPrepared();
+    }
+
     public static function run(TestCase $case): void
     {
-        static $describe = null, $run = null;
-        $describe ??= \Closure::bind(static function (TestCase $case, TestMethod $method): void {
-            $case->testValueObjectForEvents = $method;
-        }, null, TestCase::class);
-        $describe($case, self::describe($case));
+        static $run = null;
         // renamed in PHPUnit 13.4
         $run ??= method_exists($case, 'runBare') ? 'runBare' : 'runLifecycle';
-        $case->$run();
+        try {
+            $case->$run();
+        } finally {
+            self::$emitter && self::isEndOfTestsWatched() && self::$emitter->testFinished($case->valueObjectForEvents(), $case->numberOfAssertionsPerformed());
+        }
+        // PHPUnit doesn't throw exceptions of the types that a test registers as failures
+        $case->status()->isFailure() && Assert::fail($case->status()->message());
     }
 
-    private static function describe(TestCase $case): TestMethod
+    private static function isEndOfTestsWatched(): bool
     {
-        $reflection = method_exists($case, $case->name()) ? new \ReflectionMethod($case, $case->name()) : null;
-        $data = [];
-        if ($case->usesDataProvider()) {
-            $data[] = DataFromDataProvider::from($case->dataName(), '', '');
+        static $dispatcher = null;
+        try {
+            $dispatcher ??= ReflectionHelper::readPrivateProperty(ReflectionHelper::readPrivateProperty(Facade::instance(), 'deferringDispatcher'), 'dispatcher');
+            return !empty(ReflectionHelper::readPrivateProperty($dispatcher, 'subscribers')[Finished::class]);
+        } catch (\ReflectionException) {
+            return true;
         }
-        if ($case->hasDependencyInput()) {
-            $data[] = DataFromTestDependency::from('');
+    }
+
+    /** @return array{mixed, int} */
+    public static function stateOf(TestCase $case): array
+    {
+        return [$case->status(), $case->numberOfAssertionsPerformed()];
+    }
+
+    /** @param array{mixed, int} $state */
+    public static function restoreState(TestCase $case, array $state): void
+    {
+        static $restore = null;
+        $restore ??= \Closure::bind(static fn(TestCase $case, mixed $status) => $case->status = $status, null, TestCase::class);
+        $state[1] > 0 && $case->addToAssertionCount($state[1]);
+        $restore($case, $state[0]);
+    }
+
+    public static function statusOf(\Throwable $fail): ?Status
+    {
+        return match (true) {
+            $fail instanceof Incomplete, $fail instanceof IncompleteTest => Status::Incomplete,
+            $fail instanceof Skipped, $fail instanceof SkippedTest => Status::Skipped,
+            self::isFailedAssertion($fail) => Status::Failure,
+            default => null,
+        };
+    }
+
+    public static function isFailedAssertion(\Throwable $fail): bool
+    {
+        return $fail instanceof Failure || $fail instanceof AssertionFailedError;
+    }
+
+    public static function skipped(string $reason): \Throwable
+    {
+        return self::isInstalled() ? self::thrownBy(static fn() => Assert::markTestSkipped($reason)) : new Skipped($reason);
+    }
+
+    public static function incomplete(string $reason): \Throwable
+    {
+        return self::isInstalled() ? self::thrownBy(static fn() => Assert::markTestIncomplete($reason)) : new Incomplete($reason);
+    }
+
+    private static function thrownBy(\Closure $code): \Throwable
+    {
+        try {
+            $code();
+        } catch (\Throwable $e) {
+            return $e;
         }
-        return new TestMethod(
-            $case::class,
-            $case->name(),
-            ($reflection ? $reflection->getFileName() : false) ?: 'unknown',
-            $reflection ? (int) $reflection->getStartLine() : 0,
-            new \ReflectionClass(TestDox::class)->newLazyProxy(static fn() => TestDoxBuilder::fromTestCase($case)),
-            MetadataRegistry::parser()->forClassAndMethod($case::class, $case->name()),
-            TestDataCollection::fromArray($data),
-        );
+        throw new \LogicException('Nothing was thrown');
+    }
+
+    public static function meetsRequirements(\ReflectionClass $class, \ReflectionMethod $method): bool
+    {
+        return self::missingRequirements($class, $method) === [];
     }
 
     public static function skipUnlessRequirementsAreMet(\ReflectionClass $class, \ReflectionMethod $method): void
     {
-        $missing = new Requirements(Facade::emitter())->requirementsNotSatisfiedFor($class->name, $method->name);
-        $missing && throw new SkippedWithMessageException(implode("\n", $missing));
+        $missing = self::missingRequirements($class, $method);
+        $missing && Assert::markTestSkipped(implode("\n", $missing));
+    }
+
+    private static function missingRequirements(\ReflectionClass $class, \ReflectionMethod $method): array
+    {
+        return new Requirements(Facade::emitter())->requirementsNotSatisfiedFor($class->name, $method->name);
+    }
+
+    /**
+     * @param class-string $class
+     * @param non-empty-string $method
+     * @return array{array, array}
+     */
+    public static function coverageTargets(string $class, string $method): array
+    {
+        if (!self::isInstalled()) {
+            return [[], []];
+        }
+        $metadata = new CodeCoverage();
+        return [$metadata->coversTargets($class, $method)->asArray(), $metadata->usesTargets($class, $method)->asArray()];
+    }
+
+    public static function deepClone(mixed $value): mixed
+    {
+        return DeepCloner::clone($value);
     }
 
     /** Only the error handler of PHPUnit tells the test cases about deprecations, which they may expect. */
     public static function addDeprecation(string $message): void
     {
+        if (!self::isInstalled()) {
+            return;
+        }
         $collector = DeprecationCollector::collector();
         if ($message !== '' && property_exists($collector, 'deprecations')) {
             (fn() => $this->deprecations[] = $message)->call($collector);

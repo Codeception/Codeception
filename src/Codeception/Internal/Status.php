@@ -20,10 +20,7 @@ enum Status: string
     {
         return match (true) {
             $fail instanceof UselessTestException => self::Useless,
-            $fail instanceof \PHPUnit\Framework\IncompleteTest => self::Incomplete,
-            $fail instanceof \PHPUnit\Framework\SkippedTest => self::Skipped,
-            $fail instanceof \PHPUnit\Framework\AssertionFailedError => self::Failure,
-            default => self::Error,
+            default => PhpUnit::statusOf($fail) ?? self::Error,
         };
     }
 

@@ -24,6 +24,8 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 
 final class Runner
 {
+    private const string ENOUGH_MEMORY = '1024M';
+
     private readonly ResultAggregator $result;
 
     private ?Coverage $coverage = null;
@@ -51,6 +53,13 @@ final class Runner
         PhpUnit::prepare();
     }
 
+    public static function limitMemory(int|string|null $limit): void
+    {
+        $current = ini_parse_quantity((string) ini_get('memory_limit'));
+        $limit ??= $current >= 0 && $current < ini_parse_quantity(self::ENOUGH_MEMORY) ? self::ENOUGH_MEMORY : null;
+        $limit === null || ini_set('memory_limit', (string) $limit);
+    }
+
     public function run(): ResultAggregator
     {
         if ($this->options->bootstrap) {
@@ -58,7 +67,7 @@ final class Runner
             require_once realpath($this->options->bootstrap) ?: throw new ConfigurationException("Bootstrap file {$this->options->bootstrap} can't be loaded");
         }
         $config = Configuration::config();
-        ini_set('memory_limit', (string) $config['settings']['memory_limit']);
+        self::limitMemory($config['settings']['memory_limit']);
         if (isset($config['reporters'])) {
             Notification::warning("'reporters' option is not supported! Custom reporters must be reimplemented as extensions.", '');
         }

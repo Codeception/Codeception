@@ -216,6 +216,18 @@ final class ConfigurationCest
         $I->seeInOutput('OK (1 test');
     }
 
+    #[Examples('512M', '1024M')]
+    #[Examples('2G', '2G')]
+    #[Examples('-1', '-1')]
+    public function raisesTheMemoryLimitButNeverLowersIt(CliTester $I, Example $example): void
+    {
+        $I->amInAProject("bootstrap: boot.php\nsuites: {Unit: {}}");
+        $I->writeProjectFile('tests/boot.php', "<?php ini_set('memory_limit', '$example[0]');");
+        $I->writeTest('ATest', "function testA() { \$this->assertSame('$example[1]', ini_get('memory_limit')); }");
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (1 test');
+    }
+
     public function readsEmptyParameters(CliTester $I): void
     {
         $I->amInAProject("params: [params.php]\nbootstrap: ../classes.php\nsuites: {Unit: {modules: {enabled: [{Shows: {none: %NONE%, tilde: %TILDE%, quoted: %QUOTED%, dash: %DASH%, text: %TEXT%, number: %NUMBER%}}]}}}");
