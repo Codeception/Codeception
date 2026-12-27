@@ -7,6 +7,7 @@ namespace Codeception\Command;
 use Codeception\Codecept;
 use Codeception\Internal\Command;
 use Codeception\Internal\Options;
+use Codeception\Internal\PhpUnit;
 use Codeception\Internal\Runner;
 use Codeception\Lib\Console\Output;
 use Codeception\Util\Debug;
@@ -165,7 +166,7 @@ class Run extends Command
         $output = $output instanceof Output ? $output : new Output();
         $input->getOption('debug') && $output->setVerbosity(max($output->getVerbosity(), Output::VERBOSITY_VERY_VERBOSE));
         $output->isDebugging() && Debug::setOutput($output);
-        $output->writeln('Codeception PHP Testing Framework v' . Codecept::VERSION . ' on PHP ' . PHP_VERSION . ' with PHPUnit ' . \PHPUnit\Runner\Version::id());
+        $output->writeln('Codeception PHP Testing Framework v' . Codecept::VERSION . ' on PHP ' . PHP_VERSION . (PhpUnit::isInstalled() ? ' with PHPUnit ' . PhpUnit::version() : ' without PHPUnit'));
 
         $suites = explode(',', (string) $input->getArgument('suite'));
         if (array_filter($suites, static fn(string $name) => str_starts_with($name, '*::')) && preg_grep('~^[^*]+::~', $suites)) {
@@ -185,8 +186,9 @@ class Run extends Command
         $options = Options::fromInput($input);
 
         $this->isRunning = true;
-        register_shutdown_function(function () use ($output): void {
-            if ($this->isRunning) {
+        $process = getmypid();
+        register_shutdown_function(function () use ($output, $process): void {
+            if ($this->isRunning && getmypid() === $process) {
                 $output->writeln("\n\n<error>COMMAND DID NOT FINISH PROPERLY.</error>", Output::VERBOSITY_QUIET);
                 $error = error_get_last();
                 $error && $error['type'] & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR) && $output->line("$error[message]\nin $error[file]:$error[line]");

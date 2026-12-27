@@ -8,10 +8,9 @@ use Codeception\Example;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Exception\InvalidTestException;
 use Codeception\Internal\Attributes;
+use Codeception\Internal\Status;
 use Codeception\Lib\Parser;
 use Codeception\Util\ReflectionHelper;
-use PHPUnit\Framework\IncompleteTest;
-use PHPUnit\Framework\SkippedTest;
 
 class Cest extends ScenarioTest
 {
@@ -67,7 +66,7 @@ class Cest extends ScenarioTest
 
     private static function isBlocked(\Throwable $failure): bool
     {
-        return $failure instanceof SkippedTest || $failure instanceof IncompleteTest;
+        return in_array(Status::of($failure), [Status::Skipped, Status::Incomplete], true);
     }
 
     private function callHook(string $method, ?object $I): void

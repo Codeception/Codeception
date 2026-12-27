@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codeception\Step;
 
 use Codeception\Exception\ConditionalAssertionFailed;
+use Codeception\Internal\PhpUnit;
 use Codeception\Lib\ModuleContainer;
 use Codeception\Util\Template;
 
@@ -14,7 +15,8 @@ class ConditionalAssertion extends Assertion implements GeneratedStep
     {
         try {
             return parent::run($container);
-        } catch (\PHPUnit\Framework\AssertionFailedError $failure) {
+        } catch (\Exception $failure) {
+            PhpUnit::isFailedAssertion($failure) || throw $failure;
             throw new ConditionalAssertionFailed($failure->getMessage(), 0, $failure);
         }
     }

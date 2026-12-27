@@ -6,7 +6,9 @@ namespace Codeception;
 
 use Codeception\Test\Metadata;
 
-interface TestInterface extends \PHPUnit\Framework\Test, \PHPUnit\Framework\SelfDescribing
+interface TestInterface
 {
     public function getMetadata(): Metadata;
+
+    public function toString(): string;
 }

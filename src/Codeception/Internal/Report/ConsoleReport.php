@@ -10,6 +10,7 @@ use Codeception\Event\TestEvent;
 use Codeception\Events;
 use Codeception\Internal\Options;
 use Codeception\Internal\Outcome;
+use Codeception\Internal\PhpUnit;
 use Codeception\Internal\Status;
 use Codeception\Lib\Console\Colorizer;
 use Codeception\Lib\Console\DiffFactory;
@@ -25,7 +26,6 @@ use Codeception\Test\Descriptor;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\Test\TestCaseWrapper;
 use Codeception\TestInterface;
-use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\ExpectationFailedException;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Helper\Helper;
@@ -237,7 +237,7 @@ final class ConsoleReport implements EventSubscriberInterface
             $this->output->line(' Step  ' . mb_ucfirst(trim((string) $step)));
         }
 
-        $message = trim($fail->getMessage());
+        $message = PhpUnit::withInstallHint(trim($fail->getMessage()));
         $message = $message === '' ? '(no message)' : $message;
         $isFailure = $status === Status::Failure;
         $this->output->writeln(match (true) {
@@ -353,7 +353,7 @@ final class ConsoleReport implements EventSubscriberInterface
         $comparison = $fail instanceof ExpectationFailedException ? $fail->getComparisonFailure() : null;
         $diff = $comparison ? trim(DiffFactory::diffOf($comparison)) : '';
         $trace = array_map(static fn(array $frame) => "$frame[file]:$frame[line]", self::framesOf($fail));
-        return ($fail instanceof AssertionFailedError ? '' : $fail::class . ': ') . $fail->getMessage() . ($diff === '' ? '' : "\n$diff") . "\n\n" . implode("\n", $trace);
+        return (Status::of($fail) === Status::Failure ? '' : $fail::class . ': ') . PhpUnit::withInstallHint($fail->getMessage()) . ($diff === '' ? '' : "\n$diff") . "\n\n" . implode("\n", $trace);
     }
 
     private function printSummary(ResultAggregator $result): void

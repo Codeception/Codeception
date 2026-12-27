@@ -12,7 +12,7 @@ use PHPUnit\Framework\TestCase;
 
 final class Descriptor
 {
-    public static function getTestSignature(SelfDescribing $test): string
+    public static function getTestSignature(TestInterface|Descriptive|SelfDescribing $test): string
     {
         return match (true) {
             $test instanceof Descriptive => $test->getSignature(),
@@ -21,7 +21,7 @@ final class Descriptor
         };
     }
 
-    public static function getTestSignatureUnique(SelfDescribing $test): string
+    public static function getTestSignatureUnique(TestInterface|Descriptive|SelfDescribing $test): string
     {
         $metadata = method_exists($test, 'getMetadata') ? $test->getMetadata() : null;
         $suffix = '';
@@ -46,12 +46,12 @@ final class Descriptor
         return substr(sha1($json), 0, 7);
     }
 
-    public static function getTestAsString(SelfDescribing $test): string
+    public static function getTestAsString(TestInterface|Descriptive|SelfDescribing $test): string
     {
         return $test->toString();
     }
 
-    public static function getTestFileName(SelfDescribing $test): string
+    public static function getTestFileName(TestInterface|Descriptive|SelfDescribing $test): string
     {
         $file = match (true) {
             $test instanceof Descriptive => $test->getFileName(),
@@ -60,12 +60,12 @@ final class Descriptor
         return codecept_relative_path((string) realpath($file) ?: $file);
     }
 
-    public static function getTestFullName(SelfDescribing $test): string
+    public static function getTestFullName(TestInterface|Descriptive|SelfDescribing $test): string
     {
         return self::getTestFileName($test) . self::getNameInFile($test);
     }
 
-    public static function getNameInFile(SelfDescribing $test): string
+    public static function getNameInFile(TestInterface|Descriptive|SelfDescribing $test): string
     {
         $name = match (true) {
             $test instanceof Cept => '',

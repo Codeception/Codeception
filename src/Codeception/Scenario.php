@@ -6,10 +6,10 @@ namespace Codeception;
 
 use Codeception\Event\StepEvent;
 use Codeception\Exception\ConditionalAssertionFailed;
+use Codeception\Internal\PhpUnit;
 use Codeception\Step\Comment;
 use Codeception\Step\Meta;
 use Codeception\Test\Metadata;
-use PHPUnit\Framework\Assert;
 
 class Scenario
 {
@@ -169,12 +169,12 @@ class Scenario
 
     public function skip(string $message = ''): never
     {
-        Assert::markTestSkipped($message);
+        throw PhpUnit::skipped($message);
     }
 
     public function incomplete(string $message = ''): never
     {
-        Assert::markTestIncomplete($message);
+        throw PhpUnit::incomplete($message);
     }
 
     public function __clone()

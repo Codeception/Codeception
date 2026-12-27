@@ -6,7 +6,6 @@ namespace Codeception\Coverage;
 
 use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
-use PHPUnit\Util\Filesystem;
 use SebastianBergmann\CodeCoverage\CodeCoverage;
 use SebastianBergmann\CodeCoverage\Filter as PhpUnitFilter;
 
@@ -30,11 +29,15 @@ class Filter
 
     private static function cache(): string|false
     {
-        $user = Filesystem::currentUserId();
+        $file = @tmpfile();
+        $user = $file ? fstat($file)['uid'] ?? null : null;
         $directory = sys_get_temp_dir() . "/codeception-coverage-$user";
-        $isPrivate = PHP_OS_FAMILY === 'Windows'
-            ? @Filesystem::createDirectory($directory)
-            : $user !== false && @Filesystem::createPrivateDirectory($directory, $user);
+        @mkdir($directory, 0o700);
+        if ($user === null || is_link($directory) || !is_dir($directory)) {
+            return false;
+        }
+        // the cache is unserialized, so no other user may write to it
+        $isPrivate = PHP_OS_FAMILY === 'Windows' || (@fileowner($directory) === $user && ((int) @fileperms($directory) & 0o022) === 0);
         return $isPrivate ? $directory : false;
     }
 

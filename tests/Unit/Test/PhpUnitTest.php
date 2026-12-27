@@ -4,68 +4,88 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Test;
 
+use Codeception\Exception\Failure;
+use Codeception\Exception\Incomplete;
+use Codeception\Exception\Skipped;
 use Codeception\Internal\Helpers;
 use Codeception\Internal\PhpUnit;
+use Codeception\Internal\PhpUnitAccelerator;
+use Codeception\Internal\Status;
 use Codeception\Internal\TestCaseMethods;
 use Codeception\Test\TestCaseWrapper;
 use Codeception\Test\Unit;
-use PHPUnit\Event\Code\TestMethod;
-use PHPUnit\Event\Code\TestMethodBuilder;
 use PHPUnit\Event\Facade;
+use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\PostCondition;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\IncompleteTest;
+use PHPUnit\Framework\SelfDescribing;
+use PHPUnit\Framework\SkippedTest;
 use PHPUnit\Framework\TestCase;
-use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
-use PHPUnit\TextUI\Configuration\Configuration;
 use PHPUnit\TextUI\Configuration\Registry;
 use Tests\Support\UnitTestCase;
 
 final class PhpUnitTest extends UnitTestCase
 {
-    #[TestWith([null])]
-    #[TestWith([[1, 'b']])]
-    public function testDescribesTestsForEventsLikePhpunit(?array $data): void
+    public function testUsesInternalsOfPhpunitInOnePlace(): void
     {
-        $case = new HooksTest('testMarked');
-        $data === null || $case->setData('some set', $data);
-        $expected = TestMethodBuilder::fromTestCase($case);
-        $description = new \ReflectionMethod(PhpUnit::class, 'describe')->invoke(null, $case);
-        $identity = static fn(TestMethod $test) => [$test->id(), $test->file(), $test->line(), $test->testDox()->prettifiedMethodName(), $test->metadata()->count()];
-        self::assertSame($identity($expected), $identity($description));
-    }
-
-    public function testKnowsWherePhpunitKeepsTheDescription(): void
-    {
-        self::assertSame(TestMethod::class, new \ReflectionProperty(TestCase::class, 'testValueObjectForEvents')->getType()?->getName());
-    }
-
-    public function testBuildsTheConfigurationWhenItIsNeeded(): void
-    {
-        $registry = new \ReflectionClass(Registry::class);
-        $original = Registry::get();
-        $class = new \ReflectionClass(Configuration::class);
-        $facades = array_map(static fn(string $name) => new \ReflectionClass($name), [Facade::class, DeprecationCollector::class]);
-        $states = array_map(static fn(\ReflectionClass $facade) => $facade->getStaticProperties(), $facades);
-        $emitter = $facades[0]->hasProperty('emitter') ? new \ReflectionProperty(Facade::class, 'emitter') : null;
-        $events = Facade::emitter();
-        try {
-            PhpUnit::prepare();
-            $configuration = Registry::get();
-            self::assertTrue($class->isUninitializedLazyObject($configuration));
-            $registry->setStaticPropertyValue('instance', $original);
-            self::assertFalse($configuration->backupGlobals());
-            self::assertFalse($class->isUninitializedLazyObject($configuration));
-            self::assertSame($original, Registry::get());
-        } finally {
-            $registry->setStaticPropertyValue('instance', $original);
-            foreach ($facades as $i => $facade) {
-                array_map($facade->setStaticPropertyValue(...), array_keys($states[$i]), $states[$i]);
+        $source = dirname(__DIR__, 3);
+        $found = [];
+        foreach ([$source . '/src', $source . '/ext'] as $directory) {
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS)) as $file) {
+                preg_match_all('~\\\\?PHPUnit(?:\\\\+\w+)+~', (string) file_get_contents((string) $file), $matches);
+                foreach (array_unique($matches[0]) as $name) {
+                    $class = trim(preg_replace('~\\\\+~', '\\', $name) ?? '', '\\');
+                    if ((class_exists($class) || interface_exists($class)) && str_contains((string) new \ReflectionClass($class)->getDocComment(), '@internal')) {
+                        $found[basename((string) $file, '.php')][] = $class;
+                    }
+                }
             }
-            $emitter?->setValue($states[0]['instance'], $events);
         }
+        unset($found['PhpUnit'], $found['PhpUnitAccelerator']);
+        ksort($found);
+        self::assertSame([
+            'Descriptor' => [SelfDescribing::class],
+            'Failure' => [AssertionFailedError::class],
+            'Incomplete' => [IncompleteTest::class],
+            'KnownToPhpUnit' => [SelfDescribing::class],
+            'Skipped' => [SkippedTest::class],
+        ], $found);
+    }
+
+    #[TestWith([Fitting::class, true])]
+    #[TestWith([WithReference::class, false])]
+    #[TestWith([WithResult::class, false])]
+    #[TestWith([WithStatic::class, false])]
+    #[TestWith([WithParent::class, false])]
+    #[TestWith([WithProperty::class, false])]
+    #[TestWith([WithMagic::class, false])]
+    public function testReplacesOnlyInterfacesThatItUnderstands(string $interface, bool $isReplaced): void
+    {
+        $silent = new \ReflectionMethod(PhpUnitAccelerator::class, 'silent')->invoke(null, new \ReflectionClass($interface));
+        self::assertSame($isReplaced, $silent instanceof $interface);
+        $silent instanceof Fitting && $silent->tell('it', 5);
+    }
+
+    public function testLeavesARunOfPhpunitAlone(): void
+    {
+        $before = [Registry::get(), Facade::emitter()];
+        PhpUnit::prepare();
+        self::assertSame($before, [Registry::get(), Facade::emitter()]);
+    }
+
+    public function testKnowsTheExceptionsOfPhpunitAndItsOwn(): void
+    {
+        $skipped = PhpUnit::skipped('later');
+        self::assertSame([Status::Skipped, 'later'], [Status::of($skipped), $skipped->getMessage()]);
+        self::assertSame(Status::Incomplete, Status::of(PhpUnit::incomplete('todo')));
+        self::assertSame([Status::Skipped, Status::Incomplete, Status::Failure], array_map(Status::of(...), [new Skipped(), new Incomplete(), new Failure()]));
+        self::assertInstanceOf(SkippedTest::class, new Skipped());
+        self::assertInstanceOf(IncompleteTest::class, new Incomplete());
+        self::assertSame(Status::Error, Status::of(new \LogicException()));
     }
 
     public function testCreatesHelpersOfTheConsoleWhenTheyAreNeeded(): void
@@ -99,6 +119,40 @@ final class PhpUnitTest extends UnitTestCase
         self::assertNotSame($first->getMetadata(), $second->getMetadata());
         self::assertSame($case->getScenario(), $first->getScenario());
     }
+}
+
+interface Fitting
+{
+    public function tell(string $text, int ...$numbers): void;
+}
+
+interface WithReference
+{
+    public function tell(string &$text): void;
+}
+
+interface WithResult
+{
+    public function tell(): string;
+}
+
+interface WithParent extends \Countable
+{
+}
+
+interface WithProperty
+{
+    public string $name { get; }
+}
+
+interface WithMagic
+{
+    public function __clone(): void;
+}
+
+interface WithStatic
+{
+    public static function tell(): void;
 }
 
 final class PlainTest extends TestCase

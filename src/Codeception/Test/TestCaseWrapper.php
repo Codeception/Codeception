@@ -10,10 +10,7 @@ use Codeception\Scenario;
 use Codeception\Subscriber\ErrorHandler;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\TestInterface;
-use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\TestCase;
-use PHPUnit\Framework\TestStatus\TestStatus;
-use PHPUnit\Util\DeepCloner;
 
 class TestCaseWrapper extends Test
 {
@@ -31,9 +28,8 @@ class TestCaseWrapper extends Test
 
     private array $data = [];
 
-    private ?TestStatus $status = null;
-
-    private int $assertions = 0;
+    /** @var array{mixed, int}|null */
+    private ?array $state = null;
 
     private ?Scenario $scenario = null;
 
@@ -102,7 +98,7 @@ class TestCaseWrapper extends Test
 
     private function createTestCase(): TestCase
     {
-        static $restore = null, $connect = null;
+        static $connect = null;
         $case = new $this->class($this->method);
         if ($this->dataName !== '' || $this->data) {
             $case->setData($this->dataName, $this->data);
@@ -111,10 +107,8 @@ class TestCaseWrapper extends Test
             $connect ??= \Closure::bind(static fn(Unit $case, ?Metadata $metadata, ?Scenario $scenario) => [$case->metadata, $case->scenario] = [$metadata, $scenario], null, Unit::class);
             $connect($case, $this->metadata, $this->scenario);
         }
-        if ($this->status) {
-            $restore ??= \Closure::bind(static fn(TestCase $case, TestStatus $status) => $case->status = $status, null, TestCase::class);
-            $this->assertions > 0 && $case->addToAssertionCount($this->assertions);
-            $restore($case, $this->status);
+        if ($this->state) {
+            PhpUnit::restoreState($case, $this->state);
             $this->scenario && $case instanceof Unit && self::attach($this->scenario, $case);
         }
         return $case;
@@ -134,7 +128,7 @@ class TestCaseWrapper extends Test
         if (!$case) {
             return $this->scenario;
         }
-        [$this->dataName, $this->data, $this->status, $this->assertions] = [$case->dataName(), $case->providedData(), $case->status(), $case->numberOfAssertionsPerformed()];
+        [$this->dataName, $this->data, $this->state] = [$case->dataName(), $case->providedData(), PhpUnit::stateOf($case)];
         if ($case instanceof Unit) {
             $scenarioOf ??= \Closure::bind(static fn(Unit $case) => $case->scenario, null, Unit::class);
             $this->scenario = $scenarioOf($case);
@@ -162,8 +156,6 @@ class TestCaseWrapper extends Test
         $this->configureBackups($case);
         ErrorHandler::run($this->getMetadata()->getParam(), static fn() => PhpUnit::run($case));
         self::$results[$this->getSignature()] = $case->result();
-        // PHPUnit doesn't throw exceptions of the types that a test registers as failures
-        $case->status()->isFailure() && throw new AssertionFailedError($case->status()->message());
     }
 
     /**
@@ -178,7 +170,7 @@ class TestCaseWrapper extends Test
             if (array_key_exists($name, self::$results)) {
                 $result = self::$results[$name];
                 $input[$name] = match (true) {
-                    (bool) preg_match('~^clone\s~', $dependency) => DeepCloner::clone($result),
+                    (bool) preg_match('~^clone\s~', $dependency) => PhpUnit::deepClone($result),
                     is_object($result) && preg_match('~^shallow\s?clone\s~i', $dependency) => clone $result,
                     default => $result,
                 };
@@ -206,7 +198,7 @@ class TestCaseWrapper extends Test
     /** Some assertions are only known to the test case, such as expectations of mocks. */
     public function getNumAssertions(): int
     {
-        return parent::getNumAssertions() + ($this->testCase ? $this->testCase->numberOfAssertionsPerformed() : $this->assertions);
+        return parent::getNumAssertions() + ($this->testCase ? $this->testCase->numberOfAssertionsPerformed() : $this->state[1] ?? 0);
     }
 
     public function getOutput(): string

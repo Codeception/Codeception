@@ -56,6 +56,12 @@ composer require --dev "codeception/codeception:6.0.0-RC2 as 5.4.0" codeception/
 
 The alias stays at this version, so raise it with each release. The modules asserts, cli, db, doctrine, filesystem, laravel, phpbrowser, rest, symfony and webdriver don't need one.
 
+PHPUnit is part of the installation. Projects that have no unit tests and don't use its assertions, which most modules do, can leave it out in their `composer.json`:
+
+```json
+"replace": {"phpunit/phpunit": "*"}
+```
+
 Packages that extend the core itself need a release for version 6, among them wp-browser, Magento's MFTF and Spryker's Testify.
 
 See the [changelog](CHANGELOG-6.x.md) when upgrading.

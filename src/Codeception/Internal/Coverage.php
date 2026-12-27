@@ -13,7 +13,6 @@ use Codeception\Lib\Interfaces\Remote;
 use Codeception\Lib\Notification;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Test;
-use PHPUnit\Runner\Version as PhpUnitVersion;
 use SebastianBergmann\CodeCoverage\CodeCoverage;
 use SebastianBergmann\CodeCoverage\Exception as CodeCoverageException;
 use SebastianBergmann\CodeCoverage\Report;
@@ -177,7 +176,7 @@ final class Coverage
         }
         $facade = class_exists(Report\Facade::class) ? Report\Facade::fromObject($coverage) : null;
         $generator = ', <a href="https://codeception.com">Codeception</a> and <a href="https://phpunit.de/">PHPUnit</a>';
-        $version = PhpUnitVersion::id();
+        $version = PhpUnit::version();
         $problem = null;
         foreach (array_filter($this->reports) as $type => $file) {
             $path = codecept_is_path_absolute($file) ? $file : $directory . $file;

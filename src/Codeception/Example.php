@@ -13,6 +13,6 @@ class Example extends \ArrayObject
 
     public function offsetGet(mixed $key): mixed
     {
-        return $this->offsetExists($key) ? parent::offsetGet($key) : throw new \PHPUnit\Framework\AssertionFailedError("Example $key doesn't exist");
+        return $this->offsetExists($key) ? parent::offsetGet($key) : throw new Exception\Failure("Example $key doesn't exist");
     }
 }

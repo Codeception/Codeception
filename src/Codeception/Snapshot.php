@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Codeception;
 
 use Codeception\Exception\ContentNotFound;
+use Codeception\Exception\Failure;
+use Codeception\Internal\PhpUnit;
 use Codeception\Util\Debug;
-use PHPUnit\Framework\AssertionFailedError;
 
 abstract class Snapshot
 {
@@ -40,7 +41,8 @@ abstract class Snapshot
         }
         try {
             $this->compare($data);
-        } catch (AssertionFailedError $failure) {
+        } catch (\Exception $failure) {
+            PhpUnit::isFailedAssertion($failure) || throw $failure;
             Debug::debug('Snapshot assertion failed');
             if ($this->refresh ?? Debug::confirm('Should we update snapshot with fresh data? (Y/n)')) {
                 $this->dataSet = $data;
@@ -48,7 +50,7 @@ abstract class Snapshot
                 Debug::debug('Snapshot data updated');
                 return;
             }
-            throw $this->showDiff ? $failure : new AssertionFailedError($failure->getMessage(), 0, $failure);
+            throw $this->showDiff ? $failure : new Failure($failure->getMessage(), 0, $failure);
         }
     }
 
@@ -56,7 +58,8 @@ abstract class Snapshot
     {
         try {
             $this->assertData($data);
-        } catch (AssertionFailedError $failure) {
+        } catch (\Exception $failure) {
+            PhpUnit::isFailedAssertion($failure) || throw $failure;
             $saved = $this->saveAsJson ? self::asArrays($data) : $data;
             $saved === $data ? throw $failure : $this->assertData($saved);
         }

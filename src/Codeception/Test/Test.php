@@ -6,18 +6,18 @@ namespace Codeception\Test;
 
 use Codeception\Coverage\PhpCodeCoverageFactory;
 use Codeception\Exception\TestRuntimeException;
+use Codeception\Internal\PhpUnit;
 use Codeception\Test\Interfaces\Descriptive;
+use Codeception\Test\Interfaces\KnownToPhpUnit;
 use Codeception\Test\Interfaces\Reported;
 use Codeception\TestInterface;
-use PHPUnit\Framework\Assert;
-use PHPUnit\Metadata\Api\CodeCoverage;
 use SebastianBergmann\CodeCoverage\Test\Target\TargetCollection;
 use SebastianBergmann\CodeCoverage\Test\TestSize;
 use SebastianBergmann\CodeCoverage\Test\TestSize\TestSize as LegacyTestSize;
 use SebastianBergmann\CodeCoverage\Test\TestStatus;
 use SebastianBergmann\CodeCoverage\Test\TestStatus\TestStatus as LegacyTestStatus;
 
-abstract class Test implements TestInterface, Descriptive, Reported
+abstract class Test implements TestInterface, Descriptive, Reported, KnownToPhpUnit
 {
     public const string STATUS_OK = 'ok';
     public const string STATUS_FAIL = 'fail';
@@ -51,7 +51,7 @@ abstract class Test implements TestInterface, Descriptive, Reported
 
     public function getNumAssertions(): int
     {
-        return Assert::getCount() + $this->additionalAssertions;
+        return PhpUnit::assertions() + $this->additionalAssertions;
     }
 
     public function addToAssertionCount(int $count): void
@@ -66,7 +66,7 @@ abstract class Test implements TestInterface, Descriptive, Reported
 
     public function markTestSkipped(string $message = ''): never
     {
-        Assert::markTestSkipped($message);
+        throw PhpUnit::skipped($message);
     }
 
     public function codeCoverageStart(): void
@@ -102,13 +102,13 @@ abstract class Test implements TestInterface, Descriptive, Reported
             return false;
         }
         [$class, $method] = $this->getImplementation();
-        return $class && $method ? new CodeCoverage()->coversTargets($class, $method)->asArray() : [];
+        return $class && $method ? PhpUnit::coverageTargets($class, $method)[0] : [];
     }
 
     public function getLinesToBeUsed(): array
     {
         [$class, $method] = $this->getImplementation();
-        return $class && $method ? new CodeCoverage()->usesTargets($class, $method)->asArray() : [];
+        return $class && $method ? PhpUnit::coverageTargets($class, $method)[1] : [];
     }
 
     /** @return array{class-string|null, string} */

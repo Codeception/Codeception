@@ -21,12 +21,17 @@
     </rule>
     <rule ref="PSR1.Classes.ClassDeclaration">
         <exclude-pattern>tests/*</exclude-pattern>
+        <exclude-pattern>src/Codeception/Exception/(Failure|Incomplete|Skipped).php</exclude-pattern>
+        <exclude-pattern>src/Codeception/Test/Interfaces/KnownToPhpUnit.php</exclude-pattern>
     </rule>
     <rule ref="PSR1.Files.SideEffects">
         <exclude-pattern>tools/*</exclude-pattern>
     </rule>
     <rule ref="Generic.Arrays.DisallowLongArraySyntax"/>
-    <rule ref="Generic.Classes.DuplicateClassName"/>
+    <rule ref="Generic.Classes.DuplicateClassName">
+        <exclude-pattern>src/Codeception/Exception/(Failure|Incomplete|Skipped).php</exclude-pattern>
+        <exclude-pattern>src/Codeception/Test/Interfaces/KnownToPhpUnit.php</exclude-pattern>
+    </rule>
     <rule ref="Generic.CodeAnalysis.EmptyPHPStatement"/>
     <rule ref="Generic.CodeAnalysis.ForLoopShouldBeWhileLoop"/>
     <rule ref="Generic.CodeAnalysis.JumbledIncrementer"/>

@@ -75,7 +75,7 @@ final class DryModules extends ModuleContainer
         }
         $reflection = new \ReflectionClass($class);
         return match (true) {
-            !$reflection->isInternal() || ($reflection->isInterface() && !in_array($class, self::RESERVED, true)) => $reflection->isFinal() ? null : Stub::makeEmpty($class),
+            !$reflection->isInternal() || ($reflection->isInterface() && !in_array($class, self::RESERVED, true)) => $reflection->isFinal() || !PhpUnit::isInstalled() ? null : Stub::makeEmpty($class),
             $reflection->isInstantiable() && !$reflection->isFinal() => $reflection->newInstanceWithoutConstructor(),
             default => null,
         };
