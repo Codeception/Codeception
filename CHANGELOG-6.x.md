@@ -1,4 +1,4 @@
-#### Unreleased
+#### 6.0.0-RC3
 
 **Independent of PHPUnit:**
 
