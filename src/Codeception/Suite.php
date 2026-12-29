@@ -7,6 +7,7 @@ namespace Codeception;
 use Codeception\Event\FailEvent;
 use Codeception\Event\SuiteEvent;
 use Codeception\Event\TestEvent;
+use Codeception\Exception\InvalidTestException;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Interfaces\Dependent;
 use Codeception\Test\Test;
@@ -43,9 +44,7 @@ class Suite
      */
     private array $tests = [];
 
-    /**
-     * @var array<int, true> IDs of the tests already visited by getDependencies()
-     */
+    /** @var array<int, true> */
     private array $visited = [];
 
     public function __construct(private readonly EventDispatcher $dispatcher, private readonly string $name = '')
@@ -88,6 +87,7 @@ class Suite
             return;
         }
 
+        $needs = $this->getCircularCandidates();
         $this->dispatcher->dispatch(new SuiteEvent($this), 'suite.start');
 
         foreach ($this->tests as $test) {
@@ -95,6 +95,18 @@ class Suite
                 break;
             }
             $this->dispatcher->dispatch(new TestEvent($test), Events::TEST_START);
+
+            $others = $needs === [] ? null : $this->findCircularDependency(Descriptor::getTestSignature($test), $needs);
+            if ($others !== null) {
+                $test->setResultAggregator($result);
+                $result->addTest($test);
+                $message = 'This test depends on itself' . ($others === [] ? '' : ', through ' . implode(', ', $others));
+                $failEvent = new FailEvent($test, new InvalidTestException($message), 0);
+                $result->addError($failEvent);
+                $this->fire(Events::TEST_ERROR, $failEvent);
+                $this->dispatcher->dispatch(new TestEvent($test, 0), Events::TEST_END);
+                continue;
+            }
 
             if ($test instanceof TestInterface && $test->getMetadata()->isBlocked()) {
                 $result->addTest($test);
@@ -163,11 +175,13 @@ class Suite
         if (!$test instanceof Dependent) {
             return [$test];
         }
-        if (isset($this->visited[spl_object_id($test)])) {
+        $id = spl_object_id($test);
+        if (isset($this->visited[$id])) {
             // added before, or part of a circular dependency
             return [];
         }
-        $this->visited[spl_object_id($test)] = true;
+        $this->visited[$id] = true;
+
         $tests = [];
         foreach ($test->fetchDependencies() as $requiredTestName) {
             $required = $this->findMatchedTest($requiredTestName);
@@ -189,6 +203,54 @@ class Suite
             }
         }
 
+        return null;
+    }
+
+    /**
+     * @return array<string, string[]> dependencies of the tests that are part of a circular dependency or depend on one
+     */
+    private function getCircularCandidates(): array
+    {
+        $needs = [];
+        foreach ($this->tests as $test) {
+            if ($test instanceof Dependent && ($dependencies = $test->fetchDependencies()) !== []) {
+                $signature = Descriptor::getTestSignature($test);
+                $needs[$signature] = [...$needs[$signature] ?? [], ...$dependencies];
+            }
+        }
+        // the tests are ordered, so without a circle nothing is left of the dependencies of a test when it is reached
+        foreach ($needs as $signature => $dependencies) {
+            $needs[$signature] = array_filter($dependencies, static fn(string $needed): bool => isset($needs[$needed]));
+            if ($needs[$signature] === []) {
+                unset($needs[$signature]);
+            }
+        }
+        return $needs;
+    }
+
+    /**
+     * @param array<string, string[]> $needs
+     * @return string[]|null other tests of the shortest circle the test is in, null if it is in none
+     */
+    private function findCircularDependency(string $start, array $needs): ?array
+    {
+        $previous = [$start => null];
+        $queue = [$start];
+        for ($i = 0; $i < count($queue); $i++) {
+            foreach ($needs[$queue[$i]] ?? [] as $needed) {
+                if ($needed === $start) {
+                    $others = [];
+                    for ($name = $queue[$i]; $name !== $start; $name = $previous[$name]) {
+                        $others[] = $name;
+                    }
+                    return array_reverse($others);
+                }
+                if (isset($needs[$needed]) && !array_key_exists($needed, $previous)) {
+                    $previous[$needed] = $queue[$i];
+                    $queue[] = $needed;
+                }
+            }
+        }
         return null;
     }
 
@@ -238,14 +300,6 @@ class Suite
     public function getTests(): array
     {
         return $this->tests;
-    }
-
-    /**
-     * @param Test[] $tests
-     */
-    public function setTests(array $tests): void
-    {
-        $this->tests = $tests;
     }
 
     public function getTestCount(): int

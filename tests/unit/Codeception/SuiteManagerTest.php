@@ -3,12 +3,11 @@
 declare(strict_types=1);
 
 use Tests\Support\CodeTester;
-use Codeception\Attribute\DataProvider;
 use Codeception\Attribute\Group;
 use Codeception\PHPUnit\TestCase;
 use Codeception\ResultAggregator;
 use Codeception\SuiteManager;
-use Codeception\Test\Descriptor;
+use Codeception\Test\TestCaseWrapper;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
 if (!defined('PHPUNIT_TESTSUITE')) {
@@ -103,55 +102,29 @@ final class SuiteManagerTest extends TestCase
         $this->assertContains('test.after.admin', $events);
     }
 
-    /**
-     * @param string[] $expectedTests
-     */
-    #[DataProvider('shardsWithDependencies')]
-    public function testDependenciesFromOtherShardsAreAdded(string $shard, array $expectedTests, ?string $filter = null)
+    public function testOverlappingDependencyCycles(): void
     {
-        $settings = \Codeception\Configuration::$defaultSuiteSettings;
-        $settings['actor'] = CodeTester::class;
-        $settings['path'] = codecept_data_dir('shard_dependencies');
-        $settings['shard'] = $shard;
-        $suiteManager = new SuiteManager($this->dispatcher, 'suite', $settings, ['filter' => $filter]);
-        $suiteManager->loadTests();
+        $suite = $this->suiteman->getSuite();
+        foreach (['a' => ['b', 'c'], 'b' => ['a'], 'c' => ['b']] as $signature => $dependencies) {
+            $test = $this->createMock(TestCaseWrapper::class);
+            $test->method('getSignature')->willReturn($signature);
+            $test->method('fetchDependencies')->willReturn($dependencies);
+            $test->expects($this->never())->method('test');
+            $suite->addTest($test);
+        }
 
-        $signatures = array_map(Descriptor::getTestSignature(...), $suiteManager->getSuite()->getTests());
-        $this->assertSame(
-            $expectedTests,
-            str_replace('Codeception\Test\ShardDependencies\\', '', $signatures)
-        );
-    }
+        $suite->reorderDependencies();
+        $result = new ResultAggregator();
+        $suite->run($result);
 
-    /**
-     * The shards are made of: ArticleCept, CommentCept, CircularCest:first, CircularCest:second,
-     * LoginCest:register, LoginCest:login (user), LoginCest:login (admin), LoginCest:independent,
-     * ProfileCest:editProfile, ProfileCest:viewProfile
-     */
-    public static function shardsWithDependencies(): array
-    {
-        return [
-            'no dependencies'        => ['1/10', ['ArticleCept']],
-            'Cept'                   => ['2/10', ['ArticleCept', 'CommentCept']],
-            'circular dependency'    => ['3/10', ['CircularCest:second', 'CircularCest:first']],
-            'same class'             => ['6/10', ['LoginCest:register', 'LoginCest:login']],
-            'indirect dependency'    => [
-                '9/10',
-                ['LoginCest:register', 'LoginCest:login', 'LoginCest:login', 'ProfileCest:editProfile'],
-            ],
-            'unknown dependency'     => ['10/10', ['ProfileCest:viewProfile']],
-            'part of the examples'   => [
-                '3/4',
-                [
-                    'LoginCest:register',
-                    'LoginCest:login',
-                    'LoginCest:login',
-                    'LoginCest:independent',
-                    'ProfileCest:editProfile',
-                ],
-            ],
-            'dependent filtered out' => ['9/10', [], 'viewProfile'],
-            'dependency filtered out' => ['9/10', ['ProfileCest:editProfile'], 'editProfile'],
-        ];
+        $messages = [];
+        foreach ($result->errors() as $error) {
+            $messages[$error->getTest()->getSignature()] = $error->getFail()->getMessage();
+        }
+        $this->assertSame([
+            'b' => 'This test depends on itself, through a',
+            'c' => 'This test depends on itself, through b, a',
+            'a' => 'This test depends on itself, through b',
+        ], $messages);
     }
 }

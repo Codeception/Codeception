@@ -210,6 +210,11 @@ abstract class Test extends TestWrapper implements TestInterface, Interfaces\Des
         return false;
     }
 
+    public function setResultAggregator(ResultAggregator $resultAggregator): void
+    {
+        $this->resultAggregator = $resultAggregator;
+    }
+
     public function getResultAggregator(): ResultAggregator
     {
         if (!$this->resultAggregator instanceof ResultAggregator) {
