@@ -118,7 +118,7 @@ final class OrderCest
 
         $I->amInPath('tests/data/sandbox');
         $I->writeToFile("tests/unit/{$class}.php", $code . '}');
-        $I->executeFailCommand("run unit {$class}.php{$filter} -v --no-colors -o 'settings: memory_limit: 64M'");
+        $I->executeFailCommand("run unit {$class}.php{$filter} -v --no-colors -o \"settings: memory_limit: 64M\"");
         $I->seeResultCodeIs($filter === '' ? 1 : 0);
         foreach ($messages as $message) {
             $I->seeInShellOutput('This test depends on ' . $message);
