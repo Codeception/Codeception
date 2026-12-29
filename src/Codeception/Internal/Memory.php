@@ -20,7 +20,7 @@ final class Memory
 
     public private(set) ?\Throwable $failure = null;
 
-    public function __construct()
+    public function __construct(private readonly bool $releasesStringables = false)
     {
         $this->usage = memory_get_usage();
     }
@@ -36,7 +36,7 @@ final class Memory
                 $test instanceof ScenarioDriven => $test->getScenario(),
                 default => null,
             };
-            $scenario && self::releaseSteps($scenario);
+            $scenario && self::releaseSteps($scenario, $this->releasesStringables);
             if (memory_get_usage() > 2 * $this->usage) {
                 gc_collect_cycles();
                 $this->usage = memory_get_usage();
@@ -48,7 +48,7 @@ final class Memory
         }
     }
 
-    public static function releaseSteps(Scenario $scenario): void
+    public static function releaseSteps(Scenario $scenario, bool $releasesStringables = false): void
     {
         static $forget = null, $forgetCode = null, $replace = null;
         $forget ??= \Closure::bind(static fn(Scenario $scenario) => $scenario->metaCall = [], null, Scenario::class);
@@ -60,7 +60,7 @@ final class Memory
             for ($one = $step; $one; $one = $one === $step ? $step->getMetaStep() : null) {
                 $arguments = $one->getArguments();
                 if (self::holdsObjects($arguments) && isset(self::STEPS[$one::class])) {
-                    $printed = array_map(self::printed(...), $arguments);
+                    $printed = array_map(static fn(mixed $argument) => self::printed($argument, $releasesStringables), $arguments);
                     $printed === $arguments || $replace($one, $printed);
                 }
             }
@@ -77,15 +77,22 @@ final class Memory
         return false;
     }
 
-    /** Objects with a text stay, as asking for it runs code of the project. */
-    private static function printed(mixed $argument, int $depth = 0): mixed
+    /** Objects with a text stay unless the settings release them, as asking for it runs code of the project. */
+    private static function printed(mixed $argument, bool $releasesStringables, int $depth = 0): mixed
     {
         if (is_array($argument)) {
             return match (true) {
                 $depth > 7 => '...',
-                array_any($argument, static fn(mixed $item) => is_array($item) || is_object($item)) => array_map(static fn(mixed $item) => self::printed($item, $depth + 1), $argument),
+                array_any($argument, static fn(mixed $item) => is_array($item) || is_object($item)) => array_map(static fn(mixed $item) => self::printed($item, $releasesStringables, $depth + 1), $argument),
                 default => $argument,
             };
+        }
+        if ($releasesStringables && $argument instanceof \Stringable && !$argument instanceof FormattedOutput) {
+            try {
+                return (string) $argument;
+            } catch (\Throwable) {
+                return get_debug_type($argument);
+            }
         }
         $hasText = !is_object($argument) || $argument instanceof \Stringable || $argument instanceof FormattedOutput || $argument instanceof Constraint || $argument instanceof \UnitEnum;
         return $hasText ? $argument : \Closure::bind(static fn() => Step::simplify($argument), null, Step::class)();

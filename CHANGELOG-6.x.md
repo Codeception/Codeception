@@ -1,3 +1,9 @@
+#### Unreleased
+
+**Less memory, if asked:**
+
+* With `settings: release_stringable_step_arguments: true`, passed tests also free the objects with a text of their own that they gave to steps, such as Doctrine entities with `__toString()`, and keep the text instead. Steps read the same. It is off by default, as asking objects for their text runs code of the project. Objects whose `__toString()` throws are replaced by the name of their class ([#6956](https://github.com/Codeception/Codeception/pull/6956), [Codeception/module-doctrine#15](https://github.com/Codeception/module-doctrine/issues/15))
+
 #### 6.0.0-RC3
 
 **Independent of PHPUnit:**
