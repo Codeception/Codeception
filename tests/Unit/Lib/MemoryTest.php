@@ -12,6 +12,8 @@ use Codeception\Step\Argument\PasswordArgument;
 use Codeception\Test\Cept;
 use Codeception\Test\TestCaseWrapper;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Constraint\IsIdentical;
+use PHPUnit\Framework\Constraint\LogicalNot;
 use Tests\Support\UnitTestCase;
 
 final class MemoryTest extends UnitTestCase
@@ -51,7 +53,6 @@ final class MemoryTest extends UnitTestCase
         yield 'password' => [new PasswordArgument('secret')];
         yield 'sensitive value' => [new \SensitiveParameterValue('secret')];
         yield 'enumeration' => [[\RoundingMode::HalfEven, \RoundingMode::HalfOdd]];
-        yield 'constraint' => [self::equalTo(new \ArrayObject())];
         yield 'mocks' => [[self::createStub(\ArrayObject::class), self::createStub(\Countable::class)]];
         yield 'resource' => [[STDIN]];
     }
@@ -134,6 +135,17 @@ final class MemoryTest extends UnitTestCase
         self::assertNull($reference->get());
         self::assertSame([$type, ['a' => ['b' => $type]], $password], $step->getArguments());
         self::assertSame([$type], $step->getMetaStep()->getArguments());
+    }
+
+    public function testConstraintsAreFreedWithTheirObjects(): void
+    {
+        $object = new \ArrayObject();
+        $reference = \WeakReference::create($object);
+        $scenario = $this->scenario($step = new Step\Assertion('assertThat', [5, self::logicalNot(self::equalTo($object)), [self::identicalTo($object)]]));
+        unset($object);
+        Memory::releaseSteps($scenario);
+        self::assertNull($reference->get());
+        self::assertSame([5, LogicalNot::class, [IsIdentical::class]], $step->getArguments());
     }
 
     public function testStepsOfProjectsKeepTheirArguments(): void

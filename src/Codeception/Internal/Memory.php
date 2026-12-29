@@ -87,8 +87,8 @@ final class Memory
             };
         }
         return match (true) {
-            !is_object($argument), $argument instanceof FormattedOutput, $argument instanceof Constraint, $argument instanceof \UnitEnum => $argument,
-            $argument instanceof \Stringable => get_debug_type($argument),
+            !is_object($argument), $argument instanceof FormattedOutput, $argument instanceof \UnitEnum => $argument,
+            $argument instanceof \Stringable, $argument instanceof Constraint => get_debug_type($argument),
             default => \Closure::bind(static fn() => Step::simplify($argument), null, Step::class)(),
         };
     }
