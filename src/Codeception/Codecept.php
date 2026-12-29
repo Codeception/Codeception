@@ -66,6 +66,7 @@ class Codecept
         'excludeGroups'        => null,
         'filter'               => null,
         'shard'                => null,
+        'seed'                 => null,
         'env'                  => null,
         'fail-fast'            => 0,
         'ansi'                 => true,
@@ -239,7 +240,7 @@ class Codecept
         $settings['shard'] = $this->options['shard'];
         $suiteManager      = new SuiteManager($this->dispatcher, $suite, $settings, $this->options);
         $suiteManager->initialize();
-        mt_srand($this->options['seed']);
+        mt_srand($this->options['seed'] ?? random_int(0, mt_getrandmax()));
         $suiteManager->loadTests($test);
         mt_srand();
         $suiteManager->run($this->resultAggregator);
