@@ -27,7 +27,18 @@ class GenerateGroupTest extends BaseCommandRunner
         $this->assertStringContainsString('class Core extends \Codeception\GroupObject', $generated['content']);
         $this->assertStringContainsString('public function _before', $generated['content']);
         $this->assertStringContainsString('public function _after', $generated['content']);
-        $this->assertStringContainsString('static $group = \'core\'', $generated['content']);
+        $this->assertStringContainsString('static $group = \'Core\'', $generated['content']);
+        $this->assertIsValidPhp($generated['content']);
+    }
+
+    public function testGroupNameKeepsCase()
+    {
+        $this->execute(['group' => 'slowTests']);
+
+        $generated = $this->log[0];
+        $this->assertSame(\Codeception\Configuration::supportDir() . 'Group/SlowTests.php', $generated['filename']);
+        $this->assertStringContainsString('class SlowTests extends \Codeception\GroupObject', $generated['content']);
+        $this->assertStringContainsString('static $group = \'slowTests\'', $generated['content']);
         $this->assertIsValidPhp($generated['content']);
     }
 
