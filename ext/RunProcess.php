@@ -13,7 +13,8 @@ use Symfony\Component\Process\Process;
 use function array_reverse;
 use function class_exists;
 use function is_int;
-use function sleep;
+use function round;
+use function usleep;
 
 /**
  * Extension to start and stop processes per suite.
@@ -53,6 +54,8 @@ use function sleep;
  *             1: java -jar ~/selenium-server.jar
  *             sleep: 5 # wait 5 seconds for the processes to boot
  * ```
+ *
+ * Fractions of a second are allowed as well, e.g. `sleep: 0.5`.
  *
  * HINT: You can use different configurations per environment.
  */
@@ -98,7 +101,10 @@ class RunProcess extends Extension
             $this->processes[] = $process;
             $this->output->debug('[RunProcess] Starting ' . $command);
         }
-        sleep($this->config['sleep']);
+        $sleep = (float)$this->config['sleep'];
+        if ($sleep > 0) {
+            usleep((int)round($sleep * 1_000_000));
+        }
     }
 
     public function __destruct()

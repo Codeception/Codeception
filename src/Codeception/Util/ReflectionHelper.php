@@ -74,6 +74,8 @@ class ReflectionHelper
 
                     if (in_array($class, ['self', 'static'], true)) {
                         $name = '\\' . $parameter->getDeclaringClass()->getName() . '::' . $const;
+                    } elseif ($class === 'parent') {
+                        $name = '\\' . $parameter->getDeclaringClass()->getParentClass()->getName() . '::' . $const;
                     } elseif (!str_starts_with($class, '\\')) {
                         $name = '\\' . $name;
                     }

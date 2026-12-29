@@ -141,6 +141,20 @@ class ReflectionHelperTest extends \Codeception\PHPUnit\TestCase
         );
     }
 
+    public function testGetDefaultValueOfParentConstant()
+    {
+        $object = new class extends ReflectionTestClass {
+            public function setParentFlavor(string $flavor = parent::FOO): void
+            {
+            }
+        };
+
+        $this->assertSame(
+            '\Codeception\Util\ReflectionTestClass::FOO',
+            ReflectionHelper::getDefaultValue(new ReflectionParameter($object->setParentFlavor(...), 0))
+        );
+    }
+
     public function testPhpEncodeValue()
     {
         $this->assertSame(

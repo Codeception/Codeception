@@ -40,8 +40,8 @@ class PathResolver
         }
 
         $baseLen   = strlen($pathPref['wholePrefix']);
-        $partsPath = array_values(array_filter(explode($dirSep, substr($path, $baseLen))));
-        $partsProj = array_values(array_filter(explode($dirSep, substr($projDir, strlen($projPref['wholePrefix'])))));
+        $partsPath = array_values(array_filter(explode($dirSep, substr($path, $baseLen)), 'strlen'));
+        $partsProj = array_values(array_filter(explode($dirSep, substr($projDir, strlen($projPref['wholePrefix']))), 'strlen'));
 
         while ($partsPath && $partsProj && self::fsCaseStrCmp($partsPath[0], $partsProj[0], $dirSep) === 0) {
             array_shift($partsPath);
