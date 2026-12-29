@@ -229,7 +229,7 @@ class SuiteManager
         $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, $reportsUseless, TestOrder::cycles($tests));
         $result->remembersTests() && $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
         $fixtures = new ClassFixtures($tests);
-        $memory = new Memory((bool) $this->settings['release_stringable_step_arguments']);
+        $memory = new Memory();
         $services = ['di' => $this->di] + $this->services();
         try {
             foreach ($tests as $test) {

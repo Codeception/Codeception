@@ -42,7 +42,6 @@ final class MemoryTest extends UnitTestCase
         yield 'endless list' => [$endless];
         yield 'closure' => [static fn() => 1];
         yield 'callable' => [[new \ArrayObject(), 'count']];
-        yield 'text object' => [new Step\Action('see', ['"x"'])];
         yield 'formatted output' => [new class implements FormattedOutput {
             public function getOutput(): string
             {
@@ -53,7 +52,7 @@ final class MemoryTest extends UnitTestCase
         yield 'sensitive value' => [new \SensitiveParameterValue('secret')];
         yield 'enumeration' => [[\RoundingMode::HalfEven, \RoundingMode::HalfOdd]];
         yield 'constraint' => [self::equalTo(new \ArrayObject())];
-        yield 'mocks' => [[self::createStub(\ArrayObject::class), self::createStub(\Countable::class), self::createStub(\Stringable::class)]];
+        yield 'mocks' => [[self::createStub(\ArrayObject::class), self::createStub(\Countable::class)]];
         yield 'resource' => [[STDIN]];
     }
 
@@ -75,33 +74,8 @@ final class MemoryTest extends UnitTestCase
         return $scenario;
     }
 
-    public static function argumentsWithSettings(): iterable
-    {
-        foreach (self::arguments() as $name => [$argument]) {
-            yield $name => [$argument, false];
-            yield "$name, releasing texts" => [$argument, true];
-        }
-    }
-
-    private static function text(string $text): \Stringable
-    {
-        return new class ($text) implements \Stringable {
-            public array $data;
-
-            public function __construct(private readonly string $text)
-            {
-                $this->data = range(1, 1000);
-            }
-
-            public function __toString(): string
-            {
-                return $this->text;
-            }
-        };
-    }
-
-    #[DataProvider('argumentsWithSettings')]
-    public function testStepsReadTheSame(mixed $argument, bool $releasesStringables): void
+    #[DataProvider('arguments')]
+    public function testStepsReadTheSame(mixed $argument): void
     {
         $arguments = [$argument, 'name' => 'x', new \ArrayObject(), $argument];
         $steps = [
@@ -119,7 +93,7 @@ final class MemoryTest extends UnitTestCase
         ];
         $child->setMetaStep(new Step\Meta('signOut', $arguments, 'Page'));
         $texts = array_map(self::texts(...), [...$steps, $child->getMetaStep()]);
-        Memory::releaseSteps($scenario = $this->scenario(...$steps), $releasesStringables);
+        Memory::releaseSteps($scenario = $this->scenario(...$steps));
         self::assertSame($steps, $scenario->getSteps());
         self::assertSame($texts, array_map(self::texts(...), [...$steps, $child->getMetaStep()]));
         self::assertNotContains('secret', $child->getArguments());
@@ -142,40 +116,24 @@ final class MemoryTest extends UnitTestCase
         self::assertSame(['ArrayObject', ['a' => ['ArrayObject']]], $scenario->getSteps()[0]->getArguments());
     }
 
-    public function testTextsStayByDefault(): void
+    public function testObjectsWithATextAreFreedWithoutAskingForIt(): void
     {
-        $text = self::text('42');
-        Memory::releaseSteps($scenario = $this->scenario(new Step\Action('see', [$text, ['server' => $text]])));
-        self::assertSame([$text, ['server' => $text]], $scenario->getSteps()[0]->getArguments());
-    }
-
-    public function testTextsAreFreedIfAsked(): void
-    {
-        $texts = [self::text('42'), self::text('43')];
-        $references = array_map(\WeakReference::create(...), $texts);
-        $password = new PasswordArgument('secret');
-        $scenario = $this->scenario(new Step\Action('see', [$texts[0], ['a' => ['server' => $texts[1]]], $password]));
-        Memory::releaseSteps($scenario, true);
-        unset($texts);
-        self::assertSame([null, null], array_map(static fn(\WeakReference $reference) => $reference->get(), $references));
-        self::assertSame(['42', ['a' => ['server' => '43']], $password], $scenario->getSteps()[0]->getArguments());
-    }
-
-    public function testTextsThatFailAreReplacedByTheirClass(): void
-    {
-        $failing = new class implements \Stringable {
+        $text = new class implements \Stringable {
             public function __toString(): string
             {
-                throw new \RuntimeException('no text');
+                throw new \RuntimeException('asked');
             }
         };
-        $type = get_debug_type($failing);
-        $test = new Cept('Shop', 'ShopCept.php');
-        $test->getScenario()->addStep(new Step\Action('see', [$failing, [$failing], self::text('42')]));
-        $memory = new Memory(true);
-        $memory->release($test, []);
-        self::assertNull($memory->failure);
-        self::assertSame([$type, [$type], '42'], $test->getScenario()->getSteps()[0]->getArguments());
+        $type = get_debug_type($text);
+        $reference = \WeakReference::create($text);
+        $password = new PasswordArgument('secret');
+        $scenario = $this->scenario($step = new Step\Action('see', [$text, ['a' => ['b' => $text]], $password]));
+        $step->setMetaStep(new Step\Meta('signIn', [$text]));
+        unset($text);
+        Memory::releaseSteps($scenario);
+        self::assertNull($reference->get());
+        self::assertSame([$type, ['a' => ['b' => $type]], $password], $step->getArguments());
+        self::assertSame([$type], $step->getMetaStep()->getArguments());
     }
 
     public function testStepsOfProjectsKeepTheirArguments(): void

@@ -1,8 +1,12 @@
 #### Unreleased
 
-**Less memory, if asked:**
+**Less memory:**
 
-* With `settings: release_stringable_step_arguments: true`, passed tests also free the objects with a text of their own that they gave to steps, such as Doctrine entities with `__toString()`, and keep the text instead. Steps read the same. It is off by default, as asking objects for their text runs code of the project. Objects whose `__toString()` throws are replaced by the name of their class ([#6956](https://github.com/Codeception/Codeception/pull/6956), [Codeception/module-doctrine#15](https://github.com/Codeception/module-doctrine/issues/15))
+* Passed tests also free the objects with a text of their own that they gave to steps, such as Doctrine entities with `__toString()`, and with them the entity manager. Codeception doesn't ask them for their text, as this runs code of the project once the test is over ([#6956](https://github.com/Codeception/Codeception/pull/6956), [Codeception/module-doctrine#15](https://github.com/Codeception/module-doctrine/issues/15))
+
+**Behaviour changes:**
+
+* Listeners of `suite.after` and later events get the name of the class instead of the text of such objects from steps of passed tests. The output of steps and all reports show the text as before. Extensions that need it can read it at `test.end`
 
 #### 6.0.0-RC3
 
