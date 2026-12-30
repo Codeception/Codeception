@@ -28,7 +28,7 @@ class Annotation
      */
     protected static array $reflectedClasses = [];
 
-    protected static string $regex = '/@%s(?:[ \t]*(.*?))?[ \t]*(?:\*\/)?\r?$/m';
+    protected static string $regex = '/(?<!\w)@%s(?!\w)(?:[ \t]*(.*?))?[ \t]*(?:\*\/)?\r?$/m';
 
     protected ReflectionClass $reflectedClass;
 

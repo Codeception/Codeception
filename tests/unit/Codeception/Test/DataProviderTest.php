@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Tests\Support\CodeTester;
 use Codeception\Attribute\DataProvider as DataProviderAttribute;
 use Codeception\Exception\InvalidTestException;
+use Codeception\Lib\Notification;
 use Codeception\Test\DataProvider;
 use Codeception\Test\Unit;
 use data\data_provider\DataProviderReceivesActorTest;
@@ -199,6 +200,33 @@ class DataProviderTest extends Unit
         $this->assertSame($expectedResult, $result);
     }
 
+    public function testExamplesAttributeIsDeprecated()
+    {
+        require_once codecept_data_dir('data_provider/ExamplesAttributeTest.php');
+        $method = new ReflectionMethod(ExamplesAttributeTest::class, 'testExample');
+        $messages = new ReflectionProperty(Notification::class, 'messages');
+        $before = $messages->getValue();
+
+        DataProvider::getDataForMethod($method);
+
+        $new = array_slice($messages->getValue(), count($before));
+        $this->assertCount(1, $new);
+        $this->assertStringContainsString('#[Examples] attribute is deprecated, use #[ExampleRow] instead', $new[0]);
+        $this->assertStringContainsString('ExamplesAttributeTest.php:' . $method->getStartLine(), $new[0]);
+    }
+
+    public function testExampleRowAttributeIsNotDeprecated()
+    {
+        require_once codecept_data_dir('data_provider/ExampleRowAttributeTest.php');
+        $method = new ReflectionMethod(ExampleRowAttributeTest::class, 'testSingleRow');
+        $messages = new ReflectionProperty(Notification::class, 'messages');
+        $before = $messages->getValue();
+
+        DataProvider::getDataForMethod($method);
+
+        $this->assertSame([], array_slice($messages->getValue(), count($before)));
+    }
+
     public static function singleExamplesAttributeProvider(): array
     {
         return [
@@ -264,6 +292,24 @@ class DataProviderTest extends Unit
         ];
 
         $this->assertSame($expectedResult, $result);
+    }
+
+    public function testExecutesDataProviderOverriddenInChildClass()
+    {
+        require_once codecept_data_dir('data_provider/OverriddenDataProviderTest.php');
+        $method = new ReflectionMethod(OverriddenDataProviderTest::class, 'testOverriddenDataProvider');
+        $result = DataProvider::getDataForMethod($method, new ReflectionClass(OverriddenDataProviderTest::class));
+
+        $this->assertSame(['child' => ['child']], $result);
+    }
+
+    public function testExecutesPrivateDataProviderInheritedFromParentClass()
+    {
+        require_once codecept_data_dir('data_provider/OverriddenDataProviderTest.php');
+        $method = new ReflectionMethod(OverriddenDataProviderTest::class, 'testInheritedDataProvider');
+        $result = DataProvider::getDataForMethod($method, new ReflectionClass(OverriddenDataProviderTest::class));
+
+        $this->assertSame(['parent' => ['parent']], $result);
     }
 
     public function testDataProviderReceivesActor()

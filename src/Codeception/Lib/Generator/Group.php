@@ -20,18 +20,18 @@ declare(strict_types=1);
 
 namespace {{namespace}};
 
-use \Codeception\Event\TestEvent;
+use Codeception\Event\TestEvent;
+
 /**
- * Group class is Codeception Extension which is allowed to handle to all internal events.
- * This class itself can be used to listen events for test execution of one particular group.
- * It may be especially useful to create fixtures data, prepare server, etc.
+ * Group class is a Codeception extension which can handle all internal events.
+ * This class itself can be used to listen to events for test execution of one particular group.
+ * It may be especially useful to create fixture data, prepare a server, etc.
  *
  * INSTALLATION:
  *
- * To use this group extension, include it to "extensions" option of global Codeception config.
+ * To use this group extension, include it in the "extensions" option of the global Codeception config.
  */
-
-class {{class}} extends \Codeception\Platform\Group
+class {{class}} extends \Codeception\GroupObject
 {
     public static \$group = '{{groupName}}';
 
@@ -59,7 +59,7 @@ EOF;
             ->place('class', ucfirst($this->name))
             ->place('name', $this->name)
             ->place('namespace', $this->namespace)
-            ->place('groupName', strtolower($this->name))
+            ->place('groupName', $this->name)
             ->produce();
     }
 }
