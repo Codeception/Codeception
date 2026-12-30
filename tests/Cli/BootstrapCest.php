@@ -27,7 +27,7 @@ final class BootstrapCest
         foreach (['Acceptance', 'Functional', 'Unit'] as $suite) {
             $I->assertSame("{$suite}Tester", Yaml::parse($I->grabProjectFile("tests/$suite.suite.yml"))['actor']);
             $I->assertStringContainsString('namespace Tests\Support;', $I->grabProjectFile("tests/Support/{$suite}Tester.php"));
-            $I->assertStringContainsString('@method void expectTo($prediction)', $I->grabProjectFile("tests/Support/{$suite}Tester.php"));
+            $I->assertStringNotContainsString('@method', $I->grabProjectFile("tests/Support/{$suite}Tester.php"));
         }
         $I->runCodecept('generate:cest', 'Unit', 'First');
         $I->runCodecept('run');

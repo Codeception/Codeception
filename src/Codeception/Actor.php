@@ -28,6 +28,9 @@ abstract class Actor
     {
     }
 
+    /**
+     * @return static
+     */
     public function execute(\Closure $callable): self
     {
         $this->scenario->runStep(new Executor($callable));

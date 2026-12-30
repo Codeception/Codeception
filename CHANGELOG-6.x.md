@@ -9,6 +9,10 @@
 
 * Listeners of `suite.after` and later events get the name of the class instead of the text of such objects and constraints from steps of passed tests. The output of steps and all reports show the text as before. Extensions that need it can read it at `test.end`
 
+**Fixed:**
+
+* Generated actors no longer declare the inherited `execute()`, `expectTo()`, `expect()`, `amGoingTo()`, `am()`, `lookForwardTo()` and `comment()` as `void`, and these methods are documented to return `static`, so that static analysers and IDEs understand chained calls ([#6797](https://github.com/Codeception/Codeception/issues/6797))
+
 #### 6.0.0-RC3
 
 **Independent of PHPUnit:**
