@@ -4,11 +4,17 @@ declare(strict_types=1);
 
 namespace Codeception\Lib;
 
+use Behat\Gherkin\Node\FeatureNode;
+use Behat\Gherkin\Node\OutlineNode;
 use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
+use Codeception\Test\Cest;
 use Codeception\Test\Gherkin;
 use Codeception\Test\Test;
+use Codeception\Test\TestCaseWrapper;
 use Codeception\Util\PathResolver;
+use PHPUnit\Util\Test as TestUtil;
+use ReflectionMethod;
 use Symfony\Component\Finder\Finder;
 
 use function realpath;
@@ -164,16 +170,68 @@ class GroupManager
     }
 
     /**
-     * A pattern is a directory, a file or a `file:testName` pair, and has to match it as a whole.
+     * A pattern is a directory, a file or a `file:testName` pair.
+     * The name of a test selects only this test, any other beginning of a name selects all tests that start with it.
      */
     private function matchesPattern(Test $test, string $filename, string $testName, string $pattern): bool
     {
-        $fullName = $filename . ':' . $testName;
+        if ($filename === $pattern || str_starts_with($filename, $pattern . DIRECTORY_SEPARATOR)) {
+            return true;
+        }
+        if (!str_starts_with($pattern, $filename . ':')) {
+            return false;
+        }
 
-        return $filename === $pattern
-            || str_starts_with($filename, $pattern . DIRECTORY_SEPARATOR)
-            || $fullName === $pattern
+        $name = substr($pattern, strlen($filename . ':'));
+
+        return $name === $testName
             // examples of a scenario outline are named `title | values`
-            || ($test instanceof Gherkin && str_starts_with($fullName, $pattern . ' | '));
+            || ($test instanceof Gherkin && str_starts_with($testName, $name . ' | '))
+            || (str_starts_with($testName, $name) && !$this->isNameOfTest($test, $name));
+    }
+
+    /**
+     * Tells if the class or feature of the given test has a test of this name.
+     */
+    private function isNameOfTest(Test $test, string $name): bool
+    {
+        if ($test instanceof Gherkin) {
+            return in_array($name, $this->getScenarioNames($test->getFeatureNode()), true);
+        }
+        if (!$test instanceof Cest && !$test instanceof TestCaseWrapper) {
+            return false;
+        }
+
+        $class = $test instanceof Cest ? $test->getTestInstance()::class : $test->getTestCase()::class;
+        if (!method_exists($class, $name)) {
+            return false;
+        }
+        $method = new ReflectionMethod($class, $name);
+        // names of methods are case-insensitive, names of tests are not
+        if ($method->getName() !== $name) {
+            return false;
+        }
+
+        return $test instanceof Cest
+            ? $method->isPublic() && !$method->isStatic()
+            : TestUtil::isTestMethod($method);
+    }
+
+    /**
+     * @return string[]
+     */
+    private function getScenarioNames(FeatureNode $feature): array
+    {
+        $names = [];
+        foreach ($feature->getScenarios() as $scenario) {
+            $names[] = (string)$scenario->getTitle();
+            if ($scenario instanceof OutlineNode) {
+                foreach ($scenario->getExamples() as $example) {
+                    $names[] = $scenario->getTitle() . ' | ' . implode(', ', $example->getTokens());
+                }
+            }
+        }
+
+        return $names;
     }
 }
