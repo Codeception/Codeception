@@ -1,3 +1,14 @@
+#### Unreleased
+
+**Less memory:**
+
+* Passed tests also free the objects with a text of their own that they gave to steps, such as Doctrine entities with `__toString()`, and with them the entity manager. Codeception doesn't ask them for their text, as this runs code of the project once the test is over ([#6956](https://github.com/Codeception/Codeception/pull/6956), [Codeception/module-doctrine#15](https://github.com/Codeception/module-doctrine/issues/15))
+* Passed tests free the constraints that they gave to steps, such as `equalTo($entity)`, together with the objects in them
+
+**Behaviour changes:**
+
+* Listeners of `suite.after` and later events get the name of the class instead of the text of such objects and constraints from steps of passed tests. The output of steps and all reports show the text as before. Extensions that need it can read it at `test.end`
+
 #### 6.0.0-RC3
 
 **Independent of PHPUnit:**

@@ -335,14 +335,15 @@ final class ResultsCest
     public function freesWhatPassedTestsHold(CliTester $I): void
     {
         $I->amInAProject("bootstrap: ../classes.php\nsettings: {memory_limit: 60M}\nsuites: {Unit: {actor: UnitTester, modules: {enabled: [\\Shop]}}}");
-        $I->writeProjectFile('classes.php', '<?php class Shop extends Codeception\Module { function take(Goods $goods, array $more) { $this->assertNotNull($goods); } } class Goods { private $weight; private $self; function __construct() { $this->weight = str_repeat("x", 4 << 20); $this->self = $this; } }');
+        $I->writeProjectFile('classes.php', '<?php class Shop extends Codeception\Module { function take(Goods $goods, array $more) { $this->assertNotNull($goods); } } class Goods { private $weight; private $self; function __construct() { $this->weight = str_repeat("x", 4 << 20); $this->self = $this; } } class Named extends Goods { function __toString() { echo "[asked]"; return "x"; } }');
         $data = 'static function numbers() { return array_map(fn($i) => [$i], range(1, 20)); } #[PHPUnit\Framework\Attributes\DataProvider("numbers")] function testNumber($i)';
         $I->writeTest('PlainTest', "private \$goods; protected function setUp(): void { \$this->goods = new Goods(); } $data " . Codecept::PASS);
         $I->writeProjectFile('tests/Unit/CaseTest.php', "<?php class CaseTest extends Codeception\\Test\\Unit { protected UnitTester \$tester; $data { \$this->goods = new Goods(); \$this->tester->take(\$this->goods, []); } }");
-        $I->writeProjectFile('tests/Unit/ShopCest.php', '<?php class ShopCest { protected function numbers() { return array_map(fn($i) => [$i], range(1, 20)); } #[Codeception\Attribute\DataProvider("numbers")] function a(UnitTester $I) { $goods = new Goods(); $I->take($goods, ["one" => $goods]); $I->execute(fn() => $goods); } }');
+        $I->writeProjectFile('tests/Unit/ShopCest.php', '<?php class ShopCest { protected function numbers() { return array_map(fn($i) => [$i], range(1, 20)); } #[Codeception\Attribute\DataProvider("numbers")] function a(UnitTester $I) { $goods = new Goods(); $I->take($goods, ["one" => $goods, "two" => new Named()]); $I->execute(fn() => $goods); } }');
         $I->runCodecept('run');
         $I->seeSuccess();
         $I->seeInOutput('OK (60 tests, 60 assertions)');
+        $I->dontSeeInOutput('[asked]');
     }
 
     public function describesFreedTestsAsBefore(CliTester $I): void

@@ -77,7 +77,6 @@ final class Memory
         return false;
     }
 
-    /** Objects with a text stay, as asking for it runs code of the project. */
     private static function printed(mixed $argument, int $depth = 0): mixed
     {
         if (is_array($argument)) {
@@ -87,7 +86,11 @@ final class Memory
                 default => $argument,
             };
         }
-        $hasText = !is_object($argument) || $argument instanceof \Stringable || $argument instanceof FormattedOutput || $argument instanceof Constraint || $argument instanceof \UnitEnum;
-        return $hasText ? $argument : \Closure::bind(static fn() => Step::simplify($argument), null, Step::class)();
+        return match (true) {
+            !is_object($argument), $argument instanceof FormattedOutput, $argument instanceof \UnitEnum => $argument,
+            $argument instanceof \PHPUnit\Framework\MockObject\Stub => \Closure::bind(static fn() => Step::nameStub($argument), null, Step::class)(),
+            $argument instanceof \Stringable, $argument instanceof Constraint => get_debug_type($argument),
+            default => \Closure::bind(static fn() => Step::simplify($argument), null, Step::class)(),
+        };
     }
 }

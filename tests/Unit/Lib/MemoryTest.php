@@ -12,6 +12,8 @@ use Codeception\Step\Argument\PasswordArgument;
 use Codeception\Test\Cept;
 use Codeception\Test\TestCaseWrapper;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Constraint\IsIdentical;
+use PHPUnit\Framework\Constraint\LogicalNot;
 use Tests\Support\UnitTestCase;
 
 final class MemoryTest extends UnitTestCase
@@ -42,7 +44,6 @@ final class MemoryTest extends UnitTestCase
         yield 'endless list' => [$endless];
         yield 'closure' => [static fn() => 1];
         yield 'callable' => [[new \ArrayObject(), 'count']];
-        yield 'text object' => [new Step\Action('see', ['"x"'])];
         yield 'formatted output' => [new class implements FormattedOutput {
             public function getOutput(): string
             {
@@ -52,8 +53,7 @@ final class MemoryTest extends UnitTestCase
         yield 'password' => [new PasswordArgument('secret')];
         yield 'sensitive value' => [new \SensitiveParameterValue('secret')];
         yield 'enumeration' => [[\RoundingMode::HalfEven, \RoundingMode::HalfOdd]];
-        yield 'constraint' => [self::equalTo(new \ArrayObject())];
-        yield 'mocks' => [[self::createStub(\ArrayObject::class), self::createStub(\Countable::class), self::createStub(\Stringable::class)]];
+        yield 'mocks' => [[self::createStub(\ArrayObject::class), self::createStub(\Countable::class)]];
         yield 'resource' => [[STDIN]];
     }
 
@@ -115,6 +115,46 @@ final class MemoryTest extends UnitTestCase
         unset($objects, $list);
         self::assertSame([null, null, null, null, null], array_map(static fn(\WeakReference $reference) => $reference->get(), $references));
         self::assertSame(['ArrayObject', ['a' => ['ArrayObject']]], $scenario->getSteps()[0]->getArguments());
+    }
+
+    public function testObjectsWithATextAreFreedWithoutAskingForIt(): void
+    {
+        $text = new class implements \Stringable {
+            public function __toString(): string
+            {
+                throw new \RuntimeException('asked');
+            }
+        };
+        $type = get_debug_type($text);
+        $reference = \WeakReference::create($text);
+        $password = new PasswordArgument('secret');
+        $scenario = $this->scenario($step = new Step\Action('see', [$text, ['a' => ['b' => $text]], $password]));
+        $step->setMetaStep(new Step\Meta('signIn', [$text]));
+        unset($text);
+        Memory::releaseSteps($scenario);
+        self::assertNull($reference->get());
+        self::assertSame([$type, ['a' => ['b' => $type]], $password], $step->getArguments());
+        self::assertSame([$type], $step->getMetaStep()->getArguments());
+    }
+
+    public function testConstraintsAreFreedWithTheirObjects(): void
+    {
+        $object = new \ArrayObject();
+        $reference = \WeakReference::create($object);
+        $scenario = $this->scenario($step = new Step\Assertion('assertThat', [5, self::logicalNot(self::equalTo($object)), [self::identicalTo($object)]]));
+        unset($object);
+        Memory::releaseSteps($scenario);
+        self::assertNull($reference->get());
+        self::assertSame([5, LogicalNot::class, [IsIdentical::class]], $step->getArguments());
+    }
+
+    public function testStubsWithATextAreNamedByWhatTheyStubWithoutAskingForIt(): void
+    {
+        $stub = self::createStub(\Stringable::class);
+        $stub->method('__toString')->willThrowException(new \RuntimeException('asked'));
+        $scenario = $this->scenario($step = new Step\Action('see', [$stub, [self::createStub(\Exception::class)]]));
+        Memory::releaseSteps($scenario);
+        self::assertSame([\Stringable::class, [\Exception::class]], $step->getArguments());
     }
 
     public function testStepsOfProjectsKeepTheirArguments(): void
