@@ -7,6 +7,7 @@ use Codeception\Attribute\Group;
 use Codeception\PHPUnit\TestCase;
 use Codeception\ResultAggregator;
 use Codeception\SuiteManager;
+use Codeception\Test\TestCaseWrapper;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
 if (!defined('PHPUNIT_TESTSUITE')) {
@@ -99,5 +100,31 @@ final class SuiteManagerTest extends TestCase
         $this->assertContains('test.before.admin', $events);
         $this->assertContains('test.after', $events);
         $this->assertContains('test.after.admin', $events);
+    }
+
+    public function testOverlappingDependencyCycles(): void
+    {
+        $suite = $this->suiteman->getSuite();
+        foreach (['a' => ['b', 'c'], 'b' => ['a'], 'c' => ['b']] as $signature => $dependencies) {
+            $test = $this->createMock(TestCaseWrapper::class);
+            $test->method('getSignature')->willReturn($signature);
+            $test->method('fetchDependencies')->willReturn($dependencies);
+            $test->expects($this->never())->method('test');
+            $suite->addTest($test);
+        }
+
+        $suite->reorderDependencies();
+        $result = new ResultAggregator();
+        $suite->run($result);
+
+        $messages = [];
+        foreach ($result->errors() as $error) {
+            $messages[$error->getTest()->getSignature()] = $error->getFail()->getMessage();
+        }
+        $this->assertSame([
+            'b' => 'This test depends on itself, through a',
+            'c' => 'This test depends on itself, through b, a',
+            'a' => 'This test depends on itself, through b',
+        ], $messages);
     }
 }

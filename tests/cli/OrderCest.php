@@ -89,6 +89,44 @@ final class OrderCest
         $I->seeFileContentsEqual("BIB([0123456])");
     }
 
+    #[ExampleRow('', ['testA' => 'testA'], '', ['itself'], 'Errors: 1.')]
+    #[ExampleRow('', ['testA' => 'testB', 'testB' => 'testA'], '', [
+        'itself, through CircularCest:testA',
+        'itself, through CircularCest:testB',
+    ], 'Errors: 2.')]
+    #[ExampleRow('', ['testA' => 'testC', 'testB' => 'testA', 'testC' => 'testB', 'testD' => 'testA'], '', [
+        'itself, through CircularCest:testC, CircularCest:testB',
+        'itself, through CircularCest:testA, CircularCest:testC',
+        'itself, through CircularCest:testB, CircularCest:testA',
+        'CircularCest:testA to pass',
+    ], 'Errors: 3, Skipped: 1.')]
+    #[ExampleRow('', ['testA' => 'testB', 'testB' => 'testA'], ' --filter testA', [
+        'CircularCest:testB to pass',
+    ], 'Skipped: 1.')]
+    #[ExampleRow(' extends \\PHPUnit\\Framework\\TestCase', ['testA' => 'testB', 'testB' => 'testA'], '', [
+        'itself, through CircularTest:testA',
+        'itself, through CircularTest:testB',
+    ], 'Errors: 2.')]
+    public function failsIfATestDependsOnItself(CliTester $I, Example $example): void
+    {
+        [$extends, $dependencies, $filter, $messages, $summary] = $example;
+        $class = $extends === '' ? 'CircularCest' : 'CircularTest';
+        $code = "<?php\nuse Codeception\\Attribute\\Depends;\nclass {$class}{$extends} {\n";
+        foreach ($dependencies as $test => $required) {
+            $code .= "#[Depends('{$required}')] public function {$test}() {}\n";
+        }
+
+        $I->amInPath('tests/data/sandbox');
+        $I->writeToFile("tests/unit/{$class}.php", $code . '}');
+        $I->executeFailCommand("run unit {$class}.php{$filter} -v --no-colors -o \"settings: memory_limit: 64M\"");
+        $I->seeResultCodeIs($filter === '' ? 1 : 0);
+        foreach ($messages as $message) {
+            $I->seeInShellOutput('This test depends on ' . $message);
+        }
+        $count = $filter === '' ? count($dependencies) : 1;
+        $I->seeInShellOutput("Tests: {$count}, Assertions: 0, {$summary}");
+    }
+
     public function checkFailingCestOrder(CliTester $I)
     {
         $I->amInPath('tests/data/sandbox');
