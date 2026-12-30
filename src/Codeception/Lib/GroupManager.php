@@ -4,11 +4,17 @@ declare(strict_types=1);
 
 namespace Codeception\Lib;
 
+use Behat\Gherkin\Node\FeatureNode;
+use Behat\Gherkin\Node\OutlineNode;
 use Codeception\Configuration;
 use Codeception\Exception\ConfigurationException;
+use Codeception\Test\Cest;
 use Codeception\Test\Gherkin;
 use Codeception\Test\Test;
+use Codeception\Test\TestCaseWrapper;
 use Codeception\Util\PathResolver;
+use PHPUnit\Util\Test as TestUtil;
+use ReflectionMethod;
 use Symfony\Component\Finder\Finder;
 
 use function realpath;
@@ -111,12 +117,12 @@ class GroupManager
             if ($file[0] === '/' && count($pathParts) > 1) {
                 // Take segment before first :
                 $this->checkIfFileExists($pathParts[0], $group);
-                return sprintf('%s:%s', realpath($pathParts[0]), $pathParts[1]);
+                return sprintf('%s:%s', realpath($pathParts[0]), implode(':', array_slice($pathParts, 1)));
             } elseif (count($pathParts) > 2) {
                 // On Windows take segment before second :
                 $fullPath = $pathParts[0] . ':' . $pathParts[1];
                 $this->checkIfFileExists($fullPath, $group);
-                return sprintf('%s:%s', realpath($fullPath), $pathParts[2]);
+                return sprintf('%s:%s', realpath($fullPath), implode(':', array_slice($pathParts, 2)));
             }
 
             $this->checkIfFileExists($file, $group);
@@ -129,7 +135,7 @@ class GroupManager
 
         $dirtyPath = $this->rootDir . $pathParts[0];
         $this->checkIfFileExists($dirtyPath, $group);
-        return sprintf('%s:%s', realpath($dirtyPath), $pathParts[1]);
+        return sprintf('%s:%s', realpath($dirtyPath), implode(':', array_slice($pathParts, 1)));
     }
 
     private function checkIfFileExists(string $path, string $group): void
@@ -141,14 +147,14 @@ class GroupManager
 
     public function groupsForTest(Test $test): array
     {
-        $filename = realpath($test->getFileName());
+        $filename = (string)realpath($test->getFileName());
         $testName = $test->getName();
         $groups = $test->getMetadata()->getGroups();
 
         foreach ($this->testsInGroups as $group => $tests) {
             /** @var string[] $tests */
             foreach ($tests as $testPattern) {
-                if ($filename == $testPattern || str_starts_with($filename . ':' . $testName, $testPattern)) {
+                if ($this->matchesPattern($test, $filename, $testName, $testPattern)) {
                     $groups[] = $group;
                 }
                 if (
@@ -161,5 +167,71 @@ class GroupManager
         }
 
         return array_unique($groups);
+    }
+
+    /**
+     * A pattern is a directory, a file or a `file:testName` pair.
+     * The name of a test selects only this test, any other beginning of a name selects all tests that start with it.
+     */
+    private function matchesPattern(Test $test, string $filename, string $testName, string $pattern): bool
+    {
+        if ($filename === $pattern || str_starts_with($filename, $pattern . DIRECTORY_SEPARATOR)) {
+            return true;
+        }
+        if (!str_starts_with($pattern, $filename . ':')) {
+            return false;
+        }
+
+        $name = substr($pattern, strlen($filename . ':'));
+
+        return $name === $testName
+            // examples of a scenario outline are named `title | values`
+            || ($test instanceof Gherkin && str_starts_with($testName, $name . ' | '))
+            || (str_starts_with($testName, $name) && !$this->isNameOfTest($test, $name));
+    }
+
+    /**
+     * Tells if the class or feature of the given test has a test of this name.
+     */
+    private function isNameOfTest(Test $test, string $name): bool
+    {
+        if ($test instanceof Gherkin) {
+            return in_array($name, $this->getScenarioNames($test->getFeatureNode()), true);
+        }
+        if (!$test instanceof Cest && !$test instanceof TestCaseWrapper) {
+            return false;
+        }
+
+        $class = $test instanceof Cest ? $test->getTestInstance()::class : $test->getTestCase()::class;
+        if (!method_exists($class, $name)) {
+            return false;
+        }
+        $method = new ReflectionMethod($class, $name);
+        // names of methods are case-insensitive, names of tests are not
+        if ($method->getName() !== $name) {
+            return false;
+        }
+
+        return $test instanceof Cest
+            ? $method->isPublic() && !$method->isStatic()
+            : TestUtil::isTestMethod($method);
+    }
+
+    /**
+     * @return string[]
+     */
+    private function getScenarioNames(FeatureNode $feature): array
+    {
+        $names = [];
+        foreach ($feature->getScenarios() as $scenario) {
+            $names[] = (string)$scenario->getTitle();
+            if ($scenario instanceof OutlineNode) {
+                foreach ($scenario->getExamples() as $example) {
+                    $names[] = $scenario->getTitle() . ' | ' . implode(', ', $example->getTokens());
+                }
+            }
+        }
+
+        return $names;
     }
 }
