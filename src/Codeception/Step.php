@@ -210,8 +210,13 @@ abstract class Step implements \Stringable
             $value instanceof \Stringable => (string) $value,
             class_exists(\Facebook\WebDriver\WebDriverBy::class, false) && $value instanceof \Facebook\WebDriver\WebDriverBy && class_exists(\Codeception\Util\Locator::class) => \Codeception\Util\Locator::humanReadableString($value),
             $value instanceof Constraint => $value->toString(),
-            $value instanceof \PHPUnit\Framework\MockObject\Stub => get_parent_class($value) ?: array_find(class_implements($value), static fn(string $name) => !str_starts_with($name, 'PHPUnit\\')) ?? 'Stub',
+            $value instanceof \PHPUnit\Framework\MockObject\Stub => self::nameStub($value),
             default => get_debug_type($value),
         };
+    }
+
+    private static function nameStub(\PHPUnit\Framework\MockObject\Stub $stub): string
+    {
+        return get_parent_class($stub) ?: array_find(class_implements($stub), static fn(string $name) => !str_starts_with($name, 'PHPUnit\\')) ?? 'Stub';
     }
 }

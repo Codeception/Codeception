@@ -148,6 +148,15 @@ final class MemoryTest extends UnitTestCase
         self::assertSame([5, LogicalNot::class, [IsIdentical::class]], $step->getArguments());
     }
 
+    public function testStubsWithATextAreNamedByWhatTheyStubWithoutAskingForIt(): void
+    {
+        $stub = self::createStub(\Stringable::class);
+        $stub->method('__toString')->willThrowException(new \RuntimeException('asked'));
+        $scenario = $this->scenario($step = new Step\Action('see', [$stub, [self::createStub(\Exception::class)]]));
+        Memory::releaseSteps($scenario);
+        self::assertSame([\Stringable::class, [\Exception::class]], $step->getArguments());
+    }
+
     public function testStepsOfProjectsKeepTheirArguments(): void
     {
         $step = new class ('see', [new \ArrayObject()]) extends Step\Action {

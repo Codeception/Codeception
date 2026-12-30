@@ -88,6 +88,7 @@ final class Memory
         }
         return match (true) {
             !is_object($argument), $argument instanceof FormattedOutput, $argument instanceof \UnitEnum => $argument,
+            $argument instanceof \PHPUnit\Framework\MockObject\Stub => \Closure::bind(static fn() => Step::nameStub($argument), null, Step::class)(),
             $argument instanceof \Stringable, $argument instanceof Constraint => get_debug_type($argument),
             default => \Closure::bind(static fn() => Step::simplify($argument), null, Step::class)(),
         };
