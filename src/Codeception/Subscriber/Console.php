@@ -441,7 +441,9 @@ class Console implements EventSubscriberInterface
         }
         $metaStep = $event->getStep()->getMetaStep();
 
-        if ($metaStep instanceof Meta && $this->metaStep != $metaStep) {
+        // Identity, not equality: comparing meta steps with != recurses into
+        // their arguments, which may contain self-referencing objects.
+        if ($metaStep instanceof Meta && $this->metaStep !== $metaStep) {
             $this->message(' ' . $metaStep->getPrefix())
                 ->style('bold')
                 ->append($metaStep->__toString())
