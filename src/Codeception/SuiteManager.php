@@ -125,6 +125,7 @@ class SuiteManager
         $suite->backupGlobals(!empty($this->settings['backup_globals']));
         $suite->beStrictAboutChangesToGlobalState(!empty($this->settings['be_strict_about_changes_to_global_state']));
         $suite->disallowTestOutput(!empty($this->settings['disallow_test_output']));
+        $suite->verifyMocks(!empty($this->settings['verify_mocks']));
 
         if (PHPUnitVersion::series() >= 10) {
             $suite->initPHPUnitConfiguration();

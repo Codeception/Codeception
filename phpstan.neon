@@ -24,6 +24,13 @@ parameters:
             # PHPUnit\Framework\Error\* classes only exist in PHPUnit < 10, guarded by class_exists()
             identifier: class.notFound
             path: src/Codeception/Subscriber/ErrorHandler.php
+        -
+            # signature changed in PHPUnit 12.5
+            rawMessages:
+                - 'Method PHPUnit\Framework\TestCase::registerMockObject() invoked with 2 parameters, 1 required.'
+                - 'Method PHPUnit\Framework\TestCase::registerMockObject() invoked with 1 parameter, 2 required.'
+            path: src/Codeception/Test/TestCaseWrapper.php
+            reportUnmatched: false
 
     parallel:
         maximumNumberOfProcesses: 8

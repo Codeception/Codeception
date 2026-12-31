@@ -51,6 +51,7 @@ abstract class Test extends TestWrapper implements TestInterface, Interfaces\Des
     use Feature\CodeCoverage;
     use Feature\MetadataCollector;
     use Feature\IgnoreIfMetadataBlocked;
+    use Feature\MockVerifier;
 
     private ?ResultAggregator $resultAggregator = null;
 
@@ -65,7 +66,8 @@ abstract class Test extends TestWrapper implements TestInterface, Interfaces\Des
         'ignoreIfMetadataBlocked',
         'codeCoverage',
         'assertionCounter',
-        'errorLogger'
+        'errorLogger',
+        'mockVerifier',
     ];
 
     /**
