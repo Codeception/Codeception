@@ -107,9 +107,8 @@ class Filter
         }
 
         if ($include === []) {
-            $include = [
-                Configuration::projectDir() . DIRECTORY_SEPARATOR . '*'
-            ];
+            // patterns are relative to the project directory
+            $include = ['*'];
         }
 
         $allIncludedFiles = $this->matchFiles($include);
@@ -186,11 +185,11 @@ class Filter
             $file = '*.php';
         }
         $finder->name($file);
-        if ($parts !== []) {
-            $lastPath = array_pop($parts);
-            $path = implode('/', ($lastPath === '*' ? $parts : [...$parts, $lastPath]));
-            $finder->in(Configuration::projectDir() . $path);
+        $lastPath = array_pop($parts);
+        if ($lastPath !== null && $lastPath !== '*') {
+            $parts[] = $lastPath;
         }
+        $finder->in(Configuration::projectDir() . implode('/', $parts));
         $finder->ignoreVCS(true)->files();
         return $finder;
     }
