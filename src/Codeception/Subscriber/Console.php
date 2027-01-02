@@ -48,6 +48,9 @@ use function count;
 use function exec;
 use function getenv;
 use function implode;
+use function max;
+use function memory_get_peak_usage;
+use function memory_reset_peak_usage;
 use function number_format;
 use function preg_match;
 use function preg_replace;
@@ -131,6 +134,11 @@ class Console implements EventSubscriberInterface
 
     private bool $firstDefectType = true;
 
+    /** Peak of the whole run, kept because the peak is reset for each test in verbose mode */
+    private int $peakRealMemoryUsage = 0;
+
+    private bool $testPeakIsMeasured = false;
+
     /**
      * @param array<string, mixed> $options
      */
@@ -193,6 +201,12 @@ class Console implements EventSubscriberInterface
         $this->printedTest = $test;
         $this->message = null;
 
+        if ($this->isVerbose() && !$this->isDetailed($test)) {
+            $this->peakRealMemoryUsage = max($this->peakRealMemoryUsage, memory_get_peak_usage(true));
+            memory_reset_peak_usage();
+            $this->testPeakIsMeasured = true;
+        }
+
         if (!$this->output->isInteractive() && !$this->isDetailed($test)) {
             return;
         }
@@ -249,8 +263,19 @@ class Console implements EventSubscriberInterface
 
     private function printResourceUsage(Duration $duration): void
     {
-        $formatter = new ResourceUsageFormatter();
-        $this->message($formatter->resourceUsage($duration))->writeln();
+        if ($this->peakRealMemoryUsage === 0) {
+            $formatter = new ResourceUsageFormatter();
+            $this->message($formatter->resourceUsage($duration))->writeln();
+            return;
+        }
+
+        $this->message(
+            sprintf(
+                'Time: %s, Memory: %s',
+                $duration->asString(),
+                $this->formatBytes(max($this->peakRealMemoryUsage, memory_get_peak_usage(true)))
+            )
+        )->writeln();
     }
 
     /**
@@ -367,6 +392,7 @@ class Console implements EventSubscriberInterface
     {
         $this->metaStep = null;
         $this->printedTest = null;
+        $this->testPeakIsMeasured = false;
     }
 
     public function testWarning(TestEvent $event): void
@@ -806,13 +832,33 @@ class Console implements EventSubscriberInterface
     {
         $time = $event->getTime();
         if ($time !== 0.0) {
+            $info = number_format(round($time, 2), 2) . 's';
+            if ($this->testPeakIsMeasured) {
+                $info .= ', ' . $this->formatBytes(memory_get_peak_usage());
+            }
             $this
-                ->message(number_format(round($time, 2), 2))
+                ->message($info)
                 ->prepend(' (')
-                ->append('s)')
+                ->append(')')
                 ->style('info')
                 ->write();
         }
+    }
+
+    private function isVerbose(): bool
+    {
+        return $this->options['verbosity'] >= OutputInterface::VERBOSITY_VERBOSE;
+    }
+
+    private function formatBytes(int $bytes): string
+    {
+        foreach (['GB' => 1073741824, 'MB' => 1048576, 'KB' => 1024] as $unit => $value) {
+            if ($bytes >= $value) {
+                return sprintf('%.2f %s', $bytes / $value, $unit);
+            }
+        }
+
+        return $bytes . ' byte' . ($bytes !== 1 ? 's' : '');
     }
 
     private function prepareOptions(array $options): void
