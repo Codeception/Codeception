@@ -12,7 +12,6 @@ use SebastianBergmann\CodeCoverage\CodeCoverage;
 use SebastianBergmann\CodeCoverage\Filter as PhpUnitFilter;
 use Symfony\Component\Finder\Exception\DirectoryNotFoundException;
 use Symfony\Component\Finder\Finder;
-use Symfony\Component\Finder\SplFileInfo;
 
 use function array_pop;
 use function explode;
@@ -107,23 +106,21 @@ class Filter
         }
 
         if ($include === []) {
-            // patterns are relative to the project directory
+            // All PHP files of the project: patterns are relative to its directory,
+            // and matchWildcardPattern() reads `*` as `*.php` in all subdirectories.
             $include = ['*'];
+            $exclude[] = 'vendor/*';
         }
 
-        $allIncludedFiles = $this->matchFiles($include);
-        $allExcludedFiles = $this->matchFiles($exclude);
+        $excludedPaths = [];
+        foreach ($this->matchFiles($exclude) as $file) {
+            $excludedPaths[$file->getRealPath()] = true;
+        }
 
-        $coveredFiles = array_udiff(
-            $allIncludedFiles,
-            $allExcludedFiles,
-            function (SplFileInfo $file1, SplFileInfo $file2): int {
-                return $file1->getRealPath() <=> $file2->getRealPath();
+        foreach ($this->matchFiles($include) as $file) {
+            if (!isset($excludedPaths[$file->getRealPath()])) {
+                $this->phpUnitFilter->includeFile((string) $file);
             }
-        );
-
-        foreach ($coveredFiles as $coveredFile) {
-            $this->phpUnitFilter->includeFile((string) $coveredFile);
         }
 
         return $this;
